@@ -9,6 +9,7 @@ const press = (code: string, extra: Partial<KeyboardEvent> = {}) =>
   }) as unknown as KeyboardEvent;
 
 const FOUR: Key[] = ['D', 'K', 'V', 'N'].map((label) => ({ code: `Key${label}`, label }));
+let commands: string[], canStart: boolean;
 let results: Finished[], engine: TimerEngine, keys: KeyInput, four: Key[] | null, tests: (KeyTest | null)[];
 const phase = () => engine.getSnapshot().phase;
 
@@ -16,10 +17,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   results = [];
   tests = [];
+  commands = [];
+  canStart = true;
   four = FOUR;
   engine = new TimerEngine({ onFinish: (r) => results.push(r) });
   keys = new KeyInput({
     engine, fourKeys: () => four, onTest: (t) => tests.push(t), onFourHeld: (k) => (four = k),
+    canStart: () => canStart, onShortcut: (e) => commands.push(e.key) > 0,
   });
 });
 
@@ -29,7 +33,7 @@ describe('space bar', () => {
     keys.up(press('Space'), 500);
     expect(phase()).toBe('running');
     keys.down(press('KeyJ'), 10_500);
-    expect(results).toEqual([{ ms: 10_000, source: 'keyboard' }]);
+    expect(results).toEqual([{ ms: 10_000, source: 'keyboard', penalty: 0 }]);
     keys.up(press('KeyJ'), 10_600);
     keys.down(press('Space'), 11_000);
     expect(phase()).toBe('holding');
@@ -59,7 +63,7 @@ describe('four keys', () => {
     FOUR.slice(1).forEach((k) => keys.up(press(k.code), 620));
     expect(phase()).toBe('running');
     keys.down(press('KeyK'), 8600);
-    expect(results).toEqual([{ ms: 8000, source: 'four-key' }]);
+    expect(results).toEqual([{ ms: 8000, source: 'four-key', penalty: 0 }]);
   });
   it('is ready for the next solve after stopping with all four', () => {
     holdAll(0);
@@ -84,4 +88,25 @@ it('the key test reports what the keyboard can do without starting the timer', (
   keys.down(press('Semicolon', { key: ';' }), 30);
   expect(four!.map((k) => k.label).sort()).toEqual([';', 'A', 'L', 'S']);
   expect(phase()).toBe('idle');
+});
+
+describe('single-key commands', () => {
+  it('run only when no solve is going on and the hands have settled', () => {
+    keys.down(press('KeyP'), 0);
+    keys.down(press('Space'), 1000);
+    keys.down(press('KeyP'), 1100);
+    keys.up(press('Space'), 1500);
+    keys.down(press('KeyJ'), 9000); // stops the clock
+    keys.down(press('KeyP'), 9100); // the rest of the hand
+    keys.down(press('KeyE'), 9800);
+    expect(results).toHaveLength(1);
+    expect(commands).toEqual(['p', 'e']);
+  });
+  it('still work where the timer is switched off', () => {
+    canStart = false;
+    keys.down(press('Space'), 0);
+    keys.down(press('KeyE'), 10);
+    expect(phase()).toBe('idle');
+    expect(commands).toEqual(['e']);
+  });
 });

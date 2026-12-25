@@ -1,149 +1,182 @@
-import { useEffect, useState } from 'react';
-import type { App } from '../app';
-import { APP_NAME, SOURCE_URL } from '../config';
-import { formatSolve } from '../core/time';
-import type { EventId, Solve } from '../core/types';
-import { DevicesPanel } from './DevicesPanel';
-import { FourKeyPanel } from './FourKeyPanel';
-import { Averages, LastSolve, Scramble } from './Parts';
+import { useEffect } from 'react';
+import type { App, View } from '../app';
+import { APP_NAME } from '../config';
+import { eventInfo, shortName } from '../core/events';
+import { IconButton } from './Controls';
+import { DevicesView } from './DevicesView';
+import { Dialogs } from './Dialogs';
+import { EventIcon, Icon, type IconName } from './Icon';
 import { canPopOut, openPopOut, PopOut } from './PopOut';
+import { Scramble, ScrambleImage, useCubeGuide } from './Scramble';
+import { SettingsView } from './SettingsView';
+import { Notice, QuickAverages, SolveBar } from './SolveBar';
+import { SolveList } from './SolveList';
+import { StatsPanel, StatsView } from './Stats';
+import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
-import { useAppState, useEventSolves, useTimer } from './useApp';
+import { Trend } from './charts';
+import { useAppState, useDevices, useSession, useTimer } from './useApp';
+import { VirtualCube } from './VirtualCube';
 
-const EVENTS: [EventId, string][] = [
-  ['333', '3x3'],
-  ['fto', 'FTO'],
+const VIEWS: [View, IconName, string][] = [
+  ['timer', 'timer', 'Timer'],
+  ['solves', 'list', 'Solves'],
+  ['stats', 'stats', 'Stats'],
+  ['devices', 'devices', 'Devices'],
+  ['settings', 'settings', 'Settings'],
 ];
 
-const SOURCES: Record<Solve['source'], string> = {
-  keyboard: 'Keyboard',
-  touch: 'Touch',
-  'four-key': 'Four keys',
-  'smart-cube': 'Smart cube',
-  'gan-timer': 'GAN timer',
-  'qiyi-timer': 'QiYi timer',
-  csTimer: 'csTimer',
-};
-
 export function Page({ app }: { app: App }) {
-  const { event, popOut, problem } = useAppState(app);
+  const { view, problem, settings } = useAppState(app);
   const { phase } = useTimer(app);
   useEffect(() => app.keys.attach(window), [app]);
+  useEffect(() => {
+    applyTheme(settings.theme, document);
+    return onSystemTheme(() => applyTheme(settings.theme, document));
+  }, [settings.theme]);
 
   return (
-    <div className="page" data-running={phase === 'running'}>
-      <header>
-        <h1>{APP_NAME}</h1>
-        <div className="segments" role="group" aria-label="Puzzle">
-          {EVENTS.map(([id, name]) => (
-            <button key={id} aria-pressed={event === id} onClick={() => app.setEvent(id)}>
-              {name}
-            </button>
-          ))}
-        </div>
-        {canPopOut() ? (
-          <button className="primary" onClick={() => (popOut ? popOut.close() : void openPopOut(app))}>
-            {popOut ? 'Close pop-out' : 'Pop out'}
-          </button>
-        ) : (
-          <span className="muted no-pop-out">The pop-out needs Chrome, Edge or Firefox on a computer.</span>
-        )}
-      </header>
-
-      {problem && (
-        <div className="problem" role="alert">
-          <span>{problem}</span>
-          <button onClick={() => app.dismissProblem()}>Close</button>
-        </div>
-      )}
-
+    <div className="app" data-solving={settings.focus && phase === 'running'}>
+      <Nav app={app} />
+      <TopBar app={app} />
       <main>
-        <section className="timer" aria-label="Timer">
-          <Scramble app={app} />
-          <TimerFace app={app} />
-          <LastSolve app={app} />
-          <Averages app={app} />
-        </section>
-        <aside>
-          <section className="card">
-            <h2>Devices</h2>
-            <DevicesPanel app={app} />
-          </section>
-          <section className="card">
-            <h2>Four-key start</h2>
-            <FourKeyPanel app={app} />
-          </section>
-          <section className="card solves">
-            <Solves app={app} />
-          </section>
-        </aside>
+        {problem && (
+          <div className="problem" role="alert">
+            <span>{problem}</span>
+            <IconButton icon="close" label="Close" onClick={() => app.dismissProblem()} />
+          </div>
+        )}
+        {view === 'timer' && <TimerView app={app} />}
+        {view === 'solves' && <SolveList app={app} />}
+        {view === 'stats' && <StatsView app={app} />}
+        {view === 'devices' && <DevicesView app={app} />}
+        {view === 'settings' && <SettingsView app={app} />}
       </main>
-
-      <footer>
-        Free and open source under the GPLv3. <a href={SOURCE_URL}>Source code</a>. Uses code from{' '}
-        <a href="https://github.com/cs0x7f/cstimer">csTimer</a>, scrambles by{' '}
-        <a href="https://github.com/cubing/cubing.js">cubing.js</a> and smart cube support from{' '}
-        <a href="https://github.com/poliva/smartcube-web-bluetooth">smartcube-web-bluetooth</a>.
-      </footer>
+      <Notice app={app} />
+      <Dialogs app={app} />
       <PopOut app={app} />
     </div>
   );
 }
 
-function Solves({ app }: { app: App }) {
-  const solves = useEventSolves(app);
-  const [shown, setShown] = useState(50);
+function Nav({ app }: { app: App }) {
+  const { view } = useAppState(app);
+  const devices = useDevices(app);
+  const connected = (['smart-cube', 'gan-timer', 'qiyi-timer'] as const).some((kind) => devices[kind].state === 'on');
   return (
-    <>
-      <div className="card-head">
-        <h2>Solves {solves.length > 0 && <span className="muted">{solves.length}</span>}</h2>
-        <label className="file">
-          Import csTimer CSV
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = ''; // so choosing the same file again still counts
-              event.target.blur(); // so Space goes back to the timer
-              if (file) void app.importFile(file);
-            }}
-          />
-        </label>
-      </div>
-      {solves.length === 0 ? (
-        <p className="muted">
-          Nothing here yet. In csTimer, click the number of solves, then Export CSV, to bring your session over.
-        </p>
-      ) : (
-        <div className="solve-list" tabIndex={0} role="region" aria-label="Solve list">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">No.</th>
-                <th scope="col">Time</th>
-                <th scope="col">Timed by</th>
-                <th scope="col">You were in</th>
-              </tr>
-            </thead>
-            <tbody>
-              {solves.slice(0, shown).map((solve, i) => (
-                <tr key={solve.id} title={solve.scramble}>
-                  <td>{solves.length - i}</td>
-                  <td>{formatSolve(solve)}</td>
-                  <td>{SOURCES[solve.source]}</td>
-                  <td>{solve.where ?? '–'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {solves.length > shown && (
-            <button className="link" onClick={() => setShown(shown + 200)}>
-              Show older solves
-            </button>
+    <nav aria-label={APP_NAME}>
+      {VIEWS.map(([id, icon, label]) => (
+        <button key={id} data-view={id} aria-current={view === id ? 'page' : undefined} onClick={() => app.go(id)}>
+          <Icon name={icon} />
+          {label}
+          {id === 'devices' && connected && <span className="connected">connected</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function TopBar({ app }: { app: App }) {
+  const { event, popOut, settings, view } = useAppState(app);
+  const { kind, inspection } = eventInfo(event);
+  const onTimer = view === 'timer';
+  return (
+    <header className="top-bar">
+      <button className="picker" onClick={() => app.open({ type: 'event' })} aria-label={`Event: ${eventInfo(event).name}`}>
+        <EventIcon event={event} />
+        <b>{shortName(event)}</b>
+        <Icon name="down" />
+      </button>
+      <button className="picker session" onClick={() => app.open({ type: 'session' })} aria-label={`Session: ${app.currentSession.name}`}>
+        <span>{app.currentSession.name}</span>
+        <Icon name="down" />
+      </button>
+      <span className="spacer" />
+      {onTimer && inspection && settings.entry === 'timer' && (
+        <IconButton
+          icon="eye"
+          label="Inspection"
+          text
+          className="toggle"
+          pressed={settings.inspection}
+          onClick={() => app.change({ inspection: !settings.inspection })}
+        />
+      )}
+      {onTimer && kind !== 'moves' && (
+        <IconButton
+          icon="type"
+          label="Typing"
+          text
+          className="toggle"
+          pressed={settings.entry === 'typing'}
+          onClick={() => app.change({ entry: settings.entry === 'typing' ? 'timer' : 'typing' })}
+        />
+      )}
+      {canPopOut() && (
+        <IconButton
+          icon="popout"
+          label={popOut ? 'Close pop-out' : 'Pop out'}
+          text
+          className="primary"
+          onClick={() => (popOut ? popOut.close() : void openPopOut(app))}
+        />
+      )}
+    </header>
+  );
+}
+
+function TimerView({ app }: { app: App }) {
+  const { event, scramble, settings } = useAppState(app);
+  const { solves, summary } = useSession(app);
+  const cube = useCubeGuide(app);
+  const { kind } = eventInfo(event);
+  const recent = 100;
+  return (
+    <div className="timer-view">
+      <aside className="list-side fades">
+        <SolveList app={app} />
+      </aside>
+      <section className="centre" aria-label="Timer">
+        <div className="fades">
+          <Scramble app={app} />
+        </div>
+        <TimerFace app={app} />
+        <div className="fades under">
+          <QuickAverages app={app} />
+          <SolveBar app={app} />
+        </div>
+      </section>
+      <aside className="panel-side">
+        {cube && (
+          <section className="card cube-panel">
+            <VirtualCube app={app} />
+          </section>
+        )}
+        <div className="fades panels">
+          <StatsPanel app={app} />
+          {settings.showImage && kind !== 'multi' && !cube && (
+            <section className="card image-panel">
+              <ScrambleImage event={event} scramble={scramble} />
+            </section>
+          )}
+          {kind !== 'multi' && solves.length >= 5 && (
+            <section className="card trend-panel">
+              <Trend
+                solves={solves.slice(-recent)}
+                summary={{
+                  ...summary,
+                  scores: summary.scores.slice(-recent),
+                  averages: summary.averages.map((line) => ({ ...line, series: line.series.slice(-recent) })),
+                }}
+                sizes={[5, 12]}
+                kind={kind}
+                height={150}
+                onPick={(solve) => app.open({ type: 'solve', id: solve.id })}
+              />
+            </section>
           )}
         </div>
-      )}
-    </>
+      </aside>
+    </div>
   );
 }

@@ -3,12 +3,14 @@ import { TimerEngine, type Finished } from './engine';
 
 let results: Finished[];
 let engine: TimerEngine;
+let inspection = false;
 const phase = () => engine.getSnapshot().phase;
 
 beforeEach(() => {
   vi.useFakeTimers();
   results = [];
-  engine = new TimerEngine({ holdMs: 300, onFinish: (r) => results.push(r) });
+  inspection = false;
+  engine = new TimerEngine({ holdMs: () => 300, inspection: () => inspection, onFinish: (r) => results.push(r) });
 });
 
 describe('holding to start', () => {
@@ -20,7 +22,7 @@ describe('holding to start', () => {
     engine.release(1400, 'keyboard');
     expect(phase()).toBe('running');
     engine.contact(13_740, 'keyboard');
-    expect(results).toEqual([{ ms: 12_340, source: 'keyboard' }]);
+    expect(results).toEqual([{ ms: 12_340, source: 'keyboard', penalty: 0 }]);
   });
   it('does not start after a short tap', () => {
     engine.contact(1000, 'keyboard');
@@ -62,14 +64,14 @@ describe('devices', () => {
     engine.start(0, 'keyboard');
     engine.start(100, 'gan-timer');
     engine.deviceFinish(8000, 'gan-timer');
-    expect(results).toEqual([{ ms: 8000, source: 'gan-timer' }]);
+    expect(results).toEqual([{ ms: 8000, source: 'gan-timer', penalty: 0 }]);
   });
   it('saves one solve when a smart cube and a timer are used together', () => {
     engine.start(0, 'gan-timer');
     engine.start(400, 'smart-cube');
     engine.deviceFinish(9000, 'smart-cube');
     engine.deviceFinish(9700, 'gan-timer');
-    expect(results).toEqual([{ ms: 9700, source: 'gan-timer' }]);
+    expect(results).toEqual([{ ms: 9700, source: 'gan-timer', penalty: 0 }]);
   });
   it('records a finish whose start was missed', () => {
     engine.deviceFinish(9870, 'gan-timer');
@@ -79,5 +81,43 @@ describe('devices', () => {
     engine.deviceFinish(0, 'gan-timer');
     engine.deviceFinish(NaN, 'gan-timer');
     expect(results).toEqual([]);
+  });
+});
+
+describe('inspection', () => {
+  beforeEach(() => (inspection = true));
+  const solveAfter = (elapsed: number) => {
+    engine.contact(0, 'keyboard');
+    engine.release(100, 'keyboard');
+    engine.contact(elapsed - 400, 'keyboard');
+    engine.release(elapsed, 'keyboard');
+    engine.contact(elapsed + 9000, 'keyboard');
+    engine.release(elapsed + 9100, 'keyboard');
+    return results.at(-1)!.penalty;
+  };
+  it('begins on the first press, and the solve on the next hold', () => {
+    engine.contact(1000, 'keyboard');
+    expect(engine.getSnapshot()).toMatchObject({ phase: 'inspecting', inspectionAt: 1000 });
+    engine.release(3000, 'keyboard'); // a long first press does not start the solve
+    expect(phase()).toBe('inspecting');
+    engine.contact(5000, 'keyboard');
+    engine.release(5100, 'keyboard'); // too short
+    expect(engine.getSnapshot()).toMatchObject({ phase: 'inspecting', inspectionAt: 1000 });
+    engine.contact(6000, 'keyboard');
+    engine.release(6400, 'keyboard');
+    expect(phase()).toBe('running');
+  });
+  it('gives +2 from 15 seconds and DNF from 17', () => {
+    expect([14_999, 15_000, 16_999, 17_000].map(solveAfter)).toEqual([0, 2000, 2000, 'dnf']);
+  });
+  it('does not carry a penalty into the next solve', () => {
+    solveAfter(20_000);
+    engine.deviceFinish(5000, 'gan-timer');
+    expect(results.at(-1)!.penalty).toBe(0);
+  });
+  it('can be stopped', () => {
+    engine.startInspection(0);
+    engine.cancel();
+    expect(phase()).toBe('idle');
   });
 });

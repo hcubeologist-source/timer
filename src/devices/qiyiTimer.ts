@@ -154,6 +154,8 @@ function addressFrom(advertised: BluetoothManufacturerData | null): string | nul
 }
 
 export interface TimerConnection {
+  /** What the timer's display shows on connecting, for timers that can say. */
+  display?: number;
   name: string;
   disconnect: () => Promise<void>;
 }

@@ -3,38 +3,48 @@ import {
   type SmartCubeEvent,
   type SmartCubeMoveEvent,
 } from 'smartcube-web-bluetooth';
-import { CubieCube, SOLVED_FACELET } from '../../vendor/smartcube-web-bluetooth/src/smartcube/cubie-cube';
+import {
+  addTurn,
+  combine,
+  CubieCube,
+  fromFacelets,
+  invert,
+  scramblePaths,
+  SOLVED_FACELET,
+  turn,
+  turnName,
+} from './cubeState';
 
-export type CubeStage = 'waiting for scramble' | 'scrambled' | 'solving';
+/**
+ * free: connected, but the current event has no scramble the cube can follow
+ * unsolved: the cube is neither solved nor part-way through the scramble
+ */
+export type CubeStage = 'free' | 'unsolved' | 'scrambling' | 'scrambled' | 'solving';
+
+export interface CubeStatus {
+  stage: CubeStage;
+  solved: boolean;
+  /** Scramble moves already made. */
+  done: number;
+  /** Turns that would undo a mistake in the scramble. */
+  undo: string[];
+}
+
+export type CubeChange = { type: 'turn'; move: string } | { type: 'sync' };
 
 interface Handlers {
+  onScrambled: () => void;
   onStart: (time: number) => void;
   onSolved: (ms: number) => void;
-  onChange: () => void;
+  onStatus: (status: CubeStatus) => void;
+  /** For the on-screen cube: one turn to animate, or a new position to show. */
+  onCube: (change: CubeChange) => void;
 }
 
 type Move = Pick<
   SmartCubeMoveEvent,
   'face' | 'direction' | 'move' | 'localTimestamp' | 'cubeTimestamp'
 >;
-
-function turn(cube: CubieCube, face: number, quarterTurns: number): CubieCube {
-  const next = new CubieCube();
-  CubieCube.CubeMult(cube, CubieCube.moveCube[face * 3 + quarterTurns - 1], next);
-  return next;
-}
-
-/** The sticker layout after a scramble such as "R U2 F'", starting from solved. */
-export function faceletsAfter(alg: string): string {
-  let cube = new CubieCube();
-  for (const token of alg.trim().split(/\s+/).filter(Boolean)) {
-    const match = /^([URFDLB])(2'?|')?$/.exec(token);
-    if (!match) throw new Error(`Cannot follow the move "${token}" on a smart cube`);
-    const quarterTurns = !match[2] ? 1 : match[2] === "'" ? 3 : 2;
-    cube = turn(cube, 'URFDLB'.indexOf(match[1]), quarterTurns);
-  }
-  return cube.toFaceCube();
-}
 
 /**
  * Time from the first turn to the last.
@@ -53,96 +63,202 @@ export function solveDuration(moves: readonly Move[]): number {
   return trusted ? fitted : measured;
 }
 
-/** Follows a smart cube from scrambled to solved. */
+const isNewer = (serial: number, than: number) => {
+  const ahead = (serial - than) & 0xff;
+  return ahead > 0 && ahead < 128;
+};
+
+/**
+ * Follows a smart cube: solved, through the scramble, to solved again.
+ *
+ * A cube counts its own turns, and that count can be wrong, for example after a turn it missed or if
+ * it was taken apart. So `reported` is what the cube claims, and `correction` turns the claim into
+ * the real position. Telling us "my cube is solved" sets the correction, and it keeps working
+ * however often the cube repeats its wrong claim.
+ */
 export class CubeTracker {
-  stage: CubeStage = 'waiting for scramble';
-  private cube = new CubieCube();
-  private target: string | null = null;
+  private reported = new CubieCube();
+  private correction: CubieCube | null = null;
+  private stage: CubeStage = 'free';
+  /** Positions along the scramble, one set for each way of holding the cube. */
+  private paths: Map<string, number>[] | null = null;
+  /** The hold the user scrambles in. Kept between solves. */
+  private hold = 0;
+  private scrambleLength = 0;
+  private done = 0;
+  /** Turns made since the cube left the scramble. Null when it was never on it. */
+  private astray: [number, number][] | null = null;
   private moves: Move[] = [];
-  private lastSerial: number | undefined;
+  private serial: number | undefined;
 
   constructor(private readonly handlers: Handlers) {}
+
+  get cube(): CubieCube {
+    return this.correction ? combine(this.correction, this.reported) : this.reported;
+  }
 
   get facelets() {
     return this.cube.toFaceCube();
   }
 
-  get isSolved() {
-    return this.facelets === SOLVED_FACELET;
+  get status(): CubeStatus {
+    return {
+      stage: this.stage,
+      solved: this.facelets === SOLVED_FACELET,
+      done: this.done,
+      undo: (this.astray ?? []).map(([face, amount]) => turnName(face, 4 - amount)).reverse(),
+    };
   }
 
-  /** Null when the current puzzle is not one a smart cube can follow. */
+  /** Begins with a fresh connection. `solvedAs` is what this cube reported when it was last solved. */
+  connect(solvedAs: string | null) {
+    this.reported = new CubieCube();
+    this.serial = undefined;
+    this.moves = [];
+    const claim = solvedAs ? fromFacelets(solvedAs) : null;
+    this.correction = claim ? invert(claim) : null;
+    this.stage = 'free';
+    this.locate();
+    this.handlers.onCube({ type: 'sync' });
+  }
+
+  /** Null when the current event is not one a smart cube can follow. */
   setScramble(alg: string | null) {
-    this.target = alg === null ? null : faceletsAfter(alg);
-    if (this.stage !== 'solving') this.checkScramble();
+    this.paths = null;
+    if (alg !== null) {
+      try {
+        this.paths = scramblePaths(alg);
+        this.scrambleLength = alg.trim().split(/\s+/).length;
+      } catch {
+        // Blindfolded scrambles end in wide turns, which a cube cannot report. It is shown but not followed.
+      }
+    }
+    if (this.stage !== 'solving') this.locate();
   }
 
   /** For a cube scrambled some other way: the next turn starts the clock. */
   arm() {
-    if (this.stage === 'solving' || this.isSolved) return;
-    this.setStage('scrambled');
+    if (this.stage === 'solving' || this.stage === 'scrambled' || this.status.solved) return;
+    this.moveTo('scrambled');
+    this.handlers.onScrambled();
   }
 
-  /** The user says the cube in their hands is solved, whatever we thought. */
-  markSolved() {
-    this.cube = new CubieCube();
-    this.moves = [];
-    this.setStage('waiting for scramble');
+  /**
+   * The cube in the user's hands is solved, whatever it claims. During a solve this also finishes it,
+   * timed to the last turn. Returns the claim, to be remembered for this cube.
+   */
+  markSolved(): string {
+    this.correction = invert(this.reported);
+    this.handlers.onCube({ type: 'sync' });
+    if (this.stage === 'solving') this.finish();
+    else this.locate();
+    return this.reported.toFaceCube();
   }
 
   /** Gives up on the current solve. */
   reset() {
     this.moves = [];
-    this.setStage('waiting for scramble');
+    this.stage = 'free';
+    this.locate();
   }
 
   handle(event: SmartCubeEvent) {
     if (event.type === 'MOVE') this.onMove(event);
-    else if (event.type === 'FACELETS') this.onFacelets(event.facelets, event.serial);
+    else if (event.type === 'FACELETS') this.onReport(event.facelets, event.serial);
   }
 
   private onMove(event: SmartCubeMoveEvent & { timestamp: number }) {
-    this.lastSerial = event.serial;
-    this.cube = turn(this.cube, event.face, event.direction === 0 ? 1 : 3);
-    if (this.stage === 'scrambled') {
-      this.moves = [event];
-      this.setStage('solving');
-      this.handlers.onStart(event.localTimestamp ?? event.timestamp);
-    } else if (this.stage === 'solving') {
-      this.moves.push(event);
-    } else {
-      this.checkScramble();
+    const amount = event.direction === 0 ? 1 : 3;
+    // A turn recovered late may already be part of a position the cube reported since.
+    const alreadyCounted =
+      event.serial !== undefined && this.serial !== undefined && !isNewer(event.serial, this.serial);
+    if (!alreadyCounted) {
+      this.reported = turn(this.reported, event.face, amount);
+      this.serial = event.serial;
+      this.handlers.onCube({ type: 'turn', move: event.move });
     }
-    this.checkSolved();
+
+    if (this.stage === 'solving') {
+      this.moves.push(event);
+    } else if (this.stage === 'scrambled') {
+      this.moves = [event];
+      this.moveTo('solving');
+      this.handlers.onStart(event.localTimestamp ?? event.timestamp);
+    } else if (!alreadyCounted) {
+      this.locate([event.face, amount]);
+    }
+    this.finishIfSolved();
   }
 
-  private onFacelets(facelets: string, serial: number | undefined) {
-    // A report numbered differently from our latest turn is out of date, so our own count is better.
-    if (serial !== undefined && this.lastSerial !== undefined && serial !== this.lastSerial) return;
-    if (facelets.length !== 54 || facelets === this.facelets) return;
-    const reported = new CubieCube().fromFacelet(facelets);
-    if (reported === -1) return;
-    this.cube = reported;
-    if (this.stage === 'waiting for scramble') this.checkScramble();
-    this.checkSolved();
-    this.handlers.onChange();
+  private onReport(facelets: string, serial: number | undefined) {
+    const claim = fromFacelets(facelets);
+    if (!claim) return;
+    if (serial !== undefined) {
+      if (this.serial !== undefined && isNewer(this.serial, serial)) return; // out of date
+      this.serial = serial;
+    }
+    // Claiming to be exactly solved cannot happen by chance, so the cube has been reset.
+    const wasReset = this.correction !== null && facelets === SOLVED_FACELET;
+    if (wasReset) this.correction = null;
+    if (!wasReset && facelets === this.reported.toFaceCube()) return;
+    this.reported = claim;
+    this.handlers.onCube({ type: 'sync' });
+    if (this.stage === 'solving') this.finishIfSolved();
+    else this.locate();
   }
 
-  private checkScramble() {
-    const matches = this.target !== null && this.facelets === this.target;
-    this.setStage(matches ? 'scrambled' : 'waiting for scramble');
+  /** Works out where the cube is on the way from solved to scrambled. */
+  private locate(latest?: [number, number]) {
+    if (!this.paths) {
+      this.done = 0;
+      this.astray = null;
+      this.moveTo('free');
+      return;
+    }
+    const done = this.movesDone(this.paths);
+    if (done !== undefined) {
+      this.done = done;
+      this.astray = [];
+      const wasScrambled = this.stage === 'scrambled';
+      const isScrambled = done === this.scrambleLength;
+      this.moveTo(isScrambled ? 'scrambled' : 'scrambling');
+      if (isScrambled && !wasScrambled) this.handlers.onScrambled();
+      return;
+    }
+    this.astray = latest && this.astray ? addTurn(this.astray, ...latest) : null;
+    if (!this.astray) this.done = 0;
+    this.moveTo(this.astray ? 'scrambling' : 'unsolved');
   }
 
-  private checkSolved() {
-    if (this.stage !== 'solving' || !this.isSolved) return;
+  /**
+   * After one or two turns, a mistake in the usual hold looks the same as a correct start in another
+   * one. So the hold only changes once three moves in a row fit a different one.
+   */
+  private movesDone(paths: Map<string, number>[]): number | undefined {
+    const { facelets } = this;
+    const done = paths[this.hold].get(facelets);
+    if (done !== undefined) return done;
+    const sure = Math.min(3, this.scrambleLength);
+    const hold = paths.findIndex((path) => (path.get(facelets) ?? 0) >= sure);
+    if (hold < 0) return undefined;
+    this.hold = hold;
+    return paths[hold].get(facelets);
+  }
+
+  private finishIfSolved() {
+    if (this.stage === 'solving' && this.facelets === SOLVED_FACELET) this.finish();
+  }
+
+  private finish() {
     const ms = solveDuration(this.moves);
     this.moves = [];
-    this.setStage('waiting for scramble');
+    this.stage = 'free';
+    this.locate();
     this.handlers.onSolved(ms);
   }
 
-  private setStage(stage: CubeStage) {
+  private moveTo(stage: CubeStage) {
     this.stage = stage;
-    this.handlers.onChange();
+    this.handlers.onStatus(this.status);
   }
 }

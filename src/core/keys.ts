@@ -19,10 +19,17 @@ interface Options {
   /** Called with null when the test ends. */
   onTest: (test: KeyTest | null) => void;
   onFourHeld: (keys: Key[]) => void;
+  /** False where Space should not start the timer, such as on another page or while typing results. */
+  canStart?: () => boolean;
+  /** Single-key commands. Returns whether the key did something. */
+  onShortcut?: (event: KeyboardEvent) => boolean;
 }
 
+/** People stop the clock with a whole hand, so keys that land just after must not run a command. */
+const SETTLE_MS = 700;
+
 const MODIFIERS = /^(Shift|Control|Alt|Meta|OS|CapsLock|Tab|Escape)/;
-const CONTROLS = 'button, a, input, select, textarea, summary, [contenteditable]';
+const CONTROLS = 'button, a, input, select, textarea, summary, dialog, [contenteditable]';
 
 const labelOf = (event: KeyboardEvent) =>
   event.code === 'Space' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
@@ -41,6 +48,7 @@ export class KeyInput {
   private held = new Map<string, Key>();
   private spaceKey: string | null = null;
   private test: KeyTest | null = null;
+  private stoppedAt = -Infinity;
 
   constructor(private readonly options: Options) {}
 
@@ -106,14 +114,22 @@ export class KeyInput {
       if (owner === 'four-key' && !isFour) return;
       if (owner === 'keyboard') this.spaceKey = event.code;
       if (isFour) this.held.set(event.code, { code: event.code, label: labelOf(event) });
+      this.stoppedAt = time;
       engine.contact(time, owner);
       return;
     }
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && phase !== 'idle') {
       engine.cancel();
       return;
     }
-    if (event.ctrlKey || event.altKey || event.metaKey || closest(event, CONTROLS)) return;
+    if (closest(event, CONTROLS)) return;
+    const starts = !event.ctrlKey && !event.altKey && !event.metaKey && (event.code === 'Space' || isFour);
+    if (!starts) {
+      if (phase !== 'idle' || event.repeat || time - this.stoppedAt < SETTLE_MS) return;
+      if (this.options.onShortcut?.(event)) event.preventDefault();
+      return;
+    }
+    if (this.options.canStart?.() === false) return;
     if (event.code === 'Space') {
       event.preventDefault(); // Space would scroll the page
       if (event.repeat) return;
@@ -143,7 +159,9 @@ export class KeyInput {
     if (event.pointerType === 'mouse') return;
     const { phase, owner } = this.options.engine.getSnapshot();
     const stopping = phase === 'running' && owner === 'touch';
-    if (stopping || closest(event, '[data-touch-start]')) this.options.engine.contact(time, 'touch');
+    if (stopping || (closest(event, '[data-touch-start]') && !closest(event, CONTROLS))) {
+      this.options.engine.contact(time, 'touch');
+    }
   }
 
   /** Focus moved away, so the key-up events will go somewhere else. */

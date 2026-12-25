@@ -1,5 +1,3 @@
-import type { Solve } from './types';
-
 const TEN_MINUTES = 600_000;
 
 /** Clears binary rounding noise, so 12339.9999999 counts as 12340 and not as 12.33 seconds. */
@@ -11,61 +9,55 @@ export function truncateTime(ms: number): number {
   return Math.floor(clean(ms) / step) * step;
 }
 
-export function formatMs(ms: number): string {
+/** Averages are rounded to the nearest hundredth or second, not cut like single times. */
+export function roundAverage(ms: number): number {
+  const step = ms >= TEN_MINUTES ? 1000 : 10;
+  return Math.round(clean(ms) / step) * step;
+}
+
+export function formatMs(ms: number, decimals = 2): string {
   const t = truncateTime(Math.max(0, ms));
   const totalSeconds = Math.floor(t / 1000);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   const two = (n: number) => String(n).padStart(2, '0');
-  const decimals = t >= TEN_MINUTES ? '' : `.${two((t % 1000) / 10)}`;
-  if (hours > 0) return `${hours}:${two(minutes)}:${two(seconds)}${decimals}`;
-  if (minutes > 0) return `${minutes}:${two(seconds)}${decimals}`;
-  return `${seconds}${decimals}`;
+  const fraction = t >= TEN_MINUTES || decimals === 0 ? '' : `.${two((t % 1000) / 10).slice(0, decimals)}`;
+  if (hours > 0) return `${hours}:${two(minutes)}:${two(seconds)}${fraction}`;
+  if (minutes > 0) return `${minutes}:${two(seconds)}${fraction}`;
+  return `${seconds}${fraction}`;
 }
 
-/** The result that counts, or null for a DNF. */
-export function resultMs(solve: Pick<Solve, 'ms' | 'penalty'>): number | null {
-  return solve.penalty === 'dnf' ? null : truncateTime(solve.ms) + solve.penalty;
-}
-
-export function formatSolve(solve: Pick<Solve, 'ms' | 'penalty'>): string {
-  const result = resultMs(solve);
-  if (result === null) return `DNF (${formatMs(solve.ms)})`;
-  return formatMs(result) + (solve.penalty === 2000 ? '+' : '');
+/** Reads "45.61", "1:23.45" or "1:02:03.45" as milliseconds. */
+export function parseClock(text: string): number | null {
+  if (!/^(\d+:){0,2}\d+([.,]\d{1,3})?$/.test(text)) return null;
+  const seconds = text
+    .replace(',', '.')
+    .split(':')
+    .reduce((total, part) => total * 60 + Number(part), 0);
+  return Math.round(seconds * 1000);
 }
 
 /**
- * Trimmed average of the latest `size` solves, given newest first. Drops 5% (rounded up) from each
- * end, which is one solve each way for ao5 and ao12. Null means there are not enough solves yet.
+ * Reads a result typed by hand. Digits alone fill in from the right, as on a stackmat display:
+ * 1234 is 12.34 and 10523 is 1:05.23. Also takes 12.34, 1:05.23, 12.34+ and DNF.
+ * "+" and "+2" mean the penalty still has to be added, as a judge writes it: 12.34+ counts as 14.34.
  */
-export function averageOf(newestFirst: readonly Solve[], size: number): number | 'dnf' | null {
-  if (newestFirst.length < size) return null;
-  const trim = Math.ceil(size * 0.05);
-  const results = newestFirst
-    .slice(0, size)
-    .map((solve) => resultMs(solve) ?? Infinity)
-    .sort((a, b) => a - b)
-    .slice(trim, size - trim);
-  if (results.at(-1) === Infinity) return 'dnf';
-  const mean = results.reduce((sum, ms) => sum + ms, 0) / results.length;
-  // Averages are rounded to the nearest hundredth or second, not cut like single times.
-  const step = mean >= TEN_MINUTES ? 1000 : 10;
-  return Math.round(clean(mean) / step) * step;
+export function parseTyped(input: string): { ms: number; penalty: 0 | 2000 | 'dnf' } | null {
+  const text = input.trim().toLowerCase().replace(/\s+/g, '');
+  const dnf = /^dnf\(?([\d:.,]*)\)?$/.exec(text);
+  if (dnf) return { ms: dnf[1] ? (readDigits(dnf[1]) ?? 0) : 0, penalty: 'dnf' };
+  const [, time = '', plus] = /^([\d:.,]+)(\+2?)?$/.exec(text) ?? [];
+  const ms = readDigits(time);
+  return ms ? { ms, penalty: plus ? 2000 : 0 } : null;
 }
 
-/** The lowest average of `size` anywhere in the history. A DNF average only wins if there is no other. */
-export function bestAverage(newestFirst: readonly Solve[], size: number): number | 'dnf' | null {
-  let best: number | 'dnf' | null = null;
-  for (let i = 0; i + size <= newestFirst.length; i++) {
-    const average = averageOf(newestFirst.slice(i, i + size), size);
-    if (average === null) continue;
-    if (best === null || (average !== 'dnf' && (best === 'dnf' || average < best))) best = average;
-  }
-  return best;
-}
-
-export function formatAverage(value: number | 'dnf' | null): string {
-  if (value === null) return '–';
-  return value === 'dnf' ? 'DNF' : formatMs(value);
+function readDigits(text: string): number | null {
+  if (!/^\d{1,8}$/.test(text)) return parseClock(text);
+  const digits = text.padStart(8, '0');
+  const [hours, minutes, seconds, hundredths] = [0, 2, 4, 6].map((i) => Number(digits.slice(i, i + 2)));
+  // 1275 means 12.75, but 7512 cannot mean 75 seconds inside a longer time.
+  if (text.length > 4 && seconds > 59) return null;
+  if (text.length > 6 && minutes > 59) return null;
+  return ((hours * 60 + minutes) * 60 + seconds) * 1000 + hundredths * 10;
 }

@@ -1,7 +1,8 @@
 import { connectSmartCube, type SmartCubeConnection } from 'smartcube-web-bluetooth';
 import type { TimerEngine } from '../core/engine';
 import { LiveState } from '../core/liveState';
-import { CubeTracker, type CubeStage } from './cubeTracker';
+import { recall, remember } from '../core/settings';
+import { CubeTracker, type CubeChange, type CubeStatus } from './cubeTracker';
 import { connectGanTimer } from './ganTimer';
 import { connectQiyiTimer, type AskAddress } from './qiyiTimer';
 import { TimerSession, type TimerEvent } from './timerSession';
@@ -19,8 +20,9 @@ export interface DeviceStatus {
 }
 
 export interface DevicesState extends Record<DeviceKind, DeviceStatus> {
-  cubeStage: CubeStage;
-  cubeSolved: boolean;
+  cube: CubeStatus;
+  /** What devices reported lately, newest first, to help find out why one misbehaves. */
+  log: { at: number; device: DeviceKind; text: string }[];
   /** Set while a device needs an address typed in. */
   askingAddress: { deviceName: string; guess: string; answer: (address: string | null) => void } | null;
 }
@@ -42,28 +44,48 @@ export class Devices {
     'smart-cube': { state: 'off' },
     'gan-timer': { state: 'off' },
     'qiyi-timer': { state: 'off' },
-    cubeStage: 'waiting for scramble',
-    cubeSolved: true,
+    cube: { stage: 'free', solved: true, done: 0, undo: [] },
+    log: [],
     askingAddress: null,
   });
 
   readonly tracker: CubeTracker;
   private closers: Partial<Record<DeviceKind, () => Promise<void>>> = {};
 
-  constructor(private readonly engine: TimerEngine) {
+  private readonly cubeWatchers = new Set<(change: CubeChange) => void>();
+  private cubeKey = '';
+  private stateCheck: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly engine: TimerEngine,
+    private readonly options: { onScrambled: () => void; onReset: () => void },
+  ) {
     this.tracker = new CubeTracker({
       onStart: (time) => engine.start(time, 'smart-cube'),
       onSolved: (ms) => {
         // If a timer is already timing this solve, its result is the one that counts.
         if (engine.getSnapshot().owner === 'smart-cube') engine.deviceFinish(ms, 'smart-cube');
       },
-      onChange: () =>
-        this.state.set({ cubeStage: this.tracker.stage, cubeSolved: this.tracker.isSolved }),
+      onScrambled: options.onScrambled,
+      onStatus: (cube) => this.state.set({ cube }),
+      onCube: (change) => this.cubeWatchers.forEach((watcher) => watcher(change)),
     });
     // When a solve is cancelled, the cube should stop thinking it is being timed.
     engine.subscribe(() => {
-      if (this.tracker.stage === 'solving' && engine.getSnapshot().phase === 'idle') this.tracker.reset();
+      if (this.tracker.status.stage === 'solving' && engine.getSnapshot().phase === 'idle') this.tracker.reset();
     });
+  }
+
+  /** For the on-screen cube. */
+  watchCube(watcher: (change: CubeChange) => void) {
+    this.cubeWatchers.add(watcher);
+    return () => void this.cubeWatchers.delete(watcher);
+  }
+
+  /** The user says the cube in their hands is solved. Remembered, so it only has to be said once. */
+  markCubeSolved() {
+    const claim = this.tracker.markSolved();
+    if (this.cubeKey) remember(this.cubeKey, claim);
   }
 
   async connect(kind: DeviceKind) {
@@ -97,8 +119,17 @@ export class Devices {
     const subscription = connection.events$.subscribe((event) => {
       if (event.type === 'DISCONNECT') this.lost(kind);
       else if (event.type === 'BATTERY') this.update(kind, { battery: event.batteryLevel });
-      else this.tracker.handle(event);
+      else {
+        this.tracker.handle(event);
+        if (event.type === 'MOVE') {
+          this.note(kind, event.move);
+          this.checkPositionSoon(connection);
+        }
+      }
     });
+    this.cubeKey = `cube-solved:${connection.deviceMAC || connection.deviceName.trim()}`;
+    const solvedAs = recall(this.cubeKey);
+    this.tracker.connect(typeof solvedAs === 'string' ? solvedAs : null);
     this.closers[kind] = async () => {
       subscription.unsubscribe();
       await connection.disconnect();
@@ -108,9 +139,19 @@ export class Devices {
     if (connection.capabilities.battery) await connection.sendCommand({ type: 'REQUEST_BATTERY' }).catch(() => {});
   }
 
+  /** Asks the cube where it is once the turning pauses, so a turn lost on the way does not matter. */
+  private checkPositionSoon(connection: SmartCubeConnection) {
+    if (!connection.capabilities.facelets) return;
+    clearTimeout(this.stateCheck);
+    this.stateCheck = setTimeout(() => {
+      connection.sendCommand({ type: 'REQUEST_FACELETS' }).catch(() => {});
+    }, 700);
+  }
+
   private async connectTimer(kind: 'gan-timer' | 'qiyi-timer') {
-    const session = new TimerSession(this.engine, kind);
+    const session = new TimerSession(this.engine, kind, { onReset: this.options.onReset });
     const onEvent = (event: TimerEvent) => {
+      this.note(kind, event.ms === undefined ? event.state : `${event.state} ${(event.ms / 1000).toFixed(3)}`);
       session.handle(event);
       if (event.state === 'disconnected') this.lost(kind);
       else this.update(kind, { last: event.state });
@@ -118,6 +159,7 @@ export class Devices {
     const connection =
       kind === 'gan-timer' ? await connectGanTimer(onEvent) : await connectQiyiTimer(onEvent, this.askAddress);
     this.closers[kind] = connection.disconnect;
+    if (connection.display !== undefined) session.setDisplay(connection.display);
     this.set(kind, { state: 'on', name: connection.name });
   }
 
@@ -138,8 +180,16 @@ export class Devices {
   private lost(kind: DeviceKind) {
     delete this.closers[kind];
     this.engine.cancel(kind);
-    if (kind === 'smart-cube') this.tracker.reset();
+    if (kind === 'smart-cube') {
+      clearTimeout(this.stateCheck);
+      this.tracker.reset();
+    }
+    this.note(kind, 'disconnected');
     this.set(kind, { state: 'off' });
+  }
+
+  private note(device: DeviceKind, text: string) {
+    this.state.set({ log: [{ at: Date.now(), device, text }, ...this.state.get().log].slice(0, 60) });
   }
 
   private set(kind: DeviceKind, status: DeviceStatus) {

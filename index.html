@@ -7,6 +7,14 @@
     <meta name="description" content="A free, open source timer for speedcubing." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Cube Timer</title>
+    <script>
+      // Sets the theme before the first paint. src/ui/theme.ts keeps it up to date afterwards.
+      try {
+        var theme = JSON.parse(localStorage.getItem('cube-timer:settings') || '{}').theme || 'system';
+        if (theme === 'system') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

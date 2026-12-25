@@ -1,3 +1,5 @@
+import '@cubing/icons';
+import '@fontsource-variable/dm-sans';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';

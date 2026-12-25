@@ -2,7 +2,10 @@ import type { App } from '../app';
 import { useAppState } from './useApp';
 
 export function FourKeyPanel({ app }: { app: App }) {
-  const { fourKeys, keyTest } = useAppState(app);
+  const {
+    settings: { fourKeys },
+    keyTest,
+  } = useAppState(app);
 
   if (keyTest) {
     const passed = keyTest.most >= 4;
@@ -37,7 +40,7 @@ export function FourKeyPanel({ app }: { app: App }) {
       </p>
       <div className="row">
         <button onClick={() => app.keys.startTest()}>{fourKeys ? 'Choose other keys' : 'Test my keyboard'}</button>
-        {fourKeys && <button onClick={() => app.setFourKeys(null)}>Turn off</button>}
+        {fourKeys && <button onClick={() => app.change({ fourKeys: null })}>Turn off</button>}
       </div>
     </>
   );

@@ -1,90 +1,171 @@
+import { call, watchInspection } from './core/calls';
+import { count } from './core/count';
 import { TimerEngine, type Finished } from './core/engine';
-import { readCsTimerCsv } from './core/importCsv';
-import { KeyInput, type Key, type KeyTest } from './core/keys';
+import { eventInfo, isEvent, isSmartCubeEvent, shortName, type EventId } from './core/events';
+import { readFile, writeBackup, writeCsv, type ImportedFile, type ImportedSession } from './core/files';
+import { KeyInput, type KeyTest } from './core/keys';
 import { LiveState } from './core/liveState';
-import { ScrambleQueue } from './core/scrambles';
+import { formatSolve } from './core/score';
+import { ScrambleQueue, scrambleSource } from './core/scrambles';
+import { readSettings, recall, recallSessions, remember, type Settings } from './core/settings';
+import { summarize, type Summary } from './core/stats';
 import { SolveStore } from './core/store';
-import { formatSolve } from './core/time';
-import type { EventId, Penalty, Solve, Where } from './core/types';
+import { parseResult, type TypedResult } from './core/typed';
+import type { Penalty, Session, Solve, Where } from './core/types';
 import { Devices } from './devices/manager';
 
+export type View = 'timer' | 'solves' | 'stats' | 'devices' | 'settings';
+const VIEWS: readonly unknown[] = ['timer', 'solves', 'stats', 'devices', 'settings'];
+
+export type Dialog =
+  | { type: 'event' }
+  | { type: 'session' }
+  | { type: 'shortcuts' }
+  | { type: 'solve'; id: string }
+  /** `end` is the place of the average's last solve, counting from the oldest. */
+  | { type: 'average'; size: number; end: number }
+  | { type: 'import'; sessions: ImportedSession[] };
+
 export interface AppState {
+  view: View;
   event: EventId;
+  sessionId: string;
+  sessions: Session[];
   scramble: string | null;
   scrambleFailed: boolean;
-  /** Every event, newest first. */
+  hasPrevious: boolean;
+  /** Every session, newest first. */
   solves: Solve[];
   loaded: boolean;
   /** The result of the last action, with a way back where there is one. */
   notice: { text: string; undo?: () => Promise<void> } | null;
   problem: string | null;
   popOut: Window | null;
-  fourKeys: Key[] | null;
   keyTest: KeyTest | null;
+  dialog: Dialog | null;
+  /** A physical timer was reset, so the display goes back to zero. */
+  cleared: boolean;
+  settings: Settings;
 }
 
-function remember(key: string, value: unknown) {
-  try {
-    localStorage.setItem(`cube-timer:${key}`, JSON.stringify(value));
-  } catch {
-    // Only a convenience: the setting still applies until the page is closed.
-  }
+export interface SessionView {
+  /** Oldest first. */
+  solves: Solve[];
+  summary: Summary;
 }
-
-function recall<T>(key: string, isValid: (value: unknown) => value is T): T | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(`cube-timer:${key}`) ?? 'null');
-    return isValid(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-const isEvent = (value: unknown): value is EventId => value === '333' || value === 'fto';
-const isKeys = (value: unknown): value is Key[] =>
-  Array.isArray(value) &&
-  value.length === 4 &&
-  value.every((k) => typeof k?.code === 'string' && typeof k?.label === 'string');
 
 const newestFirst = (solves: Solve[]) => solves.sort((a, b) => b.at - a.at);
 
+/** Every event has a first session, which exists before anything is stored in it. */
+const firstSession = (event: EventId): Session => ({ id: event, name: 'Main', event, createdAt: 0 });
+
+function download(name: string, contents: string, type: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type }));
+  const link = Object.assign(document.createElement('a'), { href: url, download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+const today = () => new Date().toLocaleDateString('sv'); // 2027-01-31
+
 /** Everything the page can do. React only draws `state` and calls these methods. */
 export class App {
-  readonly state = new LiveState<AppState>({
-    event: recall('event', isEvent) ?? '333',
-    scramble: null,
-    scrambleFailed: false,
-    solves: [],
-    loaded: false,
-    notice: null,
-    problem: null,
-    popOut: null,
-    fourKeys: recall('four-keys', isKeys),
-    keyTest: null,
-  });
-
-  readonly engine = new TimerEngine({ onFinish: (result) => this.record(result) });
-  readonly devices = new Devices(this.engine);
-  readonly keys = new KeyInput({
-    engine: this.engine,
-    fourKeys: () => this.state.get().fourKeys,
-    onTest: (keyTest) => this.state.set({ keyTest }),
-    onFourHeld: (keys) => this.setFourKeys(keys),
-  });
+  readonly state: LiveState<AppState>;
+  readonly engine: TimerEngine;
+  readonly devices: Devices;
+  readonly keys: KeyInput;
 
   private readonly store = new SolveStore();
   private readonly queues = new Map<EventId, ScrambleQueue>();
+  private readonly openSessions = recallSessions();
+  /** Scrambles seen for the current event, so the previous one can be brought back. */
+  private trail: string[] = [];
+  private trailAt = -1;
   private scrambleRequest = 0;
+  private view: { from: Solve[]; id: string; result: SessionView } | null = null;
+
+  constructor() {
+    const savedEvent = recall('event');
+    const event = isEvent(savedEvent) ? savedEvent : '333';
+    const hash = location.hash.slice(1);
+    this.state = new LiveState<AppState>({
+      view: VIEWS.includes(hash) ? (hash as View) : 'timer',
+      event,
+      sessionId: this.openSessions[event] ?? event,
+      sessions: [],
+      scramble: null,
+      scrambleFailed: false,
+      hasPrevious: false,
+      solves: [],
+      loaded: false,
+      notice: null,
+      problem: null,
+      popOut: null,
+      keyTest: null,
+      dialog: null,
+      cleared: false,
+      settings: readSettings(recall('settings') ?? { fourKeys: recall('four-keys') }),
+    });
+    this.engine = new TimerEngine({
+      holdMs: () => this.settings.holdMs,
+      inspection: () => this.settings.inspection && eventInfo(this.state.get().event).inspection,
+      onFinish: (result) => this.record(result),
+    });
+    this.devices = new Devices(this.engine, {
+      onScrambled: () => {
+        const inspects = this.settings.cubeInspection && eventInfo(this.state.get().event).inspection;
+        if (inspects) this.engine.startInspection(performance.now());
+      },
+      onReset: () => this.state.set({ cleared: true }),
+    });
+    this.keys = new KeyInput({
+      engine: this.engine,
+      fourKeys: () => this.settings.fourKeys,
+      onTest: (keyTest) => this.state.set({ keyTest }),
+      onFourHeld: (fourKeys) => this.change({ fourKeys }),
+      canStart: () => this.canStart,
+      onShortcut: (event) => this.shortcut(event),
+    });
+    watchInspection(this.engine, () => this.settings.calls, () => this.state.get().popOut ?? window);
+  }
+
+  get settings() {
+    return this.state.get().settings;
+  }
+
+  /** Whether Space or a touch on the time should do anything. */
+  private get canStart() {
+    const { view, event, settings, dialog, popOut } = this.state.get();
+    const visible = view === 'timer' || popOut?.document.hasFocus() === true;
+    return visible && !dialog && settings.entry === 'timer' && eventInfo(event).kind !== 'moves';
+  }
+
+  /** The solves on screen and their statistics, worked out once per change. */
+  get session(): SessionView {
+    const { solves: from, sessionId: id } = this.state.get();
+    if (this.view?.from !== from || this.view.id !== id) {
+      const solves = from.filter((solve) => solve.session === id).reverse();
+      this.view = { from, id, result: { solves, summary: summarize(solves) } };
+    }
+    return this.view.result;
+  }
 
   async start() {
+    addEventListener('hashchange', () => {
+      const view = location.hash.slice(1) || 'timer';
+      if (VIEWS.includes(view)) this.state.set({ view: view as View });
+    });
     void this.nextScramble();
     try {
-      const stored = await this.store.all();
+      const { solves, sessions } = await this.store.all();
       // A solve may already have finished while the saved ones were loading.
-      const ids = new Set(stored.map((solve) => solve.id));
+      const ids = new Set(solves.map((solve) => solve.id));
       const early = this.state.get().solves.filter((solve) => !ids.has(solve.id));
-      this.state.set({ solves: newestFirst([...early, ...stored]), loaded: true });
-    } catch {
+      this.state.set({ solves: newestFirst([...early, ...solves]), sessions, loaded: true });
+      const { event, sessionId } = this.state.get();
+      if (!this.sessionsOf(event).some((session) => session.id === sessionId)) this.openSession(event);
+    } catch (error) {
+      console.error(error);
       this.state.set({
         loaded: true,
         problem: 'This browser is blocking storage, so solves will be lost when the page closes.',
@@ -92,55 +173,206 @@ export class App {
     }
   }
 
+  // Settings and navigation
+
+  change(change: Partial<Settings>) {
+    const settings = { ...this.settings, ...change };
+    remember('settings', settings);
+    this.state.set({ settings });
+    if (change.multiCount && this.state.get().event === '333mbf') this.newTrail();
+    if (change.calls) call(change.calls, 8);
+  }
+
+  go(view: View) {
+    this.engine.cancel();
+    location.hash = view === 'timer' ? '' : view;
+    this.state.set({ view });
+  }
+
+  open(dialog: Dialog | null) {
+    this.engine.cancel();
+    this.state.set({ dialog });
+  }
+
+  setPopOut(popOut: Window | null) {
+    this.state.set({ popOut });
+  }
+
+  // Events and sessions
+
   setEvent(event: EventId) {
     if (event === this.state.get().event) return;
     remember('event', event);
     this.engine.cancel();
-    this.state.set({ event });
+    this.state.set({ event, notice: null, cleared: false });
+    const saved = this.openSessions[event];
+    const exists = this.sessionsOf(event).some((session) => session.id === saved);
+    this.openSession(exists ? saved! : event);
+    this.newTrail();
+  }
+
+  sessionsOf(event: EventId): Session[] {
+    const stored = this.state.get().sessions.filter((session) => session.event === event);
+    const all = stored.some((session) => session.id === event) ? stored : [firstSession(event), ...stored];
+    return all.sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  get currentSession(): Session {
+    const { event, sessionId } = this.state.get();
+    return this.sessionsOf(event).find((session) => session.id === sessionId) ?? firstSession(event);
+  }
+
+  openSession(id: string) {
+    const { event } = this.state.get();
+    this.openSessions[event] = id;
+    remember('open-sessions', this.openSessions);
+    this.state.set({ sessionId: id, cleared: false });
+  }
+
+  async addSession(name: string) {
+    const { event } = this.state.get();
+    const session = { id: crypto.randomUUID(), name, event, createdAt: Date.now() };
+    await this.attempt(async () => {
+      await this.store.putSession(session);
+      this.state.set({ sessions: [...this.state.get().sessions, session] });
+      this.openSession(session.id);
+    });
+  }
+
+  async renameSession(session: Session, name: string) {
+    const renamed = { ...session, name };
+    await this.attempt(async () => {
+      await this.store.putSession(renamed);
+      const others = this.state.get().sessions.filter((s) => s.id !== session.id);
+      this.state.set({ sessions: [...others, renamed] });
+    });
+  }
+
+  /** Deletes a session with its solves. An event's first session is emptied instead, so there is always one. */
+  async removeSession(session: Session) {
+    const solves = this.state.get().solves.filter((solve) => solve.session === session.id);
+    const isFirst = session.id === session.event;
+    await this.attempt(async () => {
+      await this.store.remove(...solves.map((solve) => solve.id));
+      if (!isFirst) await this.store.removeSession(session.id);
+      const { sessions, solves: all, sessionId, event } = this.state.get();
+      this.state.set({
+        sessions: isFirst ? sessions : sessions.filter((s) => s.id !== session.id),
+        solves: all.filter((solve) => solve.session !== session.id),
+        notice: {
+          text: isFirst ? `Emptied ${session.name}` : `Deleted ${session.name}`,
+          undo: async () => {
+            if (!isFirst) await this.store.putSession(session);
+            await this.store.put(...solves);
+            const now = this.state.get();
+            this.state.set({
+              sessions: isFirst ? now.sessions : [...now.sessions, session],
+              solves: newestFirst([...solves, ...now.solves]),
+            });
+            if (now.event === session.event) this.openSession(session.id);
+          },
+        },
+      });
+      if (sessionId === session.id) this.openSession(event);
+    });
+  }
+
+  // Scrambles
+
+  private newTrail() {
+    this.trail = [];
+    this.trailAt = -1;
     void this.nextScramble();
   }
 
+  /** Goes forward again after looking back, or makes a new scramble. */
   async nextScramble() {
+    if (this.engine.getSnapshot().phase === 'inspecting') this.engine.cancel();
+    if (this.trailAt < this.trail.length - 1) {
+      this.showScramble(this.trailAt + 1);
+      return;
+    }
     const { event } = this.state.get();
     const request = ++this.scrambleRequest;
     this.state.set({ scramble: null, scrambleFailed: false });
-    if (!this.queues.has(event)) this.queues.set(event, new ScrambleQueue(event));
+    this.devices.tracker.setScramble(null);
+    const source = scrambleSource(event);
+    if (!this.queues.has(source)) this.queues.set(source, new ScrambleQueue(source));
+    const queue = this.queues.get(source)!;
     try {
-      const scramble = await this.queues.get(event)!.next();
+      const cubes = event === '333mbf' ? this.settings.multiCount : 1;
+      const scrambles: string[] = [];
+      while (scrambles.length < cubes) scrambles.push(await queue.next());
       if (request !== this.scrambleRequest) return;
-      this.state.set({ scramble });
-      this.devices.tracker.setScramble(event === '333' ? scramble : null);
-    } catch {
+      this.trail = [...this.trail, scrambles.join('\n')].slice(-100);
+      this.showScramble(this.trail.length - 1);
+    } catch (error) {
+      console.error(error);
       if (request === this.scrambleRequest) this.state.set({ scrambleFailed: true });
     }
   }
 
-  private record({ ms, source }: Finished) {
-    const { event, scramble, solves } = this.state.get();
-    const solve: Solve = {
-      id: crypto.randomUUID(),
-      event,
+  previousScramble() {
+    if (this.trailAt < 1) return;
+    this.scrambleRequest++; // a scramble still being made is no longer wanted
+    if (this.engine.getSnapshot().phase === 'inspecting') this.engine.cancel();
+    this.showScramble(this.trailAt - 1);
+  }
+
+  private showScramble(index: number) {
+    this.trailAt = index;
+    const scramble = this.trail[index];
+    this.state.set({ scramble, scrambleFailed: false, hasPrevious: index > 0 });
+    this.devices.tracker.setScramble(isSmartCubeEvent(this.state.get().event) ? scramble : null);
+  }
+
+  // Solves
+
+  private record({ ms, source, penalty }: Finished) {
+    const { event } = this.state.get();
+    const attempted = this.settings.multiCount;
+    this.add({
       ms,
-      penalty: 0,
-      scramble: scramble ?? '',
-      at: Date.now(),
+      penalty: this.settings.inspectionPenalty ? penalty : 0,
       source,
       where: this.whereIsTheUser(),
+      // Everything counts as solved until the user says otherwise in the bar below the time.
+      ...(event === '333mbf' ? { multi: { solved: attempted, attempted } } : {}),
+    });
+  }
+
+  /** Saves a result typed by hand. Returns false when it cannot be read. */
+  addTyped(text: string): boolean {
+    const result = parseResult(this.state.get().event, text);
+    if (result) this.add({ ...result, source: 'typed' });
+    return result !== null;
+  }
+
+  private add(result: TypedResult & Pick<Solve, 'source' | 'where'>) {
+    const { event, sessionId, scramble, solves } = this.state.get();
+    const solve: Solve = {
+      id: crypto.randomUUID(),
+      session: sessionId,
+      event,
+      scramble: scramble ?? '',
+      at: Date.now(),
+      ...result,
     };
-    this.state.set({ solves: newestFirst([solve, ...solves]), notice: null });
+    this.state.set({ solves: newestFirst([solve, ...solves]), notice: null, cleared: false });
     void this.save(solve);
     void this.nextScramble();
   }
 
-  setPenalty(solve: Solve, penalty: Penalty) {
-    const changed = { ...solve, penalty };
+  /** Changes a saved solve, such as its penalty or note. */
+  edit(solve: Solve, change: Partial<Omit<Solve, 'id'>>) {
+    const changed = { ...solve, ...change };
     const { solves } = this.state.get();
     this.state.set({ solves: solves.map((s) => (s.id === solve.id ? changed : s)) });
     void this.save(changed);
   }
 
   async remove(solve: Solve) {
-    await this.change(async () => {
+    await this.attempt(async () => {
       await this.store.remove(solve.id);
       const { solves } = this.state.get();
       this.state.set({
@@ -160,41 +392,92 @@ export class App {
     const { notice } = this.state.get();
     if (!notice?.undo) return;
     this.state.set({ notice: null });
-    await this.change(notice.undo);
+    await this.attempt(notice.undo);
   }
 
+  // Files
+
   async importFile(file: File) {
-    await this.change(async () => {
-      const { solves, event, skipped } = readCsTimerCsv(await file.text());
-      if (!event) throw new Error('This page only knows 3x3 and FTO so far, and this file looks like another puzzle.');
-      const added = await this.store.addNew(solves);
-      void navigator.storage?.persist?.().catch(() => {});
-      const ids = new Set(added.map((solve) => solve.id));
-      this.setEvent(event);
-      const lines = skipped.length > 0 ? `, ${skipped.length} unreadable lines skipped` : '';
-      this.state.set({
-        solves: newestFirst([...added, ...this.state.get().solves]),
-        notice:
-          added.length === 0
-            ? { text: `Nothing new: all ${solves.length} solves are already here${lines}` }
-            : {
-                text: `${added.length} solves imported${lines}`,
-                undo: async () => {
-                  await this.store.remove(...ids);
-                  this.state.set({ solves: this.state.get().solves.filter((s) => !ids.has(s.id)) });
-                },
-              },
-      });
+    await this.attempt(async () => {
+      const contents: ImportedFile = readFile(await file.text());
+      if (contents.from === 'backup') await this.restore(contents);
+      else if (contents.sessions.length === 0) throw new Error('There are no solves in this file.');
+      else this.open({ type: 'import', sessions: contents.sessions });
     });
   }
 
-  setPopOut(popOut: Window | null) {
-    this.state.set({ popOut });
+  /** Brings in csTimer sessions, each to the event the user chose for it. */
+  async importSessions(chosen: { from: ImportedSession; event: EventId }[]) {
+    await this.attempt(async () => {
+      const { sessions, sessionId, event: current } = this.state.get();
+      const isNew = (session: Session) => !sessions.some((s) => s.id === session.id);
+      const plan = chosen.map(({ from, event }) => {
+        // A CSV file has no session name, so its solves join the session that is open for that event.
+        const session: Session =
+          from.name === null
+            ? (this.sessionsOf(event).find((s) => s.id === (event === current ? sessionId : this.openSessions[event])) ??
+              firstSession(event))
+            : { id: `cstimer:${event}:${from.name}`, name: from.name, event, createdAt: Date.now() };
+        return { session, solves: from.solves.map((solve): Solve => ({ ...solve, event, session: session.id })) };
+      });
+      const newSessions = plan.map(({ session }) => session).filter((s) => isNew(s) && s.id !== s.event);
+      const solves = plan.flatMap((part) => part.solves);
+      const target = plan.reduce((a, b) => (b.solves.length > a.solves.length ? b : a)).session;
+      await this.bringIn(solves, newSessions, target);
+    });
   }
 
-  setFourKeys(fourKeys: Key[] | null) {
-    remember('four-keys', fourKeys);
-    this.state.set({ fourKeys });
+  private async restore({ solves, sessions, settings }: Extract<ImportedFile, { from: 'backup' }>) {
+    const known = new Set(this.state.get().sessions.map((session) => session.id));
+    await this.bringIn(solves, sessions.filter((session) => !known.has(session.id)));
+    if (settings) this.change({ ...readSettings(settings), calls: this.settings.calls });
+  }
+
+  private async bringIn(solves: Solve[], newSessions: Session[], open?: Session) {
+    await this.store.putSession(...newSessions);
+    const added = await this.store.addNew(solves);
+    void navigator.storage?.persist?.().catch(() => {});
+    const ids = new Set(added.map((solve) => solve.id));
+    const sessionIds = new Set(newSessions.map((session) => session.id));
+    const state = this.state.get();
+    this.state.set({
+      dialog: null,
+      sessions: [...state.sessions, ...newSessions],
+      solves: newestFirst([...added, ...state.solves]),
+    });
+    if (open) {
+      this.setEvent(open.event);
+      this.openSession(open.id);
+    }
+    this.state.set({
+      notice:
+        added.length === 0
+          ? { text: `Nothing new: ${count(solves.length, 'solve')} already here` }
+          : {
+              text: `Imported ${count(added.length, 'solve')}`,
+              undo: async () => {
+                await this.store.remove(...ids);
+                await this.store.removeSession(...sessionIds);
+                const now = this.state.get();
+                this.state.set({
+                  solves: now.solves.filter((s) => !ids.has(s.id)),
+                  sessions: now.sessions.filter((s) => !sessionIds.has(s.id)),
+                });
+                if (sessionIds.has(now.sessionId)) this.openSession(now.event);
+              },
+            },
+    });
+  }
+
+  saveBackup() {
+    const { solves, sessions, settings } = this.state.get();
+    download(`cube-timer-backup-${today()}.json`, writeBackup(solves, sessions, settings), 'application/json');
+  }
+
+  saveCsv() {
+    const { event } = this.state.get();
+    const name = `${shortName(event)}-${this.currentSession.name}-${today()}`.replace(/[^\w-]+/g, '-');
+    download(`${name}.csv`, writeCsv(this.session.solves), 'text/csv');
   }
 
   dismissNotice() {
@@ -205,11 +488,43 @@ export class App {
     this.state.set({ problem: null });
   }
 
-  private save(solve: Solve) {
-    return this.change(() => this.store.put(solve), 'The last change could not be saved on this device.');
+  private shortcut(event: KeyboardEvent): boolean {
+    const { view, popOut, notice } = this.state.get();
+    const undo = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z';
+    if (undo && notice?.undo) {
+      void this.undo();
+      return true;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey) return false;
+    if (event.key === '?') {
+      this.open({ type: 'shortcuts' });
+      return true;
+    }
+    if (view !== 'timer' && !popOut?.document.hasFocus()) return false;
+    const last = this.session.solves.at(-1);
+    const toggle = (penalty: Penalty) => {
+      if (last) this.edit(last, { penalty: last.penalty === penalty ? 0 : penalty });
+    };
+    const actions: Record<string, () => void> = {
+      n: () => void this.nextScramble(),
+      p: () => this.previousScramble(),
+      e: () => this.open({ type: 'event' }),
+      s: () => this.open({ type: 'session' }),
+      2: () => toggle(2000),
+      d: () => toggle('dnf'),
+      delete: () => last && void this.remove(last),
+      backspace: () => last && void this.remove(last),
+    };
+    const action = Object.hasOwn(actions, event.key.toLowerCase()) ? actions[event.key.toLowerCase()] : null;
+    action?.();
+    return action !== null;
   }
 
-  private async change(action: () => Promise<void>, message?: string) {
+  private save(solve: Solve) {
+    return this.attempt(() => this.store.put(solve), 'The last change could not be saved on this device.');
+  }
+
+  private async attempt(action: () => Promise<void>, message?: string) {
     try {
       await action();
     } catch (error) {

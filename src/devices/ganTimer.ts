@@ -18,8 +18,14 @@ export async function connectGanTimer(onEvent: (event: TimerEvent) => void): Pro
   const subscription = connection.events$.subscribe(({ state, recordedTime }) =>
     onEvent({ state: STATES[state], ms: recordedTime?.asTimestamp }),
   );
+  // Lets a press of reset start inspection straight away if the display is already at zero.
+  const display = await connection
+    .getRecordedTimes()
+    .then((times) => times.displayTime.asTimestamp)
+    .catch(() => undefined);
   return {
     name: 'GAN timer',
+    display,
     async disconnect() {
       subscription.unsubscribe();
       connection.disconnect();

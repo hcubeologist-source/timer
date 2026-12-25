@@ -9,6 +9,9 @@ async function generateScramble(event: EventId): Promise<string> {
   return (await randomScrambleForEvent(event)).toString();
 }
 
+/** Multi-Blind uses ordinary blindfolded scrambles, one for each cube. */
+export const scrambleSource = (event: EventId): EventId => (event === '333mbf' ? '333bf' : event);
+
 const savedKey = (event: EventId) => `cube-timer:next-scrambles:${event}`;
 const AHEAD = 3;
 

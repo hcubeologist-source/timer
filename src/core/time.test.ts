@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { averageOf, formatMs, formatSolve, truncateTime } from './time';
-import type { Penalty, Solve } from './types';
-
-const solve = (ms: number, penalty: Penalty = 0): Solve => ({
-  id: String(ms), event: '333', ms, penalty, scramble: '', at: 0, source: 'keyboard', where: 'main',
-});
+import { formatSolve } from './score';
+import { formatMs, parseTyped, truncateTime } from './time';
+import { parseResult } from './typed';
 
 describe('WCA time rules', () => {
   it('cuts to hundredths instead of rounding', () => {
     expect(formatMs(12_349.9)).toBe('12.34');
     expect(formatMs(59_999)).toBe('59.99');
+    expect(formatMs(12_349.9, 1)).toBe('12.3');
+    expect(formatMs(12_349.9, 0)).toBe('12');
   });
   it('does not lose a hundredth to binary rounding', () => {
     expect(truncateTime(12_339.999999999998)).toBe(12_340);
@@ -20,22 +19,25 @@ describe('WCA time rules', () => {
     expect(formatMs(3_725_000)).toBe('1:02:05');
   });
   it('shows penalties', () => {
-    expect(formatSolve(solve(12_340, 2000))).toBe('14.34+');
-    expect(formatSolve(solve(12_340, 'dnf'))).toBe('DNF (12.34)');
+    expect(formatSolve({ event: '333', ms: 12_340, penalty: 2000 })).toBe('14.34+');
+    expect(formatSolve({ event: '333', ms: 12_340, penalty: 'dnf' })).toBe('DNF (12.34)');
   });
 });
 
-describe('averages', () => {
-  const five = [12_340, 13_020, 11_870, 14_100, 12_650].map((ms) => solve(ms));
-  it('drops the best and worst of five', () => expect(averageOf(five, 5)).toBe(12_670));
-  it('waits until there are enough solves', () => expect(averageOf(five.slice(1), 5)).toBeNull());
-  it('counts one DNF as the worst solve, and two as a DNF average', () => {
-    const one = [solve(1000, 'dnf'), ...five.slice(1)];
-    expect(averageOf(one, 5)).toBe(13_260); // 13.02, 12.65 and 14.10, rounded up from 13.2566
-    expect(averageOf([solve(1000, 'dnf'), solve(2000, 'dnf'), ...five.slice(2)], 5)).toBe('dnf');
-  });
-  it('drops five from each end of an average of 100', () => {
-    const hundred = Array.from({ length: 100 }, (_, i) => solve(i < 5 ? 1000 : i < 95 ? 10_000 : 90_000));
-    expect(averageOf(hundred, 100)).toBe(10_000);
-  });
+it('reads typed times', () => {
+  const read = (text: string) => {
+    const result = parseTyped(text);
+    return result && formatSolve({ event: '333', ...result });
+  };
+  expect(['1234', '5', '10523', '12.34', '1:05.23', '12,3', '1234+', 'dnf', 'DNF(9.87)', ' 987 '].map(read)).toEqual([
+    '12.34', '0.05', '1:05.23', '12.34', '1:05.23', '12.30', '14.34+', 'DNF', 'DNF (9.87)', '9.87',
+  ]);
+  expect(['', 'abc', '0', '17523', '1:', '1.2.3', '+'].map(read)).toEqual(Array(7).fill(null));
+});
+
+it('reads typed results for moves and Multi-Blind', () => {
+  expect(parseResult('333fm', '28')).toEqual({ ms: 0, penalty: 0, moves: 28 });
+  expect(parseResult('333fm', '12.34')).toBeNull();
+  expect(parseResult('333mbf', '9/10 52:30')).toEqual({ ms: 3_150_000, penalty: 0, multi: { solved: 9, attempted: 10 } });
+  expect(parseResult('333mbf', '11/10 52:30')).toBeNull();
 });
