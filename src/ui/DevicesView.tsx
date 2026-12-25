@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { App } from '../app';
 import { isSmartCubeEvent } from '../core/events';
 import { isAddress, type DeviceKind } from '../devices/manager';
+import { DeviceLog } from './DeviceLog';
 import { useAppState, useDevices } from './useApp';
 import { VirtualCube } from './VirtualCube';
 
@@ -10,12 +11,12 @@ const DEVICES: [DeviceKind, string, string][] = [
   ['gan-timer', 'GAN timer', 'Turn on Bluetooth on the timer first.'],
   ['qiyi-timer', 'QiYi timer or adapter', 'Turn it on first.'],
 ];
-const NAMES = Object.fromEntries(DEVICES.map(([kind, name]) => [kind, name]));
+const NAMES = Object.fromEntries(DEVICES.map(([kind, name]) => [kind, name])) as Record<DeviceKind, string>;
 
 export function DevicesView({ app }: { app: App }) {
   const state = useDevices(app);
   const { event } = useAppState(app);
-  const cubeOn = state['smart-cube'].state === 'on';
+  const cubeOn = ['on', 'reconnecting'].includes(state['smart-cube'].state);
 
   if (!('bluetooth' in navigator)) {
     return (
@@ -38,6 +39,7 @@ export function DevicesView({ app }: { app: App }) {
           const detail = {
             off: device.error ?? help,
             connecting: device.progress ?? 'Choose it in the browser window',
+            reconnecting: `Lost the connection to ${device.name}. Turn a face to keep it awake while it reconnects.`,
             on: [device.name, device.last, device.battery !== undefined && `${device.battery}% battery`]
               .filter(Boolean)
               .join(', '),
@@ -51,8 +53,10 @@ export function DevicesView({ app }: { app: App }) {
                   {detail}
                 </p>
               </div>
-              {device.state === 'on' ? (
-                <button onClick={() => void app.devices.disconnect(kind)}>Disconnect</button>
+              {device.state === 'on' || device.state === 'reconnecting' ? (
+                <button onClick={() => void app.devices.disconnect(kind)}>
+                  {device.state === 'on' ? 'Disconnect' : 'Stop trying'}
+                </button>
               ) : (
                 <button className="primary" disabled={device.state === 'connecting'} onClick={() => void app.devices.connect(kind)}>
                   {device.state === 'connecting' ? 'Connecting…' : 'Connect'}
@@ -91,24 +95,14 @@ export function DevicesView({ app }: { app: App }) {
             themselves, even while you use another app.
           </li>
           <li>
-            <b>QiYi:</b> its reset button starts inspection once it has been at zero for 10 seconds. It sometimes
-            reports a reset nobody pressed, and the wait tells the two apart.
+            <b>QiYi:</b> some of these report a reset every second by themselves. The app learns that beat in a few
+            seconds and takes an extra report in between as your press. If that goes wrong, use Space, or turn this
+            off in Settings.
           </li>
         </ul>
       </section>
 
-      {state.log.length > 0 && (
-        <details className="card">
-          <summary>What your devices sent</summary>
-          <ol className="log">
-            {state.log.map(({ at, device, text }, i) => (
-              <li key={state.log.length - i}>
-                <time>{new Date(at).toLocaleTimeString()}</time> {NAMES[device]}: {text}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
+      <DeviceLog app={app} names={NAMES} />
     </div>
   );
 }

@@ -993,7 +993,8 @@ main > .solve-card {
   border-radius: 50%;
   background: var(--line);
 }
-.dot[data-state='connecting'] {
+.dot[data-state='connecting'],
+.dot[data-state='reconnecting'] {
   background: var(--warn);
 }
 .dot[data-state='on'] {
@@ -1021,6 +1022,9 @@ main > .solve-card {
   margin-top: 10px;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+}
+.log li {
+  overflow-wrap: anywhere;
 }
 .log time {
   color: var(--muted);

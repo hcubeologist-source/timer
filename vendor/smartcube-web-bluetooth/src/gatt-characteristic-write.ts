@@ -1,4 +1,5 @@
 import { GattWriteQueue } from './gan-write-queue';
+import { trace } from './trace';
 
 /**
  * One in-flight GATT operation per connection on common stacks; overlapping writes throw
@@ -43,6 +44,9 @@ export function writeGattCharacteristicValue(
     value: BufferSource
 ): Promise<void> {
     return writeQueueForCharacteristic(characteristic).enqueue(() =>
-        writeGattCharacteristicValueNow(characteristic, value)
+        writeGattCharacteristicValueNow(characteristic, value).catch((error: unknown) => {
+            trace(`could not send: ${error instanceof Error ? error.message : String(error)}`);
+            throw error;
+        })
     );
 }

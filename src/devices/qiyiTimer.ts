@@ -178,9 +178,13 @@ export interface TimerConnection {
 
 export type AskAddress = (deviceName: string, guess: string | null) => Promise<string | null>;
 
+const hex = (bytes: readonly number[]) => bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
 export async function connectQiyiTimer(
   onEvent: (event: TimerEvent) => void,
   askAddress: AskAddress,
+  /** Hears about messages that change nothing, for the log. */
+  onOther: (text: string) => void = () => {},
 ): Promise<TimerConnection> {
   const device = await navigator.bluetooth.requestDevice({
     filters: [{ namePrefix: 'QY-Timer' }, { namePrefix: 'QY-Adapter' }],
@@ -216,10 +220,12 @@ export async function connectQiyiTimer(
     const view = read.value;
     if (!view) return;
     const message = reader.read(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
-    if (message?.command !== 0x1003) return;
-    const report = readReport(message.data);
-    if (!report) return;
-    if (!isRepeat(message)) onEvent(report.event);
+    if (!message) return;
+    const raw = hex(message.data);
+    const report = message.command === 0x1003 ? readReport(message.data) : null;
+    if (!report) return onOther(`other message ${message.command.toString(16)}: ${raw}`);
+    if (isRepeat(message)) onOther('the same message again');
+    else onEvent({ ...report.event, raw });
     if (report.acknowledge) {
       send(message.ack + 1, message.send, 0x1003, [0]).catch(() => {});
     }

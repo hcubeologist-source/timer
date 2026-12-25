@@ -145,6 +145,98 @@ describe('TimerSession', () => {
         phasesOver(Array(6).fill(12_000));
         expect(phasesOver(Array(20).fill(12_000))).toEqual(new Set(['idle']));
       });
+
+      describe('that repeats it about once a second, like the one in the log from a real adapter', () => {
+        const BEAT = 1150;
+        // Never quite even: up to 80 ms late, in an order that is the same on every run.
+        const delay = (i: number) => (i * 7919) % 81;
+        let beats: number;
+        const waitForBeats = (count: number) => {
+          const phases = new Set<string>();
+          for (let i = 0; i < count; i++) {
+            const at = ++beats * BEAT + delay(beats);
+            send('idle', at - time);
+            phases.add(phase());
+          }
+          return [...phases];
+        };
+        /** An extra report, some way into the current beat. The beat itself carries on as before. */
+        const press = (into: number) => send('idle', beats * BEAT + into - time);
+        beforeEach(() => {
+          beats = 0;
+          waitForBeats(8);
+        });
+
+        it('starts nothing by itself, however long it waits', () => {
+          expect(waitForBeats(2000)).toEqual(['idle']);
+          engine.startInspection(time);
+          expect(waitForBeats(2000)).toEqual(['inspecting']);
+        });
+        it.each([90, 200, 400, 600, 800, 900])('starts and stops inspection with a press %i ms into the beat', (into) => {
+          press(into);
+          expect(phase()).toBe('inspecting');
+          expect(waitForBeats(6)).toEqual(['inspecting']);
+          press(into);
+          expect(phase()).toBe('idle');
+          expect(waitForBeats(6)).toEqual(['idle']);
+        });
+        it.each([950, 1050, 1140])('notices a press just before the next beat (%i ms) once that beat arrives', (into) => {
+          press(into);
+          waitForBeats(1);
+          expect(phase()).toBe('inspecting');
+          expect(waitForBeats(6)).toEqual(['inspecting']);
+        });
+        it('counts a press that is reported several times as one', () => {
+          press(400);
+          press(420);
+          press(700);
+          expect(phase()).toBe('inspecting');
+        });
+        it('keeps up when the beat starts over at a press', () => {
+          const beatFromHere = (count: number) => Array.from({ length: count }, () => (send('idle', BEAT), phase()));
+          press(500);
+          expect(new Set(beatFromHere(6))).toEqual(new Set(['inspecting']));
+          send('idle', 500);
+          expect(phase()).toBe('idle');
+          expect(new Set(beatFromHere(6))).toEqual(new Set(['idle']));
+        });
+        it('is not fooled by reports that Bluetooth held back and delivered together', () => {
+          for (const held of [2, 3, 5]) {
+            beats += held; // all of them arrive when the last one was due
+            send('idle', beats * BEAT + 40 - time);
+            for (let i = 1; i < held; i++) {
+              send('idle', 3);
+              expect(phase()).toBe('idle');
+            }
+            expect(waitForBeats(8)).toEqual(['idle']);
+          }
+        });
+        it('is not fooled by reports that never arrive', () => {
+          for (const lost of [1, 2, 7]) {
+            beats += lost;
+            expect(waitForBeats(8)).toEqual(['idle']);
+          }
+        });
+        it('after a solve, clears the display first and waits for the next press', () => {
+          resets = 0;
+          send('running');
+          send('stopped', 737, 737);
+          beats = Math.ceil(time / BEAT);
+          send('idle', 300); // the press that clears it, away from the beat
+          expect([phase(), resets]).toEqual(['idle', 1]);
+          expect(waitForBeats(8)).toEqual(['idle']);
+          press(500);
+          expect(phase()).toBe('inspecting');
+          expect(resets).toBe(1);
+        });
+        it('goes from inspection into the solve', () => {
+          press(300);
+          waitForBeats(12);
+          send('running', 500, 4);
+          send('stopped', 9000, 9000);
+          expect(results).toEqual([{ ms: 9000, source: 'qiyi-timer', penalty: 0 }]);
+        });
+      });
     });
   });
 });

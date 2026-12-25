@@ -14,6 +14,10 @@ export interface AttachmentContext {
 export type DeviceSelectionMode = 'filtered' | 'any';
 
 export interface ConnectSmartCubeOptions {
+    /** Local addition: open this cube again instead of asking the user to choose one. */
+    device?: BluetoothDevice;
+    /** Local addition: called with the cube the user chose. */
+    onDevice?: (device: BluetoothDevice) => void;
     macAddressProvider?: import('../types').MacAddressProvider;
     /** `filtered`: name/manufacturer filters. `any`: accept all BLE devices (GATT profile picks the driver). */
     deviceSelection?: DeviceSelectionMode;

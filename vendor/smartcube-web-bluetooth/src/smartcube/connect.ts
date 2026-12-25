@@ -112,6 +112,10 @@ function waitForVerifiedCubeEvent(
             error: (err: unknown) => {
                 finish(() => reject(err));
             },
+            complete: () => {
+                // Reached first when the connection ends before the cube has said anything.
+                finish(() => reject(new DOMException('The cube ended the connection', 'NetworkError')));
+            },
         });
     });
 }
@@ -148,16 +152,16 @@ export async function connectSmartCube(
     });
     opts.onStatus?.('Select your cube…');
 
-    const device = await navigator.bluetooth.requestDevice(requestOptions);
+    const device = opts.device ?? (await navigator.bluetooth.requestDevice(requestOptions));
+    opts.onDevice?.(device);
 
     opts.onStatus?.('Reading advertisements…');
-    const advertisementManufacturerData = await waitForManufacturerData(
-        device,
-        opts.enableAddressSearch ? 8000 : 2500
-    );
+    const advertisementManufacturerData = opts.device
+        ? null // its address is known from the first time
+        : await waitForManufacturerData(device, opts.enableAddressSearch ? 8000 : 2500);
 
     opts.onStatus?.('Connecting…');
-    const serviceUuids = await collectPrimaryServiceUuids(device);
+    const serviceUuids = await collectPrimaryServiceUuids(device, opts.signal);
 
     const protocol = resolveProtocolByGatt(protocols, serviceUuids, device);
 
@@ -201,7 +205,8 @@ export async function connectSmartCube(
             await verifyPromise;
         } catch (e) {
             const aborted = e instanceof DOMException && e.name === 'AbortError';
-            if (!aborted) {
+            // Silence can mean a wrong address. A lost connection, or an address that worked before, does not.
+            if (e instanceof TimeoutError && !opts.device) {
                 removeCachedMacForDevice(device);
             }
             try {

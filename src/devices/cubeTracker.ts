@@ -36,6 +36,8 @@ interface Handlers {
   onScrambled: () => void;
   onStart: (time: number) => void;
   onSolved: (ms: number) => void;
+  /** The cube was solved while its connection was down, so nobody knows when. */
+  onSolvedUnseen: () => void;
   onStatus: (status: CubeStatus) => void;
   /** For the on-screen cube: one turn to animate, or a new position to show. */
   onCube: (change: CubeChange) => void;
@@ -90,6 +92,10 @@ export class CubeTracker {
   private astray: [number, number][] | null = null;
   private moves: Move[] = [];
   private serial: number | undefined;
+  /** The connection was lost during this solve. */
+  private interrupted = false;
+  /** And no turn has been heard since. */
+  private unheard = false;
 
   constructor(private readonly handlers: Handlers) {}
 
@@ -120,6 +126,15 @@ export class CubeTracker {
     this.stage = 'free';
     this.locate();
     this.handlers.onCube({ type: 'sync' });
+  }
+
+  /**
+   * Carries on after the connection was lost and found again. The cube kept counting meanwhile, so its
+   * next report says where it is. Its own clock may have started over, so it is no longer relied on.
+   */
+  resume() {
+    this.serial = undefined;
+    if (this.stage === 'solving') this.interrupted = this.unheard = true;
   }
 
   /** Null when the current event is not one a smart cube can follow. */
@@ -158,6 +173,7 @@ export class CubeTracker {
   /** Gives up on the current solve. */
   reset() {
     this.moves = [];
+    this.interrupted = this.unheard = false;
     this.stage = 'free';
     this.locate();
   }
@@ -179,6 +195,7 @@ export class CubeTracker {
     }
 
     if (this.stage === 'solving') {
+      this.unheard = false;
       this.moves.push(event);
     } else if (this.stage === 'scrambled') {
       this.moves = [event];
@@ -250,11 +267,11 @@ export class CubeTracker {
   }
 
   private finish() {
-    const ms = solveDuration(this.moves);
-    this.moves = [];
-    this.stage = 'free';
-    this.locate();
-    this.handlers.onSolved(ms);
+    const { interrupted, unheard } = this;
+    const ms = solveDuration(interrupted ? this.moves.map((move) => ({ ...move, cubeTimestamp: null })) : this.moves);
+    this.reset();
+    if (unheard) this.handlers.onSolvedUnseen();
+    else this.handlers.onSolved(ms);
   }
 
   private moveTo(stage: CubeStage) {

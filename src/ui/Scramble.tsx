@@ -6,12 +6,13 @@ import { eventInfo, isSmartCubeEvent, type EventId } from '../core/events';
 import { IconButton } from './Controls';
 import { useAppState, useCopy, useDevices } from './useApp';
 
-/** Whether a connected smart cube is following the scramble on screen. */
+/** Where the smart cube is in the scramble on screen, if one is connected. */
 export function useCubeGuide(app: App) {
   const { event } = useAppState(app);
   const devices = useDevices(app);
-  const on = devices['smart-cube'].state === 'on' && isSmartCubeEvent(event) && devices.cube.stage !== 'free';
-  return on ? devices.cube : null;
+  const { state } = devices['smart-cube'];
+  const following = (state === 'on' || state === 'reconnecting') && isSmartCubeEvent(event) && devices.cube.stage !== 'free';
+  return following ? { ...devices.cube, reconnecting: state === 'reconnecting' } : null;
 }
 
 export function Scramble({ app }: { app: App }) {

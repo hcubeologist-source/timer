@@ -3,6 +3,7 @@ import { now, toKociembaFacelets, to2x2Facelets } from './utils';
 import { GanCubeEncrypter } from './gan-cube-encrypter';
 import { GattWriteQueue } from './gan-write-queue';
 import { writeGattCharacteristicValue } from './gatt-characteristic-write';
+import { trace } from './trace';
 import { Observable, Subject } from 'rxjs';
 
 /** Command for requesting information about GAN Smart Cube hardware  */
@@ -258,6 +259,7 @@ class GanCubeClassicConnection implements GanCubeConnection, GanCubeRawConnectio
     }
 
     async sendCommandMessage(message: Uint8Array): Promise<void> {
+        trace('asked', message);
         var encryptedMessage = this.encrypter.encrypt(message);
         return this.writeQueue.enqueue(() =>
             writeGattCharacteristicValue(this.commandCharacteristic, encryptedMessage as BufferSource)
@@ -271,8 +273,12 @@ class GanCubeClassicConnection implements GanCubeConnection, GanCubeRawConnectio
             if (!eventMessage || eventMessage.byteLength < 16) return;
             var raw = new Uint8Array(eventMessage.buffer, eventMessage.byteOffset, eventMessage.byteLength);
             var decryptedMessage = this.encrypter.decrypt(raw);
-            if (this.validateDecrypted && !this.validateDecrypted(decryptedMessage)) return;
+            if (this.validateDecrypted && !this.validateDecrypted(decryptedMessage)) {
+                trace('not understood', decryptedMessage);
+                return;
+            }
             var cubeEvents = await this.driver.handleStateEvent(this, decryptedMessage);
+            if (cubeEvents[0]?.type !== 'GYRO') trace('sent', decryptedMessage);
             cubeEvents.forEach(e => this.events$.next(e));
         } catch {
             /* ignore corrupt frame */
@@ -372,7 +378,7 @@ class GanGen2ProtocolDriver implements GanProtocolDriver {
         return msg;
     }
 
-    async handleStateEvent(conn: GanCubeRawConnection, eventMessage: Uint8Array): Promise<GanCubeEvent[]> {
+    async handleStateEvent(_conn: GanCubeRawConnection, eventMessage: Uint8Array): Promise<GanCubeEvent[]> {
 
         var timestamp = now();
 
@@ -517,7 +523,8 @@ class GanGen2ProtocolDriver implements GanProtocolDriver {
             });
 
         } else if (eventType == 0x0D) { // DISCONNECT
-            conn.disconnect();
+            // Only noted, as in csTimer. If the cube means it, the browser reports the lost connection.
+            trace('says it is ending the connection');
         }
 
         return cubeEvents;
@@ -597,6 +604,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
         }
         // Probably something went wrong and buffer is no longer evicted, so forcibly disconnect the cube
         if (conn && this.moveBuffer.length > 16) {
+            trace('turns went missing and could not be fetched, starting the connection again');
             conn.disconnect();
         }
         return evictedEvents;
@@ -802,7 +810,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
                 });
 
             } else if (eventType == 0x11) { // DISCONNECT
-                conn.disconnect();
+                trace('says it is ending the connection');
             }
 
         }
@@ -911,6 +919,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
         }
         // Probably something went wrong and buffer is no longer evicted, so forcibly disconnect the cube
         if (conn && this.moveBuffer.length > 16) {
+            trace('turns went missing and could not be fetched, starting the connection again');
             conn.disconnect();
         }
         return evictedEvents;
@@ -1171,7 +1180,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
             });
 
         } else if (eventType == 0xEA) { // DISCONNECT
-            conn.disconnect();
+            trace('says it is ending the connection');
         }
 
         return cubeEvents;

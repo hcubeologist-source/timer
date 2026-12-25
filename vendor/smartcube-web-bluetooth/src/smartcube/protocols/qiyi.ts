@@ -10,12 +10,15 @@ import { SmartCubeProtocol, registerProtocol } from '../protocol';
 import { CubieCube } from '../cubie-cube';
 import { now, findCharacteristic, waitForAdvertisements, extractMacFromManufacturerData } from '../ble-utils';
 import { writeGattCharacteristicValue } from '../../gatt-characteristic-write';
+import { trace } from '../../trace';
 
 const UUID_SUFFIX = '-0000-1000-8000-00805f9b34fb';
 const SERVICE_UUID = '0000fff0' + UUID_SUFFIX;
 const CHRCT_UUID_CUBE = '0000fff6' + UUID_SUFFIX;
 
 const QIYI_CIC_LIST = [0x0504];
+/** How long the cube has to answer a hello before it is greeted again. */
+const HELLO_WAIT_MS = 1500;
 const QIYI_KEY = [87, 177, 249, 171, 205, 90, 232, 167, 156, 185, 140, 231, 87, 140, 81, 8];
 
 /** Kociemba facelet string for solved cube */
@@ -129,6 +132,9 @@ class QiYiConnection implements SmartCubeConnection {
     private lastBatteryLevel: number | null = null;
     private forceNextBatteryEmission = false;
     private writeChain: Promise<void> = Promise.resolve();
+    /** Set once the cube has said where it is. */
+    private located = false;
+    private helloAt = 0;
 
     constructor(device: BluetoothDevice, mac: string) {
         this.device = device;
@@ -161,6 +167,8 @@ class QiYiConnection implements SmartCubeConnection {
     }
 
     private sendHello(): Promise<void> {
+        trace('asked: hello');
+        this.helloAt = now();
         const macBytes = this.deviceMAC.split(/[:-\s]+/).map(c => parseInt(c, 16));
         const content = [0x00, 0x6b, 0x01, 0x00, 0x00, 0x22, 0x06, 0x00, 0x02, 0x08, 0x00];
         for (let i = 5; i >= 0; i--) {
@@ -187,8 +195,10 @@ class QiYiConnection implements SmartCubeConnection {
 
         const trimmed = msg.slice(0, msg[1]);
         if (trimmed.length < 3 || crc16modbus(trimmed) !== 0) {
+            trace('not understood', msg);
             return;
         }
+        trace('sent', trimmed);
 
         this.parseCubeData(trimmed);
     };
@@ -271,14 +281,13 @@ class QiYiConnection implements SmartCubeConnection {
 
             this.prevCubie.fromFacelet(newFacelet);
             this.lastTs = ts;
+            this.located = true;
             return;
         }
 
         if (opcode === 0x3) {
-            const needsAck = msg.length > 91 && msg[91] !== 0;
-            if (needsAck) {
-                this.sendMessage(msg.slice(2, 7)).catch(() => {});
-            }
+            // Every turn is answered, as csTimer does, not only the ones marked as needing it.
+            this.sendMessage(msg.slice(2, 7)).catch(() => {});
 
             const candidates = collectQiYiStateChangeMoves(msg, ts);
             const newMoves = candidates.filter(
@@ -308,6 +317,7 @@ class QiYiConnection implements SmartCubeConnection {
                 this.events$.next({
                     timestamp,
                     type: "FACELETS",
+                    source: "moves",
                     facelets: facelet
                 });
 
@@ -318,6 +328,18 @@ class QiYiConnection implements SmartCubeConnection {
 
             if (newMoves.length > 0) {
                 this.lastTs = newMoves[newMoves.length - 1]![1];
+            }
+
+            // Each message also says where the cube is, which puts right any turn that was missed.
+            const claimed = parseFacelet(msg.slice(7, 34));
+            if (claimed !== this.prevCubie.toFaceCube() && this.curCubie.fromFacelet(claimed) !== -1) {
+                this.prevCubie.fromFacelet(claimed);
+                this.events$.next({
+                    timestamp,
+                    type: "FACELETS",
+                    source: "device",
+                    facelets: claimed
+                });
             }
 
             this.emitBatteryLevel(msg[35]!, timestamp);
@@ -364,12 +386,27 @@ class QiYiConnection implements SmartCubeConnection {
         await this.sendHello();
     }
 
+    /**
+     * The hello is only for starting a connection, so the cube is not greeted again to ask where it
+     * is or how full its battery is. It says both with every turn, and the latest answer is repeated.
+     */
     async sendCommand(command: SmartCubeCommand): Promise<void> {
-        if (command.type === "REQUEST_FACELETS" || command.type === "REQUEST_BATTERY") {
-            if (command.type === "REQUEST_BATTERY") {
-                this.forceNextBatteryEmission = true;
+        if (command.type === "REQUEST_FACELETS") {
+            for (let tries = 0; !this.located && this.cubeChrct && tries < 4; tries++) {
+                const wait = HELLO_WAIT_MS - (now() - this.helloAt);
+                if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+                if (!this.located && this.cubeChrct) await this.sendHello();
             }
-            await this.sendHello();
+            if (!this.located) return;
+            this.events$.next({
+                timestamp: now(),
+                type: "FACELETS",
+                source: "moves",
+                facelets: this.prevCubie.toFaceCube()
+            });
+        } else if (command.type === "REQUEST_BATTERY") {
+            this.forceNextBatteryEmission = true;
+            if (this.lastBatteryLevel !== null) this.emitBatteryLevel(this.lastBatteryLevel);
         } else if (command.type === "REQUEST_HARDWARE") {
             this.emitHardwareEvent();
         }

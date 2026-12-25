@@ -124,6 +124,7 @@ export class App {
       },
       onReset: () => this.state.set({ cleared: true }),
       resetInspects: () => this.settings.resetInspection && eventInfo(this.state.get().event).inspection,
+      onNotice: (text) => this.state.set({ notice: { text } }),
     });
     this.keys = new KeyInput({
       engine: this.engine,

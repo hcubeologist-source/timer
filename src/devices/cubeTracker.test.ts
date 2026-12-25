@@ -31,20 +31,67 @@ describe('cube positions', () => {
 });
 
 describe('CubeTracker', () => {
-  let started: number[], solved: number[], scrambled: number, status: CubeStatus, changes: CubeChange[];
+  let started: number[], solved: number[], unseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[];
   let tracker: CubeTracker;
   const play = (names: string, from: number, step = 100) =>
     names.split(' ').forEach((n, i) => tracker.handle(move(n, from + i * step)));
   beforeEach(() => {
     started = [];
     solved = [];
+    unseen = 0;
     changes = [];
     scrambled = 0;
     tracker = new CubeTracker({
       onStart: (t) => started.push(t), onSolved: (ms) => solved.push(ms), onScrambled: () => scrambled++,
+      onSolvedUnseen: () => unseen++,
       onStatus: (s) => (status = s), onCube: (c) => changes.push(c),
     });
     tracker.connect(null);
+  });
+
+  describe('when the connection is lost and found again', () => {
+    beforeEach(() => {
+      tracker.setScramble("R U2 F'");
+      play("R U U F'", 0);
+    });
+    const solving = () => {
+      play('F', 5000);
+      tracker.resume();
+    };
+    it('carries on with the solve, including turns made meanwhile', () => {
+      solving();
+      tracker.handle(report(faceletsAfter('R U')));
+      play("U' R'", 9000, 500);
+      expect([solved, unseen]).toEqual([[4500], 0]);
+    });
+    it('does not trust a cube clock that started over', () => {
+      play('F U', 5000, 1000);
+      tracker.resume();
+      tracker.handle(report(faceletsAfter('R U')));
+      const restarted = (name: string, t: number, cubeTimestamp: number) => ({ ...move(name, t), cubeTimestamp }) as SmartCubeEvent;
+      tracker.handle(restarted("U'", 8000, 0));
+      tracker.handle(restarted("R'", 8200, 200));
+      expect(solved).toEqual([3200]);
+    });
+    it('does not make up a time for a solve that ended meanwhile', () => {
+      solving();
+      tracker.handle(report(SOLVED_FACELET));
+      expect([solved, unseen]).toEqual([[], 1]);
+      expect(status.stage).toBe('scrambling');
+    });
+    it('asks for help if the solve began meanwhile, since nobody knows when', () => {
+      tracker.resume();
+      tracker.handle(report(faceletsAfter("R U2 F' R")));
+      expect([started, status.stage]).toEqual([[], 'unsolved']);
+    });
+    it('changes nothing if the cube was left alone', () => {
+      tracker.resume();
+      tracker.handle(report(faceletsAfter("R U2 F'")));
+      expect(status.stage).toBe('scrambled');
+      expect(scrambled).toBe(1);
+      play('F', 7000);
+      expect(started).toEqual([7000]);
+    });
   });
 
   it('goes from scramble to inspection to solve to solved without a button', () => {

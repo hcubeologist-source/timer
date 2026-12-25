@@ -68,6 +68,7 @@ function Clock({ app }: { app: App }) {
     phase === 'holding' || phase === 'ready' || cleared || !latest ? '0.00' : formatSolve(latest);
 
   const hint = () => {
+    if (guide?.reconnecting) return 'Lost the cube. Turn a face while it reconnects';
     if (phase === 'holding') return 'Keep holding';
     if (phase === 'ready') return 'Let go to start';
     if (phase === 'running') return owner === 'smart-cube' ? 'Stops when the cube is solved' : '';
@@ -100,7 +101,7 @@ function Clock({ app }: { app: App }) {
 function CubeHelp({ app }: { app: App }) {
   const guide = useCubeGuide(app);
   const { phase, owner } = useTimer(app);
-  if (!guide) return null;
+  if (!guide || guide.reconnecting) return null;
   // The box stays when it is empty, so the time does not jump when a button appears.
   return (
     <div className="cube-help">

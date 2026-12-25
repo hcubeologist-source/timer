@@ -35,7 +35,10 @@ async function connectGattWithTimeout(gatt: BluetoothRemoteGATTServer, timeoutMs
  * Connect GATT (if needed) and return normalized primary service UUIDs.
  * Uses a connect timeout and limited retries on transient failures.
  */
-export async function collectPrimaryServiceUuids(device: BluetoothDevice): Promise<ReadonlySet<string>> {
+export async function collectPrimaryServiceUuids(
+    device: BluetoothDevice,
+    signal?: AbortSignal
+): Promise<ReadonlySet<string>> {
     const gatt = device.gatt;
     if (!gatt) {
         throw new Error('GATT unavailable on this device');
@@ -43,6 +46,7 @@ export async function collectPrimaryServiceUuids(device: BluetoothDevice): Promi
 
     let lastErr: unknown;
     for (let attempt = 0; attempt <= GATT_RETRY_MAX; attempt++) {
+        signal?.throwIfAborted();
         try {
             await connectGattWithTimeout(gatt, GATT_CONNECT_TIMEOUT_MS);
             const services = await gatt.getPrimaryServices();
