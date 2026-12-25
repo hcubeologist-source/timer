@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.local
+.DS_Store
+Thumbs.db
+# Personal csTimer exports used for import testing stay out of the public repo
+/private/
+cstimer_*.txt
+csTimerExport_*.csv
