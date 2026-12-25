@@ -90,6 +90,10 @@ export function DevicesView({ app }: { app: App }) {
             <b>Timers:</b> press reset at zero to start inspection, and again to stop it. Solves are saved by
             themselves, even while you use another app.
           </li>
+          <li>
+            <b>QiYi:</b> its reset button starts inspection once it has been at zero for 10 seconds. It sometimes
+            reports a reset nobody pressed, and the wait tells the two apart.
+          </li>
         </ul>
       </section>
 

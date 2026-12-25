@@ -153,6 +153,22 @@ function addressFrom(advertised: BluetoothManufacturerData | null): string | nul
     .toUpperCase();
 }
 
+/**
+ * Spots a message the timer sends again because it was not answered: the same number and the same
+ * contents as the one before. Only used once the numbers are seen to change, in case a device never counts.
+ */
+export function repeatFilter() {
+  let last: Message | null = null;
+  let counts = false;
+  return (message: Message): boolean => {
+    const same = last?.send === message.send;
+    if (last && !same) counts = true;
+    const repeat = counts && same && last!.data.join() === message.data.join();
+    last = message;
+    return repeat;
+  };
+}
+
 export interface TimerConnection {
   /** What the timer's display shows on connecting, for timers that can say. */
   display?: number;
@@ -195,6 +211,7 @@ export async function connectQiyiTimer(
   };
 
   const reader = new MessageReader();
+  const isRepeat = repeatFilter();
   const onPacket = () => {
     const view = read.value;
     if (!view) return;
@@ -202,7 +219,7 @@ export async function connectQiyiTimer(
     if (message?.command !== 0x1003) return;
     const report = readReport(message.data);
     if (!report) return;
-    onEvent(report.event);
+    if (!isRepeat(message)) onEvent(report.event);
     if (report.acknowledge) {
       send(message.ack + 1, message.send, 0x1003, [0]).catch(() => {});
     }

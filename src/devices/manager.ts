@@ -58,7 +58,7 @@ export class Devices {
 
   constructor(
     private readonly engine: TimerEngine,
-    private readonly options: { onScrambled: () => void; onReset: () => void },
+    private readonly options: { onScrambled: () => void; onReset: () => void; resetInspects: () => boolean },
   ) {
     this.tracker = new CubeTracker({
       onStart: (time) => engine.start(time, 'smart-cube'),
@@ -149,7 +149,11 @@ export class Devices {
   }
 
   private async connectTimer(kind: 'gan-timer' | 'qiyi-timer') {
-    const session = new TimerSession(this.engine, kind, { onReset: this.options.onReset });
+    const session = new TimerSession(this.engine, kind, {
+      onReset: this.options.onReset,
+      resetInspects: this.options.resetInspects,
+      idleMeans: kind === 'gan-timer' ? 'reset' : 'unsure',
+    });
     const onEvent = (event: TimerEvent) => {
       this.note(kind, event.ms === undefined ? event.state : `${event.state} ${(event.ms / 1000).toFixed(3)}`);
       session.handle(event);

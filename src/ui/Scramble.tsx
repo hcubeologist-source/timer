@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import type { TwistyPlayer } from 'cubing/twisty';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from '../app';
+import { cubeNet, FACES } from '../core/cubeNet';
 import { eventInfo, isSmartCubeEvent, type EventId } from '../core/events';
 import { IconButton } from './Controls';
 import { useAppState, useCopy, useDevices } from './useApp';
@@ -26,14 +28,14 @@ export function Scramble({ app }: { app: App }) {
       {scrambleFailed ? (
         <p>
           No scramble could be made.{' '}
-          <button className="link" onClick={() => void app.nextScramble()}>
+          <button className="link" onClick={() => app.nextScramble()}>
             Try again
           </button>
         </p>
       ) : (
         <div className="moves" aria-busy={scramble === null} tabIndex={-1}>
           {scramble === null ? (
-            <p className="muted">Making a scramble…</p>
+            <p className="muted">Making the first scramble…</p>
           ) : guide && guide.stage !== 'solving' ? (
             <GuidedMoves scramble={scramble} done={guide.done} undo={guide.undo} />
           ) : (
@@ -71,7 +73,7 @@ export function Scramble({ app }: { app: App }) {
           disabled={!scramble}
           onClick={() => scramble && copy(scramble, box.current?.ownerDocument.defaultView ?? window)}
         />
-        <IconButton icon="next" label="Next scramble" onClick={() => void app.nextScramble()} />
+        <IconButton icon="next" label="Next scramble" onClick={() => app.nextScramble()} />
       </div>
     </section>
   );
@@ -101,28 +103,72 @@ function GuidedMoves({ scramble, done, undo }: { scramble: string; done: number;
   );
 }
 
-/** What the puzzle looks like after the scramble. The drawing code is large, so it loads when first needed. */
+/** What the puzzle looks like after the scramble. */
 export function ScrambleImage({ event, scramble }: { event: EventId; scramble: string | null }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
   const { puzzle, name } = eventInfo(event);
+  const size = /^(\d)x\d/.exec(puzzle)?.[1];
+  return (
+    <div className="scramble-image" data-puzzle={puzzle} role="img" aria-label={`${name} after the scramble`}>
+      {scramble === null ? null : size ? <CubePicture size={Number(size)} scramble={scramble} /> : <PuzzlePicture puzzle={puzzle} scramble={scramble} />}
+    </div>
+  );
+}
+
+/** Where each face sits when the cube is unfolded, in the order URFDLB. */
+const LAYOUT = [[1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [3, 1]];
+
+function CubePicture({ size, scramble }: { size: number; scramble: string }) {
+  const paths = useMemo(() => {
+    try {
+      const net = cubeNet(size, scramble);
+      const step = 30 / size;
+      const drawn = Object.fromEntries([...FACES].map((face) => [face, '']));
+      [...net].forEach((colour, i) => {
+        const [column, row] = LAYOUT[Math.floor(i / (size * size))];
+        const x = column * 32 + (i % size) * step;
+        const y = row * 32 + (Math.floor(i / size) % size) * step;
+        drawn[colour] += `M${x.toFixed(2)} ${y.toFixed(2)}h${step.toFixed(2)}v${step.toFixed(2)}h-${step.toFixed(2)}z`;
+      });
+      return Object.entries(drawn);
+    } catch {
+      return null; // an imported scramble can use moves from another notation
+    }
+  }, [size, scramble]);
+  if (!paths) return <p className="muted">There is no picture for this scramble.</p>;
+  return (
+    <svg viewBox="-1 -1 128 96" strokeWidth={size > 5 ? 0.5 : 0.8}>
+      {paths.map(([face, d]) => (
+        <path key={face} data-face={face} d={d} />
+      ))}
+    </svg>
+  );
+}
+
+/** The drawing code for the other puzzles is large, so it loads when an event is about to be chosen. */
+export const loadPictures = () => import('cubing/twisty');
+
+function PuzzlePicture({ puzzle, scramble }: { puzzle: string; scramble: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const drawing = useRef<{ puzzle: string; player: TwistyPlayer } | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!scramble) return;
     let cancelled = false;
-    import('cubing/twisty').then(
+    loadPictures().then(
       ({ TwistyPlayer }) => {
         if (cancelled || !box.current) return;
+        if (drawing.current?.puzzle === puzzle) {
+          drawing.current.player.experimentalSetupAlg = scramble;
+          return;
+        }
         const player = new TwistyPlayer({
-          // The built-in 3x3 drawing repeats some stickers around the top. Described by its cuts, it does not.
-          ...(puzzle === '3x3x3'
-            ? { experimentalPuzzleDescription: 'c f 0.333333333333333' }
-            : { puzzle: puzzle as 'fto' }),
+          puzzle: puzzle as 'fto',
           experimentalSetupAlg: scramble,
           visualization: '2D',
           background: 'none',
           controlPanel: 'none',
         });
+        drawing.current = { puzzle, player };
         box.current.replaceChildren(player);
       },
       () => setFailed(true),
@@ -131,5 +177,5 @@ export function ScrambleImage({ event, scramble }: { event: EventId; scramble: s
   }, [puzzle, scramble]);
 
   if (failed) return <p className="muted">The picture could not be loaded.</p>;
-  return <div className="scramble-image" data-puzzle={puzzle} ref={box} role="img" aria-label={`${name} after the scramble`} />;
+  return <div className="puzzle-picture" ref={box} />;
 }

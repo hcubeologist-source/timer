@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TimerEngine, type Finished } from '../core/engine';
-import { crc16modbus, encodeMessage, guessAddress, helloData, MessageReader, readReport } from './qiyiTimer';
+import { crc16modbus, encodeMessage, guessAddress, helloData, MessageReader, readReport, repeatFilter } from './qiyiTimer';
 import { TimerSession, type TimerState } from './timerSession';
 
 describe('TimerSession', () => {
@@ -43,6 +43,16 @@ describe('TimerSession', () => {
   });
 
   describe('the reset button', () => {
+    const connect = (idleMeans: 'reset' | 'unsure', inspects = true) => {
+      session = new TimerSession(engine, idleMeans === 'reset' ? 'gan-timer' : 'qiyi-timer', {
+        now: () => time,
+        onReset: () => resets++,
+        idleMeans,
+        resetInspects: () => inspects,
+      });
+    };
+    beforeEach(() => connect('reset'));
+
     it('clears the display, then starts inspection, then stops it', () => {
       send('running');
       send('stopped', 8000, 8000);
@@ -68,7 +78,7 @@ describe('TimerSession', () => {
       expect(engine.getSnapshot().inspectionAt).toBe(1000);
       send('running', 900);
       send('stopped', 7000, 7000);
-      expect(results).toEqual([{ ms: 7000, source: 'qiyi-timer', penalty: 2000 }]);
+      expect(results).toEqual([{ ms: 7000, source: 'gan-timer', penalty: 2000 }]);
     });
     it('is not mixed up with hands that lift too early', () => {
       session.setDisplay(0);
@@ -86,13 +96,55 @@ describe('TimerSession', () => {
     it('counts one press that is reported twice as one', () => {
       session.setDisplay(0);
       send('idle');
-      send('idle', 30);
+      send('idle', 300);
       expect(phase()).toBe('inspecting');
     });
-    it('is left alone when a timer repeats "idle" by itself', () => {
-      session.setDisplay(0);
-      for (let i = 0; i < 12; i++) send('idle', 1000);
-      expect(phase()).toBe('idle');
+    it('can be turned off, and still clears the display', () => {
+      connect('reset', false);
+      send('running');
+      send('stopped', 8000, 8000);
+      send('idle', 2000);
+      send('idle', 3000);
+      expect([phase(), resets]).toEqual(['idle', 1]);
+    });
+
+    describe('on a QiYi, which also sends "idle" unasked', () => {
+      const phasesOver = (gaps: number[]) => new Set(gaps.map((gap) => (send('idle', gap), phase())));
+      beforeEach(() => connect('unsure'));
+
+      it.each([
+        ['every second', Array(60).fill(1000)],
+        ['every five seconds', Array(20).fill(5000)],
+        ['at an uneven pace', Array.from({ length: 80 }, (_, i) => 200 + ((i * 7919) % 6000))],
+      ])('never starts or stops inspection by itself when it repeats "idle" %s', (_, gaps) => {
+        expect(phasesOver(gaps)).toEqual(new Set(['idle']));
+        send('running');
+        send('stopped', 9000, 9000);
+        expect(phasesOver(gaps)).toEqual(new Set(['idle']));
+      });
+      it('leaves inspection started with the keyboard alone', () => {
+        phasesOver(Array(10).fill(1000));
+        engine.startInspection(time);
+        expect(phasesOver(Array(10).fill(1000))).toEqual(new Set(['inspecting']));
+      });
+      it('follows the button once the timer has been quiet at zero', () => {
+        send('running');
+        send('stopped', 9000, 9000);
+        send('idle', 2000);
+        expect([phase(), resets]).toEqual(['idle', 1]);
+        send('idle', 25_000); // after scrambling
+        expect(phase()).toBe('inspecting');
+        send('idle', 1500); // the same press, sent again
+        expect(phase()).toBe('inspecting');
+        send('idle', 6000);
+        expect(phase()).toBe('idle');
+        send('idle', 5000);
+        expect(phase()).toBe('inspecting');
+      });
+      it('soon stops believing a timer with a slow, even beat', () => {
+        phasesOver(Array(6).fill(12_000));
+        expect(phasesOver(Array(20).fill(12_000))).toEqual(new Set(['idle']));
+      });
     });
   });
 });
@@ -125,6 +177,13 @@ describe('QiYi messages', () => {
     expect(readReport(record)).toEqual({ event: { state: 'stopped', ms: 12_340 }, acknowledge: true });
     expect(readReport([4, 4, 0, 5, 3, 0, 0, 0, 0])?.event.state).toBe('running');
     expect(readReport([9, 9])).toBeNull();
+  });
+  it('leaves out a message that is sent again, but not a second press', () => {
+    const isRepeat = repeatFilter();
+    const idle = (send: number) => ({ send, ack: 0, command: 0x1003, data: [4, 4, 0, 5, 0, 0, 0, 0, 0] });
+    expect([1, 2, 2, 2, 3].map((n) => isRepeat(idle(n)))).toEqual([false, false, true, true, false]);
+    const neverCounts = repeatFilter();
+    expect([0, 0, 0].map((n) => neverCounts(idle(n)))).toEqual([false, false, false]);
   });
   it('works out the address from the device name', () => {
     expect(guessAddress('QY-Adapter-1A2B')).toBe('CC:A8:00:00:1A:2B');

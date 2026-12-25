@@ -51,6 +51,9 @@ export function SettingsView({ app }: { app: App }) {
           {toggle('inspection', 'Inspection')}
         </Row>
         <Row label="Start when a smart cube is scrambled">{toggle('cubeInspection', 'Start inspection when a smart cube is scrambled')}</Row>
+        <Row label="Start with a timer's reset button" help="Press reset at zero to start, and again to stop.">
+          {toggle('resetInspection', "Start inspection with a timer's reset button")}
+        </Row>
         <Row label="Call out 8 and 12 seconds">
           {choice('calls', 'Call out 8 and 12 seconds', [['voice', 'Voice'], ['beep', 'Beep'], ['off', 'Off']])}
         </Row>
@@ -112,7 +115,8 @@ export function SettingsView({ app }: { app: App }) {
         </p>
         <p>
           Uses code from <a href="https://github.com/cs0x7f/cstimer">csTimer</a>, scrambles and pictures by{' '}
-          <a href="https://github.com/cubing/cubing.js">cubing.js</a>, and smart cube support from{' '}
+          <a href="https://github.com/cubing/cubing.js">cubing.js</a>, scramble rules from the WCA's{' '}
+          <a href="https://github.com/thewca/tnoodle-lib">TNoodle</a>, and smart cube support from{' '}
           <a href="https://github.com/poliva/smartcube-web-bluetooth">smartcube-web-bluetooth</a>.
         </p>
       </footer>

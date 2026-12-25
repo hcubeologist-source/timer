@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { App } from '../app';
+import { count } from '../core/count';
 import { eventInfo } from '../core/events';
 import { formatScore, formatShort } from '../core/score';
 import { averageName } from '../core/stats';
@@ -25,64 +26,72 @@ export function SolveList({ app }: { app: App }) {
     );
   }
   return (
-    <div
-      className="solve-list"
-      tabIndex={0}
-      role="region"
-      aria-label="Solves"
-      onScroll={({ currentTarget: box }) => {
-        const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 600;
-        if (nearEnd && rows < solves.length) setShown({ sessionId, rows: rows + PAGE });
-      }}
-    >
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="hidden">Number</span>
-            </th>
-            <th scope="col">Time</th>
-            {columns.map(({ size }) => (
-              <th scope="col" key={size}>
-                {averageName(size)}
+    <section className="solve-card">
+      <div
+        className="solve-list"
+        tabIndex={0}
+        role="region"
+        aria-label="Solves"
+        onScroll={({ currentTarget: box }) => {
+          const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 600;
+          if (nearEnd && rows < solves.length) setShown({ sessionId, rows: rows + PAGE });
+        }}
+      >
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="hidden">Number</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {solves
-            .slice(-rows)
-            .map((solve, i, visible) => {
-              const index = solves.length - visible.length + i;
-              return (
-                <tr key={solve.id}>
-                  <td>{index + 1}</td>
-                  <td data-best={index === summary.bestIndex}>
-                    <button
-                      onClick={() => app.open({ type: 'solve', id: solve.id })}
-                      title={solve.comment ?? (index === summary.bestIndex ? 'Best single' : undefined)}
-                    >
-                      {formatShort(solve)}
-                      {solve.comment && <sup aria-label="has a note">•</sup>}
-                    </button>
-                  </td>
-                  {columns.map(({ size, series, bestEnd }) => (
-                    <td key={size} data-best={index === bestEnd}>
-                      {series[index] === null ? (
-                        ''
-                      ) : (
-                        <button onClick={() => app.open({ type: 'average', size, end: index })}>
-                          {formatScore(series[index], kind, true)}
-                        </button>
-                      )}
+              <th scope="col">Time</th>
+              {columns.map(({ size }) => (
+                <th scope="col" key={size}>
+                  {averageName(size)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {solves
+              .slice(-rows)
+              .map((solve, i, visible) => {
+                const index = solves.length - visible.length + i;
+                return (
+                  <tr key={solve.id}>
+                    <td>{index + 1}</td>
+                    <td data-best={index === summary.bestIndex}>
+                      <button
+                        onClick={() => app.open({ type: 'solve', id: solve.id })}
+                        title={solve.comment ?? (index === summary.bestIndex ? 'Best single' : undefined)}
+                      >
+                        {formatShort(solve)}
+                        {solve.comment && <sup aria-label="has a note">•</sup>}
+                      </button>
                     </td>
-                  ))}
-                </tr>
-              );
-            })
-            .reverse()}
-        </tbody>
-      </table>
-    </div>
+                    {columns.map(({ size, series, bestEnd }) => (
+                      <td key={size} data-best={index === bestEnd}>
+                        {series[index] === null ? (
+                          ''
+                        ) : (
+                          <button onClick={() => app.open({ type: 'average', size, end: index })}>
+                            {formatScore(series[index], kind, true)}
+                          </button>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })
+              .reverse()}
+          </tbody>
+        </table>
+      </div>
+      <footer>
+        <span className="muted">{count(solves.length, 'solve')}</span>
+        <button className="danger" onClick={() => app.open({ type: 'clear', session: app.currentSession, keep: true })}>
+          Clear session
+        </button>
+      </footer>
+    </section>
   );
 }

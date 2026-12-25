@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { App, Dialog } from '../app';
 import { averageText, droppedSolves } from '../core/averageText';
 import { count } from '../core/count';
@@ -10,7 +10,7 @@ import { parseResult, typedHint } from '../core/typed';
 import type { Session, Solve } from '../core/types';
 import { DialogBox, IconButton } from './Controls';
 import { EventIcon, Icon } from './Icon';
-import { ScrambleImage } from './Scramble';
+import { loadPictures, ScrambleImage } from './Scramble';
 import { useAppState, useCopy } from './useApp';
 
 export function Dialogs({ app }: { app: App }) {
@@ -33,6 +33,12 @@ function Content({ app, dialog }: { app: App; dialog: Dialog }) {
       return (
         <DialogBox title="Sessions" onClose={close}>
           <Sessions app={app} />
+        </DialogBox>
+      );
+    case 'clear':
+      return (
+        <DialogBox title={dialog.keep ? 'Clear session' : 'Delete session'} onClose={close}>
+          <ClearSession app={app} session={dialog.session} keep={dialog.keep} />
         </DialogBox>
       );
     case 'import':
@@ -67,6 +73,7 @@ function Content({ app, dialog }: { app: App; dialog: Dialog }) {
 
 function EventPicker({ app }: { app: App }) {
   const { event } = useAppState(app);
+  useEffect(() => void loadPictures().catch(() => {}), []);
   return (
     <div className="events">
       {GROUPS.map((group) => (
@@ -142,12 +149,9 @@ function Sessions({ app }: { app: App }) {
                   <IconButton icon="edit" label={`Rename ${session.name}`} onClick={() => setEditing(session)} />
                   <IconButton
                     icon="trash"
-                    label={session.id === event ? `Empty ${session.name}` : `Delete ${session.name}`}
+                    label={session.id === event ? `Clear ${session.name}` : `Delete ${session.name}`}
                     disabled={session.id === event && size === 0}
-                    onClick={() => {
-                      void app.removeSession(session);
-                      app.open(null);
-                    }}
+                    onClick={() => app.open({ type: 'clear', session, keep: session.id === event })}
                   />
                 </>
               )}
@@ -168,6 +172,38 @@ function Sessions({ app }: { app: App }) {
           Add
         </button>
       </form>
+    </>
+  );
+}
+
+function ClearSession({ app, session, keep }: { app: App; session: Session; keep: boolean }) {
+  const { solves } = useAppState(app);
+  const size = count(solves.filter((solve) => solve.session === session.id).length, 'solve');
+  return (
+    <>
+      <p>
+        {keep ? (
+          <>
+            Delete all <b>{size}</b> in <b>{session.name}</b>? The session itself stays.
+          </>
+        ) : (
+          <>
+            Delete <b>{session.name}</b> and its <b>{size}</b>?
+          </>
+        )}
+      </p>
+      <div className="row">
+        <button
+          className="danger filled"
+          onClick={() => {
+            app.open(null);
+            void app.clearSession(session, keep);
+          }}
+        >
+          {keep ? `Clear ${size}` : 'Delete session'}
+        </button>
+        <button onClick={() => app.open(null)}>Cancel</button>
+      </div>
     </>
   );
 }

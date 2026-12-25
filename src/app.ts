@@ -6,7 +6,7 @@ import { readFile, writeBackup, writeCsv, type ImportedFile, type ImportedSessio
 import { KeyInput, type KeyTest } from './core/keys';
 import { LiveState } from './core/liveState';
 import { formatSolve } from './core/score';
-import { ScrambleQueue, scrambleSource } from './core/scrambles';
+import { Scrambler } from './core/scrambles';
 import { readSettings, recall, recallSessions, remember, type Settings } from './core/settings';
 import { summarize, type Summary } from './core/stats';
 import { SolveStore } from './core/store';
@@ -21,6 +21,8 @@ export type Dialog =
   | { type: 'event' }
   | { type: 'session' }
   | { type: 'shortcuts' }
+  /** Asks before deleting a session's solves, and the session itself unless `keep` is set. */
+  | { type: 'clear'; session: Session; keep: boolean }
   | { type: 'solve'; id: string }
   /** `end` is the place of the average's last solve, counting from the oldest. */
   | { type: 'average'; size: number; end: number }
@@ -31,6 +33,7 @@ export interface AppState {
   event: EventId;
   sessionId: string;
   sessions: Session[];
+  /** Null while the first one of a puzzle is still being made. */
   scramble: string | null;
   scrambleFailed: boolean;
   hasPrevious: boolean;
@@ -76,12 +79,15 @@ export class App {
   readonly keys: KeyInput;
 
   private readonly store = new SolveStore();
-  private readonly queues = new Map<EventId, ScrambleQueue>();
+  private readonly scrambler = new Scrambler({
+    // Not during a solve, which would then be saved with a scramble it did not use.
+    onReady: () => this.state.get().scramble === null && this.engine.getSnapshot().phase !== 'running' && this.advance(),
+    onFail: () => this.state.get().scramble === null && this.state.set({ scrambleFailed: true }),
+  });
   private readonly openSessions = recallSessions();
   /** Scrambles seen for the current event, so the previous one can be brought back. */
   private trail: string[] = [];
   private trailAt = -1;
-  private scrambleRequest = 0;
   private view: { from: Solve[]; id: string; result: SessionView } | null = null;
 
   constructor() {
@@ -117,6 +123,7 @@ export class App {
         if (inspects) this.engine.startInspection(performance.now());
       },
       onReset: () => this.state.set({ cleared: true }),
+      resetInspects: () => this.settings.resetInspection && eventInfo(this.state.get().event).inspection,
     });
     this.keys = new KeyInput({
       engine: this.engine,
@@ -127,6 +134,8 @@ export class App {
       onShortcut: (event) => this.shortcut(event),
     });
     watchInspection(this.engine, () => this.settings.calls, () => this.state.get().popOut ?? window);
+    this.nextScramble();
+    setTimeout(() => this.scrambler.prepareAll(), 1000);
   }
 
   get settings() {
@@ -155,7 +164,6 @@ export class App {
       const view = location.hash.slice(1) || 'timer';
       if (VIEWS.includes(view)) this.state.set({ view: view as View });
     });
-    void this.nextScramble();
     try {
       const { solves, sessions } = await this.store.all();
       // A solve may already have finished while the saved ones were loading.
@@ -248,32 +256,36 @@ export class App {
     });
   }
 
-  /** Deletes a session with its solves. An event's first session is emptied instead, so there is always one. */
-  async removeSession(session: Session) {
+  /**
+   * Deletes a session's solves, and the session too unless it is kept. An event's first session is always
+   * kept, so there is always one.
+   */
+  async clearSession(session: Session, keep: boolean) {
     const solves = this.state.get().solves.filter((solve) => solve.session === session.id);
-    const isFirst = session.id === session.event;
+    const kept = keep || session.id === session.event;
     await this.attempt(async () => {
       await this.store.remove(...solves.map((solve) => solve.id));
-      if (!isFirst) await this.store.removeSession(session.id);
+      if (!kept) await this.store.removeSession(session.id);
       const { sessions, solves: all, sessionId, event } = this.state.get();
       this.state.set({
-        sessions: isFirst ? sessions : sessions.filter((s) => s.id !== session.id),
+        sessions: kept ? sessions : sessions.filter((s) => s.id !== session.id),
         solves: all.filter((solve) => solve.session !== session.id),
+        cleared: true,
         notice: {
-          text: isFirst ? `Emptied ${session.name}` : `Deleted ${session.name}`,
+          text: kept ? `Cleared ${count(solves.length, 'solve')} from ${session.name}` : `Deleted ${session.name}`,
           undo: async () => {
-            if (!isFirst) await this.store.putSession(session);
+            if (!kept) await this.store.putSession(session);
             await this.store.put(...solves);
             const now = this.state.get();
             this.state.set({
-              sessions: isFirst ? now.sessions : [...now.sessions, session],
+              sessions: kept ? now.sessions : [...now.sessions, session],
               solves: newestFirst([...solves, ...now.solves]),
             });
             if (now.event === session.event) this.openSession(session.id);
           },
         },
       });
-      if (sessionId === session.id) this.openSession(event);
+      if (!kept && sessionId === session.id) this.openSession(event);
     });
   }
 
@@ -282,41 +294,34 @@ export class App {
   private newTrail() {
     this.trail = [];
     this.trailAt = -1;
-    void this.nextScramble();
+    this.nextScramble();
   }
 
   /** Goes forward again after looking back, or makes a new scramble. */
-  async nextScramble() {
+  nextScramble() {
     if (this.engine.getSnapshot().phase === 'inspecting') this.engine.cancel();
+    this.advance();
+  }
+
+  private advance() {
     if (this.trailAt < this.trail.length - 1) {
       this.showScramble(this.trailAt + 1);
       return;
     }
-    const { event } = this.state.get();
-    const request = ++this.scrambleRequest;
-    this.state.set({ scramble: null, scrambleFailed: false });
-    this.devices.tracker.setScramble(null);
-    const source = scrambleSource(event);
-    if (!this.queues.has(source)) this.queues.set(source, new ScrambleQueue(source));
-    const queue = this.queues.get(source)!;
-    try {
-      const cubes = event === '333mbf' ? this.settings.multiCount : 1;
-      const scrambles: string[] = [];
-      while (scrambles.length < cubes) scrambles.push(await queue.next());
-      if (request !== this.scrambleRequest) return;
-      this.trail = [...this.trail, scrambles.join('\n')].slice(-100);
-      this.showScramble(this.trail.length - 1);
-    } catch (error) {
-      console.error(error);
-      if (request === this.scrambleRequest) this.state.set({ scrambleFailed: true });
+    const scramble = this.scrambler.next(this.state.get().event, this.settings.multiCount);
+    if (scramble === null) {
+      this.state.set({ scramble, scrambleFailed: false, hasPrevious: this.trail.length > 0 });
+      this.devices.tracker.setScramble(null);
+      return;
     }
+    this.trail = [...this.trail, scramble].slice(-100);
+    this.showScramble(this.trail.length - 1);
   }
 
   previousScramble() {
-    if (this.trailAt < 1) return;
-    this.scrambleRequest++; // a scramble still being made is no longer wanted
+    if (!this.state.get().hasPrevious) return;
     if (this.engine.getSnapshot().phase === 'inspecting') this.engine.cancel();
-    this.showScramble(this.trailAt - 1);
+    this.showScramble(this.state.get().scramble === null ? this.trailAt : this.trailAt - 1);
   }
 
   private showScramble(index: number) {
@@ -360,7 +365,7 @@ export class App {
     };
     this.state.set({ solves: newestFirst([solve, ...solves]), notice: null, cleared: false });
     void this.save(solve);
-    void this.nextScramble();
+    this.nextScramble();
   }
 
   /** Changes a saved solve, such as its penalty or note. */
@@ -506,7 +511,7 @@ export class App {
       if (last) this.edit(last, { penalty: last.penalty === penalty ? 0 : penalty });
     };
     const actions: Record<string, () => void> = {
-      n: () => void this.nextScramble(),
+      n: () => this.nextScramble(),
       p: () => this.previousScramble(),
       e: () => this.open({ type: 'event' }),
       s: () => this.open({ type: 'session' }),

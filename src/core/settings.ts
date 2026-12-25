@@ -10,6 +10,8 @@ export interface Settings {
   inspectionPenalty: boolean;
   /** Start inspection as soon as a smart cube is scrambled. */
   cubeInspection: boolean;
+  /** Start and stop inspection with the reset button of a GAN or QiYi timer. */
+  resetInspection: boolean;
   entry: 'timer' | 'typing';
   holdMs: number;
   /** What the clock shows during a solve. */
@@ -29,6 +31,7 @@ export const DEFAULTS: Settings = {
   calls: 'voice',
   inspectionPenalty: true,
   cubeInspection: true,
+  resetInspection: true,
   entry: 'timer',
   holdMs: 300,
   running: 'full',
@@ -78,6 +81,14 @@ export function remember(key: string, value: unknown) {
     localStorage.setItem(`cube-timer:${key}`, JSON.stringify(value));
   } catch {
     // Only a convenience: the choice still applies until the page is closed.
+  }
+}
+
+export function forget(key: string) {
+  try {
+    localStorage.removeItem(`cube-timer:${key}`);
+  } catch {
+    // Without storage there is nothing to forget.
   }
 }
 

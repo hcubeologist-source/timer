@@ -2,7 +2,7 @@
 
 A free, open source timer for speedcubing. The name is a placeholder.
 
-- Scrambles and pictures for all 18 WCA events of 2027, FTO included.
+- Scrambles and pictures for all 18 WCA events of 2027, FTO included. Each is made on your device in the format of the WCA's own scramble program, with the next few kept ready.
 - Smart cubes: do the scramble, inspection starts, the first turn starts the clock and solving the cube stops it. A cube on screen copies every turn.
 - GAN and QiYi timers, which also start inspection from their reset button, plus keyboard, touch, typed results and the four-key start from the 2027 WCA rules.
 - An always-on-top pop-out for timing over other apps.
@@ -24,8 +24,9 @@ npm run dev
 
 GNU GPL version 3, see [LICENSE](LICENSE).
 
-- [csTimer](https://github.com/cs0x7f/cstimer) (GPLv3): the QiYi timer driver in `src/devices/qiyiTimer.ts` is adapted from it.
-- [cubing.js](https://github.com/cubing/cubing.js) (MPL 2.0 or GPLv3): scrambles and scramble pictures.
+- [csTimer](https://github.com/cs0x7f/cstimer) (GPLv3): the 3x3 and Square-1 scramblers, copied into `vendor/cstimer`, and the QiYi timer driver that `src/devices/qiyiTimer.ts` is adapted from.
+- [TNoodle](https://github.com/thewca/tnoodle-lib) (GPLv3): the rules for official scrambles.
+- [cubing.js](https://github.com/cubing/cubing.js) (MPL 2.0 or GPLv3): 4x4 and FTO scrambles, and pictures of the puzzles that are not cubes.
 - [@cubing/icons](https://github.com/cubing/icons) (MIT): event icons.
 - [DM Sans](https://github.com/googlefonts/dm-fonts) (OFL 1.1): the typeface.
 - [smartcube-web-bluetooth](https://github.com/poliva/smartcube-web-bluetooth) (MIT): smart cubes and the GAN timer. A copy is in `vendor/`.

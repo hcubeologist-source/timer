@@ -162,6 +162,10 @@ button.primary {
 button.danger {
   color: var(--bad);
 }
+button.danger.filled {
+  background: var(--bad);
+  color: var(--bg);
+}
 button.quiet,
 button.icon-button {
   background: none;
@@ -651,19 +655,37 @@ nav,
 
 /* Solve list */
 
-.solve-list {
+.solve-card {
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  overflow: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
+}
+.solve-card footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.solve-card footer button {
+  background: none;
+}
+.solve-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 .list-side .empty {
   border: 1px dashed var(--line);
   border-radius: 14px;
 }
-main > .solve-list {
+main > .solve-card {
   height: calc(100% - 12px);
   margin: 0 16px;
 }
@@ -762,9 +784,23 @@ main > .solve-list {
 .scramble-image {
   height: 170px;
 }
-.scramble-image twisty-player {
+.scramble-image :is(svg, .puzzle-picture, twisty-player) {
+  display: block;
   width: 100%;
   height: 100%;
+}
+.moves[aria-busy='true'] p {
+  animation: late 0.2s 0.4s backwards; /* most are ready sooner, and a flash of text would distract */
+}
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+.scramble-image path {
+  fill: var(--sticker);
+  stroke: #101014;
+  stroke-linejoin: round;
 }
 .trend-panel {
   padding: 12px 12px 10px 4px;
@@ -1061,22 +1097,22 @@ summary {
   border-radius: 14%;
   background: var(--sticker);
 }
-.sticker[data-face='U'] {
+[data-face='U'] {
   --sticker: #f7f7f5;
 }
-.sticker[data-face='R'] {
+[data-face='R'] {
   --sticker: #e02f23;
 }
-.sticker[data-face='F'] {
+[data-face='F'] {
   --sticker: #12a854;
 }
-.sticker[data-face='D'] {
+[data-face='D'] {
   --sticker: #ffd21f;
 }
-.sticker[data-face='L'] {
+[data-face='L'] {
   --sticker: #ff8412;
 }
-.sticker[data-face='B'] {
+[data-face='B'] {
   --sticker: #2159dd;
 }
 
