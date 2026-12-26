@@ -279,6 +279,8 @@ const algsOf = onceEach((lists: string) => new Set((split(lists) as ListId[]).fl
   casesOf(list).flatMap(({ algs }) => algs.map((alg) => withoutAuf(split(alg)).join(' '))))));
 const isKnown = (moves: readonly string[], lists = ONE_LOOK) => algsOf(lists).has(withoutAuf(moves).join(' '));
 
+const LONGEST_CROSS = 10;
+
 /** Better a way with something new in it than none. */
 function wayOn(search: Search): Plan | null {
   const plan = solveCfop(search) ?? solveCfop({ ...search, unknown: new Set() });
@@ -289,6 +291,9 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
   let read = 'turns' in solve ? recorded(cube, solve.turns) : typed(cube, solve.moves);
   const { moves, moments, times } = read;
   if (read.method === 'roux' && !isSame(moments.at(-1)!.real, SOLVED) && hasEarlyCross(moves, moments)) read = { ...read, splits: null, method: null };
+  // A cross with a pair in it can look like the line that ZZ begins with, but with ZZ the whole cross comes far later.
+  const crossedAt = read.method === 'zz' ? marksOf(moves, moments, read.splits?.bottom ?? builtOn(moves, moments)!)[0]?.at : undefined;
+  if (crossedAt !== undefined && countTurns(moves.slice(0, crossedAt)) <= LONGEST_CROSS) read = { ...read, method: 'cfop' };
   const bottom = read.splits?.bottom ?? builtOn(moves, moments);
   const marks = bottom === null ? [] : marksOf(moves, moments, bottom);
   // Blocks are no cross and pairs, and neither is a solve in which everything falls into place at the end.
