@@ -1,0 +1,206 @@
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import type { App } from '../app';
+import { choices, choose, know } from '../coach/choices';
+import { caseId, casesOf, listsOf, type Case, type ListId } from '../coach/lists';
+import { pictureOf } from '../coach/pictures';
+import { basics, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
+import { COLOURS } from '../coach/words';
+import { count } from '../core/count';
+import { FACES } from '../core/cubeNet';
+import { Segments, Switch } from './Controls';
+import { Icon } from './Icon';
+
+export const useChoices = () => useSyncExternalStore(choices.subscribe, choices.get);
+
+export const listOfWords = (words: readonly string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** What each set that can be added is good for. */
+const ABOUT: Partial<Record<SetId, string>> = {
+  xcross: 'The cross and a pair, planned together',
+  coll: 'All corners on top at once, when the edges are right',
+  wv: 'A last pair that is joined goes in and makes the top flat',
+  sv: 'The same for a pair that goes in the other way',
+  zbls: 'Any last pair, and the edges on top come out right',
+  zbll: 'The whole last layer at once, when the edges are right',
+  vls: 'A last pair that is joined, whatever the edges on top',
+  cll: 'A whole layer first, then the rest at once',
+  'eg-1': 'The same from a face with one pair of corners that matches',
+  'eg-2': 'And from a face with none that matches',
+  'leg-1': 'EG-1 with the matching pair on the left',
+  tcll: 'From a layer with one corner twisted',
+};
+
+const useKnown = () => {
+  const { unknown } = useChoices();
+  return useMemo(() => {
+    const out = new Set(unknown);
+    return (list: ListId) => casesOf(list).filter(({ name }) => !out.has(caseId(list, name))).length;
+  }, [unknown]);
+};
+
+/** In a few words, what the coach goes by. Opens the dialog below. */
+export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
+  const { colours, sets, unknown } = useChoices();
+  const own = sets[event];
+  const extra = OPTIONAL[event].filter((set) => own.includes(set) && set !== 'full-oll' && set !== 'full-pll').map((set) => SETS[set]);
+  const main = event === '333' ? [own.includes('full-oll') ? 'Full OLL' : '2-look OLL', own.includes('full-pll') ? 'full PLL' : '2-look PLL'] : ['Ortega'];
+  const lists = own.flatMap(listsOf);
+  const missing = unknown.filter((id) => lists.includes(id.slice(0, id.indexOf(':')) as ListId)).length;
+  return (
+    <button className="know-button" onClick={() => app.open({ type: 'know' })}>
+      <span className="know-colours" aria-label={`${event === '333' ? 'Cross' : 'Starts'} on ${listOfWords(colours.map((face) => COLOURS[face]))}`}>
+        {colours.map((face) => <i key={face} data-face={FACES[face]} />)}
+      </span>
+      <span className="grow">
+        <b>What you know</b>
+        <span className="muted">{listOfWords([...main, ...extra])}{missing > 0 && `, without ${count(missing, 'case')}`}</span>
+      </span>
+      <span className="change">Change</span>
+    </button>
+  );
+}
+
+/** Everything the coach should know about somebody, in one place. */
+export function Know({ event }: { event: CoachEvent }) {
+  const { colours, sets } = useChoices();
+  const known = useKnown();
+  const [open, setOpen] = useState<SetId | null>(null);
+  const own = sets[event];
+  const setOn = (set: SetId, on: boolean) => {
+    const { sets } = choices.get();
+    choose({ sets: { ...sets, [event]: [...sets[event].filter((other) => other !== set), ...(on ? [set] : [])] } });
+  };
+  if (open) return <Cases set={open} onBack={() => setOpen(null)} />;
+
+  const toggleColour = (face: number) => {
+    const next = colours.includes(face) ? colours.filter((other) => other !== face) : [...colours, face];
+    if (next.length > 0) choose({ colours: next });
+  };
+  const casesButton = (set: SetId) => {
+    const lists = listsOf(set);
+    if (lists.length === 0) return null;
+    const all = lists.reduce((sum, list) => sum + casesOf(list).length, 0);
+    const mine = lists.reduce((sum, list) => sum + known(list), 0);
+    return (
+      <button className="cases-button" onClick={() => setOpen(set)}>
+        {mine === all ? `All ${all} cases` : `${mine} of ${all} cases`} <Icon name="next" />
+      </button>
+    );
+  };
+  const extras = OPTIONAL[event].filter((set) => set !== 'full-oll' && set !== 'full-pll');
+  return (
+    <div className="know">
+      <section className="know-row">
+        <div>
+          <b>{event === '333' ? 'Cross colour' : 'First colour'}</b>
+          <p className="muted">Pick more than one if you are colour neutral.</p>
+        </div>
+        <div className="colours" role="group" aria-label={event === '333' ? 'Cross colours' : 'Colours to start on'}>
+          {[0, 3, 2, 5, 1, 4].map((face) => (
+            <button key={face} aria-pressed={colours.includes(face)} aria-label={COLOURS[face]} title={COLOURS[face]} data-face={FACES[face]} onClick={() => toggleColour(face)}>
+              <i />
+            </button>
+          ))}
+        </div>
+      </section>
+      {event === '333' ? (
+        ([['OLL', '2-look-oll', 'full-oll'], ['PLL', '2-look-pll', 'full-pll']] as const).map(([name, basic, full]) => {
+          const isFull = own.includes(full);
+          return (
+            <section className="know-row" key={name}>
+              <b>{name}</b>
+              <div className="row">
+                <Segments label={name} options={[['basic', '2-look'], ['full', `Full, ${casesOf(full).length}`]]} value={isFull ? 'full' : 'basic'} onChange={(value) => setOn(full, value === 'full')} />
+                {casesButton(isFull ? full : basic)}
+              </div>
+            </section>
+          );
+        })
+      ) : (
+        <section className="know-row">
+          <div>
+            <b>Ortega</b>
+            <p className="muted">A face, then OLL and PBL. For when nothing else fits.</p>
+          </div>
+          {casesButton(basics(event)[0])}
+        </section>
+      )}
+      <h3>{event === '333' ? 'Only if you know them' : 'More sets'}</h3>
+      <ul className="know-extras">
+        {extras.map((set) => (
+          <li key={set}>
+            <Switch label={SETS[set]} value={own.includes(set)} onChange={(on) => setOn(set, on)} />
+            <div>
+              <b>{SETS[set]}</b>
+              <p className="muted">{ABOUT[set]}</p>
+            </div>
+            {own.includes(set) && casesButton(set)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const shortName = (name: string) => name.replace(/^OLL \d+ - /, '').replace(/^(Ortega OLL|PBL|CLL|EG-1|EG-2|LEG-1|TCLL[+-]) \d+ - /, '').replace(/^(ZBLL|COLL|VLS|WV|SV) /, '').replace(/ Edges$/, '');
+
+export function CasePicture({ list, alg }: { list: ListId; alg: string }) {
+  const paths = useMemo(() => pictureOf(list, alg), [list, alg]);
+  return (
+    <svg className="case-picture" viewBox="0 0 100 100" aria-hidden="true">
+      {paths.map(([face, d]) => <path key={face} data-face={face || undefined} d={d} />)}
+    </svg>
+  );
+}
+
+/** Every case of a set, to press the ones that are not known. */
+function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
+  const { unknown } = useChoices();
+  const out = new Set(unknown);
+  const isBasic = basics('333').includes(set) || basics('222').includes(set);
+  const lists = listsOf(set).map((list) => {
+    const groups = new Map<string, Case[]>();
+    for (const one of casesOf(list)) groups.set(one.group, [...(groups.get(one.group) ?? []), one]);
+    return { list, groups: [...groups] };
+  });
+  const ids = lists.flatMap(({ list }) => casesOf(list).map(({ name }) => caseId(list, name)));
+  const mine = ids.filter((id) => !out.has(id)).length;
+  return (
+    <div className="cases">
+      <div className="cases-head">
+        <button className="quiet" onClick={onBack}><Icon name="previous" /> Back</button>
+        <b>{SETS[set]}</b>
+        <span className="muted" role="status">{mine} of {ids.length} known</span>
+        <span className="spacer" />
+        <button disabled={mine === ids.length} onClick={() => know(ids, true)}>I know all</button>
+        <button disabled={mine === 0} onClick={() => know(ids, false)}>None</button>
+      </div>
+      <p className="muted">
+        Press the cases you do not know. {isBasic ? 'The coach then gets there with others you do know, over and over if need be.' : 'The coach then does those in two looks.'}
+      </p>
+      {lists.map(({ list, groups }) => groups.map(([group, cases]) => {
+        const own = cases.map(({ name }) => caseId(list, name));
+        const some = own.some((id) => out.has(id));
+        return (
+          <section key={`${list} ${group}`}>
+            <header>
+              <h3>{group.replace(/^(Step \d: |ZBLL )/, '').replace(' / ', ', ')}</h3>
+              {groups.length > 1 && <button className="link" onClick={() => know(own, some)}>{some ? 'I know these' : 'None of these'}</button>}
+            </header>
+            <div className="case-grid">
+              {cases.map(({ name, algs }) => {
+                const id = caseId(list, name);
+                return (
+                  <button key={name} aria-pressed={!out.has(id)} title={algs[0]} onClick={() => know([id], out.has(id))}>
+                    <CasePicture list={list} alg={algs[0]} />
+                    <span>{shortName(name)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      }))}
+    </div>
+  );
+}

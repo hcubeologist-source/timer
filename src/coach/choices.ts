@@ -49,6 +49,12 @@ export function readChoices(value: unknown): Choices {
 /** What somebody told the coach about themselves, kept in this browser. */
 export const choices = new LiveState<Choices>(readChoices(recall('coach')));
 
+/** Marks cases as known or not. */
+export function know(ids: readonly string[], isKnown: boolean) {
+  const others = choices.get().unknown.filter((id) => !ids.includes(id));
+  choose({ unknown: isKnown ? others : [...others, ...ids] });
+}
+
 export function choose(change: Partial<Choices>) {
   choices.set(change);
   remember('coach', choices.get());

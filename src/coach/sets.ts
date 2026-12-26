@@ -22,11 +22,9 @@ export const SETS = {
 } as const;
 export type SetId = keyof typeof SETS;
 
+/** Sets that people learn one after the other. Nobody has to: any mix of them works. */
 export interface Level {
   id: string;
-  name: string;
-  /** In a few words, what somebody at this level does. */
-  about: string;
   sets: readonly SetId[];
 }
 
@@ -39,17 +37,17 @@ const ADVANCED: SetId[] = [...FULL, 'coll', 'wv', 'sv', 'xcross'];
 
 export const LEVELS: Record<CoachEvent, readonly Level[]> = {
   '333': [
-    { id: 'beginner', name: 'Beginner', about: '2-look OLL and PLL', sets: TWO_LOOK },
-    { id: 'middle', name: 'Intermediate', about: '2-look OLL, full PLL', sets: [...TWO_LOOK, 'full-pll'] },
-    { id: 'full', name: 'Full CFOP', about: 'Full OLL and PLL', sets: FULL },
-    { id: 'advanced', name: 'Advanced', about: 'Adds x-cross, COLL, Winter and Summer Variation', sets: ADVANCED },
-    { id: 'expert', name: 'Expert', about: 'Adds ZBLL, ZBLS and VLS', sets: [...ADVANCED, 'zbll', 'zbls', 'vls'] },
+    { id: 'two-look', sets: TWO_LOOK },
+    { id: 'pll', sets: [...TWO_LOOK, 'full-pll'] },
+    { id: 'full', sets: FULL },
+    { id: 'advanced', sets: ADVANCED },
+    { id: 'expert', sets: [...ADVANCED, 'zbll', 'zbls', 'vls'] },
   ],
   '222': [
-    { id: 'ortega', name: 'Ortega', about: 'A face, then OLL and PBL', sets: ['ortega'] },
-    { id: 'cll', name: 'CLL', about: 'A layer, then the rest in one go', sets: ['ortega', 'cll'] },
-    { id: 'eg', name: 'EG', about: 'Any face, then the rest in one go', sets: ['ortega', 'cll', 'eg-1', 'eg-2'] },
-    { id: 'all', name: 'Everything', about: 'Adds LEG-1 and TCLL', sets: ['ortega', 'cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'] },
+    { id: 'ortega', sets: ['ortega'] },
+    { id: 'cll', sets: ['ortega', 'cll'] },
+    { id: 'eg', sets: ['ortega', 'cll', 'eg-1', 'eg-2'] },
+    { id: 'all', sets: ['ortega', 'cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'] },
   ],
 };
 
@@ -61,10 +59,6 @@ export const OPTIONAL: Record<CoachEvent, readonly SetId[]> = {
 export const basics = (event: CoachEvent): readonly SetId[] => LEVELS[event][0].sets;
 
 const holds = (sets: readonly SetId[], all: readonly SetId[]) => all.every((set) => sets.includes(set));
-
-/** The level these sets make up, or null for a choice of one's own. */
-export const levelOf = (event: CoachEvent, sets: readonly SetId[]): Level | null =>
-  LEVELS[event].find((level) => holds(sets, level.sets) && holds(level.sets, sets)) ?? null;
 
 /** What comes after the sets somebody knows. Empty at the top. */
 export function nextSets(event: CoachEvent, sets: readonly SetId[]): SetId[] {

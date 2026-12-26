@@ -1,4 +1,4 @@
-import { opposite } from '../core/cube3';
+import { opposite, type Stickers } from '../core/cube3';
 import type { Plan, PlanStep } from './plan';
 import { SETS } from './sets';
 
@@ -8,9 +8,11 @@ export const COLOURS = ['white', 'red', 'green', 'yellow', 'orange', 'blue'];
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const NUMBERS = ['no', 'one', 'two', 'three', 'four'];
 
-export function titleOf(step: PlanStep, plan: Plan): string {
+export function titleOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
   const bottom = COLOURS[plan.bottom];
   switch (step.id) {
+    case 'hold':
+      return 'Turn the whole cube';
     case 'cross':
       return `${capital(bottom)} ${step.name === 'Cross' ? 'cross' : 'x-cross'}`;
     case 'pair':
@@ -22,6 +24,9 @@ export function titleOf(step: PlanStep, plan: Plan): string {
       return step.name;
   }
 }
+
+/** How a 3x3 is held, told by its centres. */
+export const holdOf = (cube: Stickers) => `${capital(COLOURS[cube[31]])} underneath, ${COLOURS[cube[22]]} in front`;
 
 /** The case as people know it, without the name of the list it is in. */
 export const caseNameOf = (step: PlanStep) =>
@@ -51,12 +56,13 @@ function crossReason({ facts, moves }: PlanStep): string {
 }
 
 /** Something to go on for somebody who wants to find the step themselves. */
-export const hintFor = (step: PlanStep, plan: Plan): string =>
+export const hintFor = (step: PlanStep, plan: Pick<Plan, 'bottom'>): string =>
   step.part === 0 ? `Starts with ${step.moves[0]}.` : reasonOf(step, plan);
 
 /** Why this step, and what to look for. It gives nothing away about the moves. */
-export function reasonOf(step: PlanStep, plan: Plan): string {
+export function reasonOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
   const top = COLOURS[opposite(plan.bottom)];
+  if (step.id === 'hold') return 'Everything from here on is turned with the cube held like this.';
   if (step.id === 'cross') return crossReason(step);
   if (step.id === 'pair') return pairReason(step);
   switch (step.name) {

@@ -11,6 +11,7 @@ import { parseResult, typedHint } from '../core/typed';
 import type { Session, Solve } from '../core/types';
 import { DialogBox, IconButton } from './Controls';
 import { EventIcon, Icon } from './Icon';
+import { Know } from './Know';
 import { loadPictures } from './puzzlePicture';
 import { Replay } from './Replay';
 import { ScrambleImage } from './Scramble';
@@ -23,7 +24,7 @@ export function Dialogs({ app }: { app: App }) {
 }
 
 function Content({ app, dialog }: { app: App; dialog: Dialog }) {
-  const { solves } = useAppState(app);
+  const { solves, event } = useAppState(app);
   const close = () => app.open(null);
   switch (dialog.type) {
     case 'event':
@@ -50,6 +51,12 @@ function Content({ app, dialog }: { app: App; dialog: Dialog }) {
           <Import app={app} sessions={dialog.sessions} />
         </DialogBox>
       );
+    case 'know':
+      return isCoachEvent(event) ? (
+        <DialogBox title={`What you know, ${shortName(event)}`} onClose={close}>
+          <Know event={event} />
+        </DialogBox>
+      ) : null;
     case 'shortcuts':
       return (
         <DialogBox title="Keyboard shortcuts" onClose={close}>

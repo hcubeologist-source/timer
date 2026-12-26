@@ -74,30 +74,40 @@ export interface Step {
  * Where a cube can be on its way through a scramble, for every way of holding it. A double turn can be made
  * in either direction, and two opposite sides in either order or both at once.
  */
-export function scramblePaths(alg: string): Map<string, Step>[] {
+export const scramblePaths = (alg: string): Map<string, Step>[] => HOLDS.map((_, hold) => pathOf(alg, hold));
+
+const halves = (amount: number) => (amount === 2 ? [1, 3] : []);
+
+/** The same for one way of holding it, a place in the list above, and from any cube. */
+export function pathOf(alg: string, holdIndex: number, start = new CubieCube()): Map<string, Step> {
   const turns = parseTurns(alg);
-  const halves = (amount: number) => (amount === 2 ? [1, 3] : []);
-  return HOLDS.map((hold) => {
-    const path = new Map<string, Step>();
-    let cube = new CubieCube();
-    turns.forEach(([face, amount], i) => {
-      const next = turns[i + 1];
-      const isFree = next && next[0] === (face + 3) % 6;
-      for (const part of [0, ...halves(amount)]) {
-        const here = part === 0 ? cube : turn(cube, hold[face], part);
-        const step: Step = { done: i, half: part !== 0 };
-        const add = (at: CubieCube, found: Step) => path.set(at.toFaceCube(), found);
-        add(here, step);
-        if (!isFree) continue;
-        for (const quarter of halves(next[1])) add(turn(here, hold[next[0]], quarter), { ...step, ahead: 'half' });
-        add(turn(here, hold[next[0]], next[1]), { ...step, ahead: 'done' });
-      }
-      cube = turn(cube, hold[face], amount);
-    });
-    path.set(cube.toFaceCube(), { done: turns.length, half: false });
-    return path;
+  const hold = HOLDS[holdIndex];
+  const path = new Map<string, Step>();
+  let cube = start;
+  turns.forEach(([face, amount], i) => {
+    const next = turns[i + 1];
+    const isFree = next && next[0] === (face + 3) % 6;
+    for (const part of [0, ...halves(amount)]) {
+      const here = part === 0 ? cube : turn(cube, hold[face], part);
+      const step: Step = { done: i, half: part !== 0 };
+      const add = (at: CubieCube, found: Step) => path.set(at.toFaceCube(), found);
+      add(here, step);
+      if (!isFree) continue;
+      for (const quarter of halves(next[1])) add(turn(here, hold[next[0]], quarter), { ...step, ahead: 'half' });
+      add(turn(here, hold[next[0]], next[1]), { ...step, ahead: 'done' });
+    }
+    cube = turn(cube, hold[face], amount);
   });
+  path.set(cube.toFaceCube(), { done: turns.length, half: false });
+  return path;
 }
+
+/** Moves named by the cube's own sides, as they are called when it is held like that. */
+export const namedAs = (alg: string, hold: number) =>
+  parseTurns(alg).map(([face, amount]) => turnName(HOLDS[hold].indexOf(face), amount)).join(' ');
+
+/** The sides of the cube itself that are on top and in front. */
+export const heldBy = (hold: number) => ({ top: HOLDS[hold][0], front: HOLDS[hold][2] });
 
 /** Adds a turn to a list, joining it with an earlier turn of the same face where that is possible. */
 export function addTurn(turns: readonly [number, number][], face: number, amount: number): [number, number][] {

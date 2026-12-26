@@ -4,7 +4,9 @@ import type { TimerEngine } from '../core/engine';
 import { LiveState } from '../core/liveState';
 import { MODES, type Mode, type TimerKind } from '../core/modes';
 import { forget, recall, remember } from '../core/settings';
+import { leadTo } from '../core/solver';
 import { connectBluetoothTimer } from './bluetoothTimer';
+import { combine, invert } from './cubeState';
 import { CubeTracker, type CubeChange, type CubeStatus, type Outcome } from './cubeTracker';
 import { addToLog, type LogEntry } from './deviceLog';
 import { connectGanTimer } from './ganTimer';
@@ -60,6 +62,9 @@ function explain(error: unknown): string | undefined {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A cube that has been still for this long is not being turned somewhere on purpose. */
+const WAY_AFTER_MS = 500;
+
 const SMART_CUBE = 'smart-cube' satisfies DeviceKind;
 const KINDS: readonly DeviceKind[] = ['smart-cube', 'gan-timer', 'qiyi-timer'];
 const LAST_CUBE = 'last-cube';
@@ -75,7 +80,7 @@ export class Devices {
     'smart-cube': { state: 'off' },
     'gan-timer': { state: 'off' },
     'qiyi-timer': { state: 'off' },
-    cube: { stage: 'free', solved: true, done: 0, half: false, undo: [], isOneTurnShort: false, isTurnedTooSoon: false },
+    cube: { stage: 'free', solved: true, done: 0, half: false, undo: [], way: null, isOneTurnShort: false, isTurnedTooSoon: false },
     lastCube: rememberedCube(),
     askingAddress: null,
   });
@@ -102,6 +107,8 @@ export class Devices {
   /** Ends the search for the cube used last. */
   private search: AbortController | null = null;
   private mode: Mode | null = null;
+  private leads = true;
+  private wayTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly engine: TimerEngine,
@@ -129,6 +136,7 @@ export class Devices {
       onStatus: (cube) => {
         // Most turns of a solve change nothing here, and then nothing has to be drawn again.
         if (JSON.stringify(cube) !== JSON.stringify(this.state.get().cube)) this.state.set({ cube });
+        this.findWaySoon();
       },
       onCube: (change) => {
         // Also for a turn that only its position told of: then more may have got lost after it.
@@ -184,6 +192,29 @@ export class Devices {
   watchCube(watcher: (change: CubeChange) => void) {
     this.cubeWatchers.add(watcher);
     return () => void this.cubeWatchers.delete(watcher);
+  }
+
+  /** Whether somebody wants to scramble the cube, rather than solve it with the coach. */
+  leadToScramble(on: boolean) {
+    this.leads = on;
+    this.findWaySoon();
+  }
+
+  /** A cube that is neither solved nor on the way through the scramble gets a way there from where it is. */
+  private findWaySoon() {
+    clearTimeout(this.wayTimer);
+    if (!this.leads || !this.tracker.astrayFrom) return;
+    this.wayTimer = setTimeout(async () => {
+      const now = this.tracker.astrayFrom;
+      if (!now) return;
+      const { facelets } = this.tracker;
+      try {
+        const moves = await leadTo(combine(invert(now.from), now.to).toFaceCube());
+        if (this.leads && this.tracker.facelets === facelets) this.tracker.takeWay(moves);
+      } catch (error) {
+        console.error(error); // it can still be solved first
+      }
+    }, WAY_AFTER_MS);
   }
 
   /** The user says the cube in their hands is solved. Remembered, so it only has to be said once. */

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SmartCubeEvent } from 'smartcube-web-bluetooth';
+import { movesTo } from '../core/quickSolvers';
 import { combine, CubieCube, faceletsAfter, fromFacelets, invert, scramblePaths, SOLVED_FACELET } from './cubeState';
 import { CubeTracker, solveDuration, turnTimes, type CubeChange, type CubeStatus, type Recording } from './cubeTracker';
 
@@ -60,6 +61,70 @@ describe('CubeTracker', () => {
       onClaim: (claim) => claims.push(claim), onRepaired: (turns) => repaired.push(turns),
     });
     tracker.connect(null);
+  });
+
+  describe('from a cube that is not solved', () => {
+    const wayThere = () => {
+      const { from, to } = tracker.astrayFrom!;
+      return movesTo(combine(invert(from), to).toFaceCube());
+    };
+    const quarters = (alg: string) => alg.split(' ').flatMap((name) => (name.endsWith('2') ? [name[0], name[0]] : [name])).join(' ');
+
+    it('leads to the same scramble from there', () => {
+      tracker.setScramble("R U2 F' L D2");
+      tracker.handle(report(faceletsAfter("B2 U' L F R2 D")));
+      expect(status).toMatchObject({ stage: 'unsolved', way: null });
+      tracker.takeWay(wayThere());
+      expect(status).toMatchObject({ stage: 'scrambling', done: 0, undo: [] });
+      const { way } = status;
+      play(quarters(way!).split(' ')[0], 0);
+      expect(status.done > 0 || status.half).toBe(true);
+      play(quarters(way!).split(' ').slice(1).join(' '), 100);
+      expect(status).toMatchObject({ stage: 'scrambled', way: null, done: 5 });
+      expect(tracker.facelets).toBe(faceletsAfter("R U2 F' L D2"));
+      expect(scrambled).toBe(1);
+      play("D' D' L' F U U R'", 10_000);
+      expect(solved).toHaveLength(1);
+    });
+
+    it('says how to go back after a wrong turn, and finds another way after more', () => {
+      tracker.setScramble("R U2 F' L D2");
+      tracker.handle(report(faceletsAfter("B2 U' L F R2 D")));
+      tracker.takeWay(wayThere());
+      const wrong = 'URFDLB'.split('').find((face) => ![...status.way!.split(' ').slice(0, 2)].some((name) => 'URFDLB'.indexOf(name[0]) % 3 === 'URFDLB'.indexOf(face) % 3))!;
+      play(wrong, 0);
+      expect(status).toMatchObject({ stage: 'scrambling', undo: [`${wrong}'`] });
+      expect(tracker.astrayFrom).toBeNull();
+      play(`${wrong}'`, 100);
+      expect(status.undo).toEqual([]);
+      const other = 'URFDLB'[('URFDLB'.indexOf(wrong) + 1) % 6];
+      play(`${wrong} ${other} ${wrong}`, 200);
+      expect(tracker.astrayFrom).not.toBeNull();
+      const before = status.way;
+      tracker.takeWay(wayThere());
+      expect(status).toMatchObject({ stage: 'scrambling', done: 0, undo: [] });
+      expect(status.way).not.toBe(before);
+      play(quarters(status.way!), 1000);
+      expect(status.stage).toBe('scrambled');
+    });
+
+    it('names the turns as they look in the hands, and forgets the way once the cube is solved', () => {
+      // White on top and red in front, so R is what the cube itself calls B.
+      tracker.setScramble("R U2 F' L D2");
+      play("B U U R'", 0);
+      expect(status).toMatchObject({ stage: 'scrambling', done: 3 });
+      expect(tracker.held).toEqual({ top: 0, front: 1 });
+      play('D', 500);
+      expect(status.undo).toEqual(["D'"]);
+      play("R", 600);
+      expect(status.undo).toEqual(["F'", "D'"]);
+      play('U', 700);
+      tracker.takeWay(wayThere());
+      expect(tracker.held).toEqual({ top: 0, front: 1 });
+      expect(status.stage).toBe('scrambling');
+      tracker.handle(report(SOLVED_FACELET));
+      expect(status).toMatchObject({ way: null, stage: 'scrambling', done: 0 });
+    });
   });
 
   it('only watches while the coach is open, and times again afterwards', () => {

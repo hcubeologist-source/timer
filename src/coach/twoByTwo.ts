@@ -179,14 +179,14 @@ export function solveTwo({ cube, bottoms, unknown, wishes }: SmallSearch): (Plan
     if (!top.slice(0, 4).includes('0')) flattened.push({ state, ways: [] });
     else {
       const way = flat.get(top);
-      if (way) flattened.push({ state: then(state, way.does), ways: [way] });
+      if (knows(way)) flattened.push({ state: then(state, way.does), ways: [way] });
     }
     for (const next of flattened) {
       const now = keyOf(next.state);
       const way = both.get(now);
       if (now === SOLVED_KEY) offer(everyone, hold, path, state, next.ways, 1);
-      else if (way) offer(everyone, hold, path, state, [...next.ways, way], next.ways.length === 0 ? 1 : 0);
-      else {
+      else if (knows(way)) offer(everyone, hold, path, state, [...next.ways, way], next.ways.length === 0 ? 1 : 0);
+      else if (!way) {
         for (const auf of ['U', 'U2', "U'"]) {
           if (keyOf(then(next.state, cornersOf(moveOf(auf)))) !== SOLVED_KEY) continue;
           offer(everyone, hold, path, state, [...next.ways, { moves: [auf], does: cornersOf(moveOf(auf)), beats: 1, turns: 1, set: 'ortega', list: 'pbl', name: '' }], 0);

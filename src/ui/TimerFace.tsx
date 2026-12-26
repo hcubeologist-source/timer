@@ -60,7 +60,7 @@ function useHint(app: App): string {
     }
     if (guide.stage === 'solving') return ''; // its last turns are still coming in
     if (guide.stage === 'scrambled') return timer ? 'Start the timer when you are ready' : 'Your first turn starts the clock';
-    if (guide.stage === 'unsolved') return 'Solve your cube to begin';
+    if (guide.stage === 'unsolved') return 'Hold your cube still for a moment';
     return guide.done === 0 && !guide.half && !guide.ahead && guide.undo.length === 0 ? 'Do the scramble on your cube' : 'Keep scrambling';
   }
   const first = inspects(settings, mode, event) && phase === 'idle';

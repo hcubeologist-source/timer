@@ -37,8 +37,9 @@ export interface Spot {
 }
 
 export interface PlanStep {
-  id: 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer';
-  /** Its place among the parts of a solve, for the colour. */
+  /** `hold` is turning the whole cube before the first turn. */
+  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer';
+  /** Its place among the parts of a solve, for the colour. -1 for none of them. */
   part: number;
   name: string;
   /** The case and the list it is from, as "set:name". */

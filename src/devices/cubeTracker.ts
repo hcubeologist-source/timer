@@ -17,6 +17,9 @@ import {
   turnsBetween,
   type MissedTurn,
   type Step,
+  heldBy,
+  namedAs,
+  pathOf,
 } from './cubeState';
 import { writeTurns, type Turn } from '../core/recording';
 
@@ -33,6 +36,8 @@ export interface CubeStatus extends Step {
   solved: boolean;
   /** Turns that would undo a mistake in the scramble. */
   undo: string[];
+  /** Moves from where the cube was to the same scramble, when it did not start solved. `done` counts these then. */
+  way: string | null;
   /** For an unfinished solve: whether one turn would have solved it, which is a +2. */
   isOneTurnShort: boolean;
   /** The scrambled cube was turned before the timer started, so the solve will be a DNF. */
@@ -158,6 +163,8 @@ const ghost = (face: number, amount: 1 | 3) => ({
 });
 
 const START: Step = { done: 0, half: false };
+/** After more wrong turns than this, going on from there is easier than going back. */
+const FEW_WRONG = 2;
 
 const isNewer = (serial: number, than: number) => {
   const ahead = (serial - than) & 0xff;
@@ -182,6 +189,7 @@ export class CubeTracker {
   private hold = 0;
   private scrambleLength = 0;
   private step: Step = START;
+  private way: { moves: string; path: Map<string, Step> } | null = null;
   /** Turns made since the cube left the scramble. Null when it was never on it. */
   private astray: [number, number][] | null = null;
   private moves: Move[] = [];
@@ -233,7 +241,8 @@ export class CubeTracker {
       stage: this.stage,
       solved: this.facelets === SOLVED_FACELET,
       ...this.step,
-      undo: (this.astray ?? []).map(([face, amount]) => turnName(face, 4 - amount)).reverse(),
+      undo: namedAs((this.astray ?? []).map(([face, amount]) => turnName(face, 4 - amount)).reverse().join(' '), this.hold).split(' ').filter(Boolean),
+      way: this.way?.moves ?? null,
       isOneTurnShort: this.stage === 'unfinished' && this.isOneTurnShort(),
       isTurnedTooSoon: this.turnedAt !== null,
     };
@@ -341,9 +350,30 @@ export class CubeTracker {
     this.lostReady = this.stage === 'scrambled' && !this.isTimed && !this.isOnlyWatched;
   }
 
+  /** The sides of the cube that are on top and in front, going by how it was scrambled last. */
+  get held() {
+    return heldBy(this.hold);
+  }
+
+  /** Where the cube is and where it should be, once it is too far from the way there to simply go back. */
+  get astrayFrom(): { from: CubieCube; to: CubieCube } | null {
+    if (!this.paths || this.isOpen || (this.stage !== 'unsolved' && !(this.stage === 'scrambling' && this.astray!.length > FEW_WRONG))) return null;
+    const end = [...this.paths[this.hold].keys()].at(-1)!;
+    return { from: this.cube, to: fromFacelets(end)! };
+  }
+
+  /** The way to the scramble from where the cube is, by the cube's own sides. */
+  takeWay(moves: string) {
+    if (!this.astrayFrom) return;
+    const named = namedAs(moves, this.hold);
+    this.way = { moves: named, path: pathOf(named, this.hold, this.cube) };
+    this.locate();
+  }
+
   /** Null when the current event is not one a smart cube can follow. */
   setScramble(alg: string | null) {
     this.paths = null;
+    this.way = null;
     if (alg !== null) {
       try {
         this.paths = scramblePaths(alg);
@@ -544,18 +574,23 @@ export class CubeTracker {
       this.moveTo('free');
       return;
     }
-    const step = this.findStep(this.paths);
+    const found = this.findStep(this.paths);
+    if (found) this.way = null;
+    const step = found ?? this.way?.path.get(this.facelets);
     if (step) {
       this.step = step;
       this.astray = [];
       const wasScrambled = this.stage === 'scrambled';
-      const isScrambled = step.done === this.scrambleLength;
+      const isScrambled = !this.way && step.done === this.scrambleLength;
       this.moveTo(isScrambled ? 'scrambled' : 'scrambling');
       if (isScrambled && !wasScrambled) this.handlers.onScrambled();
       return;
     }
     this.astray = latest && this.astray ? addTurn(this.astray, ...latest) : null;
-    if (!this.astray) this.step = START;
+    if (!this.astray) {
+      this.step = START;
+      this.way = null;
+    }
     this.moveTo(this.astray ? 'scrambling' : 'unsolved');
   }
 

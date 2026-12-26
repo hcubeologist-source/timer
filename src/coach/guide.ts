@@ -1,7 +1,6 @@
-import { applyTurn, faceTurn, HOLDS, opposite, parseAlg, type Stickers } from '../core/cube3';
+import { applyTurn, faceTurn, HOLDS, opposite, parseAlg, turnedFace, type LayerTurn, type Stickers } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
 import { isRotation } from './cube';
-import type { Plan } from './plan';
 
 /*
  * Follows a smart cube along a solution. The cube knows its turns only relative to its own centres: it
@@ -18,6 +17,27 @@ const facesOf = (cube: Stickers) => {
   CENTRES.forEach((centre, place) => (faces[cube[centre]] = place));
   return faces;
 };
+/** The way of holding a cube with these of its sides on top and in front. */
+export const holdWith = ({ top, front }: { top: number; front: number }) => HOLDS.findIndex(({ faces }) => faces[top] === 0 && faces[front] === 2);
+
+const QUARTERS = ['x', "x'", 'x2', 'y', "y'", 'y2', 'z', "z'", 'z2'].map((name) => ({ name, turns: parseAlg(name) }));
+const turned = (faces: readonly number[], turns: LayerTurn[]) => faces.map((face) => turns.reduce(turnedFace, face));
+
+/** The turns of the whole cube from one way of holding it to another, in as few as there are. */
+export function rotationBetween(from: number, to: number): string[] {
+  const goal = HOLDS[to].faces.join();
+  const start = HOLDS[from].faces;
+  if (start.join() === goal) return [];
+  const once = QUARTERS.find(({ turns }) => turned(start, turns).join() === goal);
+  if (once) return [once.name];
+  // Tipping it over first and then turning it round is easier to follow than the other way.
+  for (const first of QUARTERS.toSorted((a, b) => Number(a.name[0] === 'y') - Number(b.name[0] === 'y'))) {
+    const then = QUARTERS.find(({ turns }) => turned(turned(start, first.turns), turns).join() === goal);
+    if (then) return [first.name, then.name];
+  }
+  throw new Error('There is always a way');
+}
+
 export const holdIndexOf = (cube: Stickers) => HOLDS.indexOf(byCentres.get(facesOf(cube).join())!);
 
 /** The same cube held with white on top and green in front, as a smart cube describes itself. */
@@ -66,10 +86,10 @@ export class Guide {
   private astray: { face: number; amount: number }[] = [];
   private seen = '';
 
-  /** `cube` is upright, as the smart cube tells it. */
-  constructor(readonly plan: Plan, cube: Stickers) {
-    this.moves = plan.steps.flatMap(({ moves }) => moves);
-    this.cubes = [HOLDS[plan.hold].turns.reduce(applyTurn, cube)];
+  /** `cube` is upright, as the smart cube tells it, and `hold` is the way it is held before the first move. */
+  constructor(moves: readonly string[], hold: number, cube: Stickers) {
+    this.moves = [...moves];
+    this.cubes = [HOLDS[hold].turns.reduce(applyTurn, cube)];
     const add = (at: Stickers, done: number, half: boolean) => {
       const key = keyOf(at);
       this.places.set(key, [...(this.places.get(key) ?? []), { done, half }]);

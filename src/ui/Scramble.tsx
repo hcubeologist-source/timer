@@ -4,6 +4,7 @@ import { isCoachEvent } from '../coach/sets';
 import { cubeNet, FACES } from '../core/cubeNet';
 import { eventInfo, type EventId } from '../core/events';
 import type { Step } from '../devices/cubeState';
+import type { CubeStage } from '../devices/cubeTracker';
 import { IconButton } from './Controls';
 import { drawPuzzle } from './puzzlePicture';
 import { useAppState, useCopy, useCubeGuide } from './useApp';
@@ -32,7 +33,7 @@ export function Scramble({ app, plain = false }: { app: App; plain?: boolean }) 
           {scramble === null ? (
             <p className="muted">Making the first scramble…</p>
           ) : guide && !plain && guide.stage !== 'solving' ? (
-            <GuidedMoves scramble={scramble} {...guide} />
+            <GuidedMoves {...guide} moves={(guide.way ?? scramble).split(' ')} isOwnWay={guide.way !== null} />
           ) : (
             scramble.split('\n').map((line, i) => (
               <p key={i}>
@@ -91,24 +92,44 @@ const Move = ({ children, state, half }: MoveProps) => (
   </>
 );
 
+/** With more wrong turns than this, somebody is doing something else. */
+const MOST_UNDONE = 4;
+
+interface GuidedProps extends Step {
+  moves: string[];
+  undo: string[];
+  stage: CubeStage;
+  /** They do not begin at a solved cube, but where this one is. */
+  isOwnWay: boolean;
+}
+
 /** The scramble with finished moves faded, the next one marked, and any wrong turns to undo first. */
-function GuidedMoves({ scramble, done, half, ahead, undo }: { scramble: string; undo: string[] } & Step) {
+function GuidedMoves({ moves, done, half, ahead, undo, stage, isOwnWay }: GuidedProps) {
   const stateOf = (i: number) => {
     if (i < done || (i === done + 1 && ahead === 'done')) return 'done';
     return i === done && undo.length === 0 ? 'next' : undefined;
   };
+  const isLost = stage === 'unsolved' || undo.length > MOST_UNDONE;
+  const back = isLost ? null : undo.map((turn, j) => <Move key={j} state="undo">{turn}</Move>);
   return (
-    <p>
-      {scramble.split(' ').map((move, i) => (
-        <span key={i}>
-          {i === done && undo.map((turn, j) => <Move key={j} state="undo">{turn}</Move>)}
-          <Move state={stateOf(i)} half={(i === done && half) || (i === done + 1 && ahead === 'half')}>
-            {move}
-          </Move>
-        </span>
-      ))}
-      {done === scramble.split(' ').length && undo.map((turn, j) => <Move key={j} state="undo">{turn}</Move>)}
-    </p>
+    <>
+      <p>
+        {moves.map((move, i) => (
+          <span key={i}>
+            {i === done && back}
+            <Move state={isLost ? undefined : stateOf(i)} half={(i === done && half) || (i === done + 1 && ahead === 'half')}>
+              {move}
+            </Move>
+          </span>
+        ))}
+        {done === moves.length && back}
+      </p>
+      {(isLost || isOwnWay) && (
+        <p className="way-note" role="status">
+          {isLost ? 'Your cube is somewhere else. Hold it still and the moves change to start from there.' : 'These start from where your cube is now and end in the same scramble.'}
+        </p>
+      )}
+    </>
   );
 }
 

@@ -5,7 +5,7 @@ import { isRotation } from './cube';
 import { Lesson } from './lesson';
 import type { Answer, Plan, Question, Style } from './plan';
 import type { CoachEvent } from './sets';
-import { spell, titleOf } from './words';
+import { holdOf, spell, titleOf } from './words';
 
 /** A smart cube that has not been turned for this long, in milliseconds, is being looked at. */
 const LOST_MS = 900;
@@ -14,6 +14,8 @@ const HINT_MS = 5000;
 const MOVES_MS = 11_000;
 /** Time to turn the whole cube when the solution says so. */
 const ROTATE_MS = 1100;
+/** The same before the first turn, when there is also the solution to look at. */
+const HOLD_MS = 2600;
 /** With more wrong turns than this, going back is no longer the obvious thing to do. */
 export const FEW_WRONG = 2;
 
@@ -51,8 +53,14 @@ export class Tutor {
   private event: CoachEvent = '333';
   /** What the solutions are for, white on top and green in front. */
   private cube: Stickers = SOLVED;
+  /** The cube after the scramble, held the same. */
+  private scrambled: Stickers = SOLVED;
   private real: Stickers | null = null;
   private isReady = false;
+  /** How the real cube was held when it was scrambled, as a place in HOLDS. */
+  private realHeld = 0;
+  /** The way `cube` is held before the solution begins. */
+  private held = 0;
   private style: Style = 'easy';
   private asked = 0;
   private said = -1;
@@ -76,12 +84,14 @@ export class Tutor {
       return this.dispose();
     }
     try {
-      this.cube = applyAlg(SOLVED, scramble);
+      this.cube = this.scrambled = applyAlg(SOLVED, scramble);
     } catch {
       return this.state.set({ status: 'failed', plans: [], lesson: null }); // an imported scramble can be in another notation
     }
+    this.held = 0;
     if (this.isUsed && this.real && (this.isReady || isSame(this.real, this.cube))) {
       this.cube = this.real;
+      this.held = this.realHeld;
       this.state.set({ follows: true });
     }
     await this.think({});
@@ -89,8 +99,13 @@ export class Tutor {
 
   /** Somebody changed what they know or want. */
   async rethink() {
-    const { lesson, follows } = this.state.get();
-    if (follows && lesson && this.real) return this.goOn(lesson);
+    const { lesson, follows, isSolved } = this.state.get();
+    if (isSolved) {
+      // Nothing is left on the real cube, so it is about the scramble again.
+      this.cube = this.scrambled;
+      this.held = 0;
+      this.state.set({ follows: false, isSolved: false, isOnward: false });
+    } else if (follows && lesson && this.real) return this.goOn(lesson);
     await this.think({});
   }
 
@@ -98,6 +113,7 @@ export class Tutor {
   async startFromCube() {
     if (!this.real) return;
     this.cube = this.real;
+    this.held = this.realHeld;
     this.state.set({ follows: true, isOnward: false, isSolved: false });
     await this.think({});
   }
@@ -107,6 +123,25 @@ export class Tutor {
     if (!plan) return;
     this.style = style;
     this.teach(plan);
+  }
+
+  /** On to the next step, whether or not this one was looked at. */
+  next() {
+    const { lesson } = this.state.get();
+    if (!lesson || lesson.isOver) return;
+    this.show(lesson.step, 2);
+    lesson.goTo(lesson.starts[lesson.step + 1], lesson.step + 1);
+    this.speak();
+  }
+
+  /** To the beginning of this step, or from there to the one before. */
+  back() {
+    const { lesson } = this.state.get();
+    if (!lesson) return;
+    const { done, step } = lesson.state.get();
+    const to = Math.max(0, done > lesson.starts[step] ? step : step - 1);
+    lesson.goTo(lesson.starts[to], to);
+    this.speak();
   }
 
   /** Uncovers more of a step. */
@@ -126,8 +161,8 @@ export class Tutor {
     return covered < 0 ? lesson.moves.length : lesson.starts[covered];
   }
 
-  goTo(done: number) {
-    this.state.get().lesson?.goTo(Math.min(this.limit, done));
+  goTo(done: number, step?: number) {
+    this.state.get().lesson?.goTo(Math.min(this.limit, done), step);
     this.speak();
   }
 
@@ -135,15 +170,17 @@ export class Tutor {
     return this.options.choices().help !== 'off' && this.event === '333';
   }
 
-  /** The smart cube is `real` now. `isReady` says it was just scrambled, in whatever way it was held for that. */
-  onCube(real: Stickers, turned?: { face: number; amount: 1 | -1 }, isReady = false) {
+  /** The smart cube is `real` now. `isReady` says it was just scrambled, held as `held`, a place in HOLDS. */
+  onCube(real: Stickers, turned?: { face: number; amount: 1 | -1 }, isReady = false, held = 0) {
     this.real = real;
     this.isReady = isReady;
+    this.realHeld = held;
     if (!this.isUsed) return;
     const { lesson, follows, isSolved } = this.state.get();
     if (isReady && !isSame(real, this.cube)) return void this.startFromCube();
     if (!follows || isSolved) {
       if (!isSame(real, this.cube)) return;
+      this.held = held;
       this.state.set({ follows: true, isSolved: false, isOnward: false });
       const plan = this.state.get().plans.find(({ style }) => style === this.style);
       if (plan) this.teach(plan);
@@ -153,8 +190,8 @@ export class Tutor {
     lesson.follow(real, turned);
     if (lesson.guide.isDone) {
       this.rest();
-      lesson.goTo(lesson.moves.length);
-      this.state.set({ isSolved: true, shown: lesson.plan.steps.map(() => 2) });
+      lesson.goTo(lesson.moves.length, lesson.steps.length);
+      this.state.set({ isSolved: true, shown: lesson.steps.map(() => 2) });
       if (this.options.choices().spoken) this.options.say?.('Solved');
       return;
     }
@@ -176,12 +213,13 @@ export class Tutor {
     if (lesson && this.real) void this.goOn(lesson);
   }
 
-  private async goOn({ plan, guide, starts }: Lesson) {
+  private async goOn({ plan, guide, steps, starts }: Lesson) {
     this.cube = this.real!;
+    this.held = guide.hold;
     this.state.set({ isOnward: true });
     const { colours, help } = this.options.choices();
     // Once the first layer is begun, its colour is settled.
-    const isBegun = guide.progress.done >= starts[1];
+    const isBegun = guide.progress.done >= starts[steps[0].id === 'hold' ? 2 : 1];
     await this.think({
       colours: isBegun ? [plan.bottom] : colours,
       // Somebody going their own way may have turned the whole cube, and nobody can tell.
@@ -211,10 +249,10 @@ export class Tutor {
   private teach(plan: Plan) {
     const { covered, help } = this.options.choices();
     const { follows } = this.state.get();
-    const lesson = new Lesson(plan, this.cube);
+    const lesson = new Lesson(plan, this.cube, this.held);
     const isCovered = covered || (follows && help === 'hint');
     this.said = -1;
-    this.state.set({ lesson, shown: plan.steps.map(() => (isCovered ? 0 : 2)) });
+    this.state.set({ lesson, shown: lesson.steps.map(({ id }) => (isCovered && id !== 'hold' ? 0 : 2)) });
     if (!isCovered) this.options.onSeen?.();
     // The cube may have been turned while the coach was thinking.
     if (follows && this.real && !isSame(this.real, this.cube)) lesson.follow(this.real);
@@ -241,13 +279,15 @@ export class Tutor {
       else if (undo.length > FEW_WRONG) after(LOST_MS, () => this.goOnFromHere());
       return;
     }
-    if (help === 'hint') {
+    const isHold = lesson.steps[lesson.step]?.id === 'hold';
+    if (!isHold && help === 'hint') {
       const { step } = lesson;
       after(HINT_MS, () => this.show(step, 1));
       after(MOVES_MS, () => this.show(step, 2));
     } else if (!half && isRotation(lesson.moves[done] ?? '')) {
-      after(ROTATE_MS, () => {
+      after(isHold && done === 0 ? HOLD_MS : ROTATE_MS, () => {
         lesson.pass();
+        this.speak();
         this.wait();
       });
     }
@@ -264,12 +304,15 @@ export class Tutor {
       this.said = -1;
       return;
     }
-    const { step, plan } = lesson;
+    const { step } = lesson;
+    if (lesson.isOver) return;
     const much = shown[step];
     const id = step * 3 + much;
     if (id === this.said || (follows && lesson.guide.isDone)) return;
     this.said = id;
-    const what = plan.steps[step];
-    say(much === 2 ? `${titleOf(what, plan)}. ${spell(what.moves.slice(Math.max(0, lesson.state.get().done - lesson.starts[step])))}` : titleOf(what, plan));
+    const what = lesson.steps[step];
+    const title = titleOf(what, lesson.plan);
+    if (what.id === 'hold' && this.event === '333') return say(`${title}. ${holdOf(lesson.guide.cubes[lesson.starts[1]])}`);
+    say(much === 2 ? `${title}. ${spell(what.moves.slice(Math.max(0, lesson.state.get().done - lesson.starts[step])))}` : title);
   }
 }

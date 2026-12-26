@@ -2217,6 +2217,7 @@ kbd {
   }
 }
 .stage-cube {
+  position: relative;
   flex: 1;
   min-height: 170px;
   display: grid;
@@ -2224,32 +2225,74 @@ kbd {
 }
 .lesson-cube {
   min-height: 0;
-  max-height: 540px;
+  max-height: 560px;
 }
-.hold {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
+.hold-card {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: clamp(16px, 4%, 56px);
+  translate: 0 -50%;
+  display: grid;
+  justify-items: center;
   gap: 4px;
-  padding: 0 12px;
+  pointer-events: none;
+}
+.hold-card svg {
+  width: 104px;
+}
+.hold-card path,
+.case-picture path {
+  fill: var(--sticker);
+  stroke: #14171c;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.hold-card p {
+  display: grid;
+  gap: 3px;
+}
+.hold-card .muted {
+  font-size: 0.85rem;
 }
 .swatch {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
-.swatch + .swatch {
-  margin-left: 6px;
+  gap: 8px;
+  font-size: 1.05rem;
+  font-weight: 620;
 }
 .swatch i,
-.colours button i {
+.colours button i,
+.know-colours i {
   width: 16px;
   height: 16px;
   border-radius: 4px;
   background: var(--sticker);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28);
+}
+@container lesson (max-width: 640px) {
+  .stage-cube:has(.hold-card) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .hold-card {
+    position: static;
+    translate: none;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 10px;
+    padding-top: 4px;
+  }
+  .hold-card svg {
+    width: 52px;
+  }
+  .hold-card p {
+    grid-template-columns: auto auto;
+    gap: 0 14px;
+  }
+  .hold-card .muted {
+    display: none;
+  }
 }
 /* As tall as its fullest, so nothing jumps while the moves go by. */
 .now {
@@ -2257,8 +2300,8 @@ kbd {
   align-content: start;
   justify-items: center;
   gap: 4px;
-  min-height: 186px;
-  padding: 10px 20px 6px;
+  min-height: 196px;
+  padding: 10px 20px 8px;
   text-align: center;
 }
 .now header {
@@ -2279,7 +2322,11 @@ kbd {
   inset: 5px auto 5px 0;
   width: 4px;
   border-radius: 2px;
-  background: var(--part);
+  background: var(--part, transparent);
+}
+.now:not([data-part]) h2,
+.now[data-part='-1'] h2 {
+  padding-left: 0;
 }
 .now .row {
   justify-content: center;
@@ -2289,10 +2336,10 @@ kbd {
   align-content: center;
   justify-items: center;
   gap: 2px;
-  min-height: 74px;
+  min-height: 82px;
 }
 .now-moves .moves {
-  --fit: 1.75rem;
+  --fit: 1.9rem;
   max-height: none;
   font-weight: 560;
 }
@@ -2311,8 +2358,15 @@ kbd {
   color: var(--bg);
 }
 .described {
-  min-height: 1.45em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 34px;
   color: var(--muted);
+}
+.described span {
+  min-width: 15em;
 }
 .go-back {
   display: grid;
@@ -2327,29 +2381,40 @@ kbd {
 }
 .cube-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 8px;
   min-height: 48px;
-  padding: 6px 16px;
+  padding: 6px 14px;
   border-top: 1px solid var(--line);
-}
-.cube-line .grow {
-  flex: 0 1 auto;
 }
 .cube-line .link {
   font-weight: 460;
+  text-align: left;
+  white-space: normal;
+}
+.cube-line .help-choice {
+  margin-left: 6px;
 }
 .lesson-player {
-  min-height: 54px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 20px 14px;
 }
-.lesson-player .spacer {
-  text-align: center;
+.lesson-player button {
+  min-height: 42px;
+  min-width: 150px;
+}
+.lesson-player > :first-child {
+  justify-self: end;
+}
+.lesson-player > :last-child {
+  justify-self: start;
+}
+.way-note {
   color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 420;
 }
 .solution {
   display: flex;
@@ -2365,21 +2430,150 @@ kbd {
 .solution > * + * {
   border-top: 1px solid var(--line);
 }
-.coach-setup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px 18px;
-  padding: 14px 18px 12px;
+.know-button {
+  justify-content: start;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px 18px;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
 }
-.coach-setup > :is(label, .colours) {
+.know-button .grow {
   display: grid;
-  gap: 4px;
+  min-width: 0;
+  line-height: 1.35;
 }
-.coach-setup > :is(label, .colours) > span {
+.know-button .muted {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.know-button .change {
+  color: var(--accent);
+}
+.know-colours {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  max-width: 54px;
+}
+.know-colours i:only-child {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+.know {
+  display: grid;
+}
+.know-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 58px;
+  padding: 8px 0;
+}
+.know-row + .know-row,
+.know-extras li + li {
+  border-top: 1px solid var(--line);
+}
+.know h3 {
+  margin-top: 14px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
 }
-.colours > div {
+.know-extras li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 7px 0;
+}
+.know-extras li > div {
+  flex: 1;
+}
+.know p {
+  font-size: 0.92rem;
+}
+.cases-button {
+  padding-right: 6px;
+  background: none;
+  color: var(--accent);
+}
+.cases-button .icon {
+  width: 16px;
+}
+.cases {
+  display: grid;
+  gap: 10px;
+}
+.cases-head {
+  position: sticky;
+  top: 54px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-left: -12px;
+  padding-bottom: 6px;
+  background: var(--surface);
+}
+.cases-head button:first-child {
+  padding-left: 8px;
+}
+.cases header {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 8px 0 6px;
+}
+.cases header h3 {
+  font-size: 1rem;
+}
+.case-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+}
+.case-grid button {
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 2px 5px;
+  background: none;
+  font-size: 0.82rem;
+  font-weight: 460;
+  /* There can be hundreds of them, and only the ones in sight need drawing. */
+  content-visibility: auto;
+  contain-intrinsic-size: 84px 96px;
+}
+.case-grid button[aria-pressed='true'],
+[data-theme='contrast'] .case-grid button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent), transparent 25%);
+}
+.case-grid button[aria-pressed='false'] {
+  color: var(--muted);
+}
+.case-grid button[aria-pressed='false'] svg {
+  opacity: 0.35;
+}
+.case-grid span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.case-picture {
+  width: 62px;
+}
+.case-picture path:not([data-face]) {
+  fill: color-mix(in srgb, var(--muted), var(--surface) 45%);
+}
+.colours {
   display: flex;
   gap: 2px;
 }
@@ -2400,40 +2594,6 @@ kbd {
 }
 .colours button[aria-pressed='true'] i {
   opacity: 1;
-}
-.coach-setup details {
-  grid-column: 1 / -1;
-}
-.coach-setup summary .muted {
-  margin-left: 6px;
-}
-.coach-setup ul {
-  display: grid;
-  gap: 2px;
-  margin-top: 8px;
-}
-.coach-setup li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 34px;
-}
-.left-out {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.left-out p {
-  width: 100%;
-}
-.left-out button {
-  min-height: 30px;
-  font-size: 0.9rem;
-}
-.left-out .icon {
-  width: 13px;
 }
 .ways {
   display: grid;
@@ -2493,9 +2653,19 @@ kbd {
 .onward {
   padding: 14px 18px;
 }
-.coach-facts {
+.steps-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 10px 18px;
+  gap: 16px;
+  padding: 8px 18px;
+  font-size: 0.92rem;
+}
+.steps-head label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
 }
 .coach-steps li {
   position: relative;
@@ -2526,11 +2696,11 @@ kbd {
   inset: 8px auto 8px 10px;
   width: 3px;
   border-radius: 2px;
-  background: var(--part);
+  background: var(--part, var(--muted));
 }
 .coach-steps [data-now='true'],
 .coach-steps li[data-now='true'] button {
-  background: color-mix(in srgb, var(--part) 11%, transparent);
+  background: color-mix(in srgb, var(--part, var(--muted)) 11%, transparent);
 }
 .step-name {
   font-weight: 560;
@@ -2547,20 +2717,7 @@ kbd {
 .coach-steps .words span[data-state='done'] {
   opacity: 0.45;
 }
-.yours {
-  padding: 12px 18px 16px;
-}
-.yours .panel-head {
-  justify-content: space-between;
-  margin-bottom: 0;
-}
-.yours .panel-head button {
-  margin-right: -10px;
-}
-.yours p {
-  margin-top: 8px;
-}
-.coach-view[data-thinking='true'] :is(.ways, .coach-facts, .coach-steps) {
+.coach-view[data-thinking='true'] :is(.ways, .steps-head, .coach-steps) {
   opacity: 0.6;
   transition: opacity 0.1s 0.25s;
 }
@@ -2970,22 +3127,21 @@ kbd {
     border-top: 1px solid var(--line);
   }
   .lesson-player {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 8px;
     position: sticky;
     bottom: 0;
     z-index: 2;
-    flex-wrap: nowrap;
-    padding: 6px 10px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
   }
-  .lesson-player .toggle,
-  .lesson-player > .with-icon:last-child {
-    font-size: 0;
-    gap: 0;
-    min-width: 42px;
-    min-height: 42px;
-    padding: 0;
+  .lesson-player button {
+    min-width: 0;
+    min-height: 46px;
   }
-  .lesson-player > .with-icon:last-child {
-    background: none;
+  .lesson-player > :last-child {
+    justify-self: stretch;
   }
   .lesson .scramble-tools {
     flex-direction: row;
@@ -2998,16 +3154,16 @@ kbd {
     display: none;
   }
   .cube-line {
-    flex-wrap: nowrap;
-    padding-inline: 10px;
+    padding-inline: 12px 4px;
     font-size: 0.92rem;
+  }
+  .know-button,
+  .steps-head {
+    padding-inline: 14px;
   }
   .cube-line select {
     width: 100%;
     max-width: 180px;
-  }
-  .coach-setup {
-    padding-inline: 14px;
   }
   .coach-steps button {
     grid-template-columns: 112px minmax(0, 1fr) 1.4em;

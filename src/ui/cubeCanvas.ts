@@ -264,7 +264,7 @@ export function drawArrow(
   // Going on from the first axis to the second is clockwise for x and z, seen from their positive end.
   const direction = way * (axis === 1 ? -1 : 1);
   const place = (layer ?? 0) * (cube === 2 ? 0.5 : 1);
-  const wide = layer === null ? half * 0.72 : Math.abs(layer) === 0.5 ? 0.62 : 0.21;
+  const wide = layer === null ? 0.42 : Math.abs(layer) === 0.5 ? 0.62 : 0.21;
 
   const project = (angle: number, off: number) => {
     const [c, s] = [Math.cos(angle), Math.sin(angle)];

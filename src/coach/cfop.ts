@@ -182,6 +182,32 @@ function topWays(set: Exclude<SetId, 'xcross' | 'ortega' | 'tcll'>, look: Look, 
   return table;
 }
 
+/** Whoever does not know the case does others until it is right. More than this many in a row is no longer a solution. */
+const MOST_REPEATS = 3;
+
+/** Algorithms somebody knows that together lead from here to where nothing is left to do for this look. */
+function around(cube: Cube, table: ReadonlyMap<string, Way>, look: Look, known: readonly Way[]): Way[] | null {
+  const seenBefore = new Set([LOOKS[look](cube)]);
+  let edge = [{ cube, path: [] as Way[], beats: 0 }];
+  for (let i = 0; i < MOST_REPEATS; i++) {
+    const next: typeof edge = [];
+    for (const at of edge) {
+      for (const way of known) next.push({ cube: after(at.cube, way.does), path: [...at.path, way], beats: at.beats + way.beats });
+    }
+    next.sort((a, b) => a.beats - b.beats);
+    const isOver = (at: Cube) => (look === 'edges' || look === 'flat' ? isLook(at, look) : table.get(LOOKS[look](at))?.name === undefined && table.has(LOOKS[look](at)));
+    const found = next.find((at) => isOver(at.cube));
+    if (found) return found.path;
+    edge = next.filter((at) => {
+      const key = LOOKS[look](at.cube);
+      if (seenBefore.has(key)) return false;
+      seenBefore.add(key);
+      return true;
+    });
+  }
+  return null;
+}
+
 const TOP = {
   edges: once(() => topWays('2-look-oll', 'edges', (name) => name.endsWith('Edges'))),
   corners: once(() => topWays('2-look-oll', 'flat', (name) => !name.endsWith('Edges'))),
@@ -540,9 +566,26 @@ export function solveCfop(search: Search): Plan | null {
       cube: after(end.cube, way.does), beats: end.beats + way.beats + (way.name ? (look ?? LOOK[way.set!]!) : LOOK_SKIP), turns: end.turns + way.turns, steps: [...end.steps, step],
     }];
   };
+  /** One of the two looks everybody has, or more of it for somebody who does not know the case. */
+  const detours = new Map<string, Way[] | null>();
+  const addBasic = (end: End, of: 'edges' | 'corners' | 'place' | 'cycle', id: PlanStep['id'], name: string): End[] => {
+    const table = TOP[of]();
+    const look = ({ edges: 'edges', corners: 'flat', place: 'corners', cycle: 'done' } as const)[of];
+    const key = LOOKS[look](end.cube);
+    const way = table.get(key);
+    if (!way || knows(way)) return add(end, way, id, name);
+    const place = `${of} ${key}`;
+    if (!detours.has(place)) {
+      detours.set(place, around(end.cube, table, look, [...new Set(table.values())].filter((other) => other.name && knows(other))));
+    }
+    const detour = detours.get(place);
+    if (!detour) return [];
+    const all = detour.reduce<End[]>((ends, other) => ends.flatMap((at) => add(at, other, id, name)), [end]);
+    // The sides may still have to be lined up.
+    return of === 'cycle' ? all.flatMap((at) => add(at, table.get(LOOKS.done(at.cube)), id, name)) : all;
+  };
   const twoLooks = (end: End): End[] =>
-    add(end, TOP.place().get(LOOKS.corners(end.cube)), 'pll', 'PLL corners')
-      .flatMap((next) => add(next, TOP.cycle().get(LOOKS.done(next.cube)), 'pll', 'PLL edges'));
+    addBasic(end, 'place', 'pll', 'PLL corners').flatMap((next) => addBasic(next, 'cycle', 'pll', 'PLL edges'));
   const ends = (route: Route): End[] => {
     const end: End = { cube: route.cube, beats: route.beats, turns: route.turns, steps: [] };
     const all: End[] = [];
@@ -552,10 +595,10 @@ export function solveCfop(search: Search): Plan | null {
     if (!flat) {
       if (sets.has('full-oll')) flattened.push(...add(end, TOP.oll().get(LOOKS.flat(end.cube)), 'oll', 'OLL'));
       // Whoever knows the case in one look has no use for two.
-      const crossed = flattened.length > 0 ? [] : oriented ? [end] : add(end, TOP.edges().get(LOOKS.edges(end.cube)), 'oll', 'OLL edges');
+      const crossed = flattened.length > 0 ? [] : oriented ? [end] : addBasic(end, 'edges', 'oll', 'OLL edges');
       for (const next of crossed) {
         if (isLook(next.cube, 'flat')) flattened.push(next);
-        else flattened.push(...add(next, TOP.corners().get(LOOKS.flat(next.cube)), 'oll', 'OLL corners'));
+        else flattened.push(...addBasic(next, 'corners', 'oll', 'OLL corners'));
       }
     }
     for (const next of flattened) {
@@ -566,7 +609,7 @@ export function solveCfop(search: Search): Plan | null {
       if (sets.has('zbll')) all.push(...add(end, TOP.zbll().get(LOOKS.done(end.cube)), 'll', 'ZBLL'));
       if (sets.has('coll')) {
         for (const next of add(end, TOP.coll().get(LOOKS.corners(end.cube)), 'oll', 'COLL')) {
-          all.push(...add(next, TOP.cycle().get(LOOKS.done(next.cube)), 'pll', 'PLL'));
+          all.push(...addBasic(next, 'cycle', 'pll', 'PLL'));
         }
       }
     }

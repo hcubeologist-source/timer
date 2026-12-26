@@ -9,9 +9,12 @@ import { scramble2x2, scramblePyraminx, scrambleSkewb } from './smallPuzzles';
 
 const cube = new min2phase.Search();
 
+/** Moves that lead from a solved cube to this one. At most 21, trying 50 more ways to find fewer. */
+export const movesTo = (facelets: string) => cube.solution(facelets, 21, 1e9, 50, 2).trim().replace(/\s+/g, ' ');
+
 export const QUICK = {
-  // csTimer's solver: at most 21 moves, trying 50 more ways to find a shorter scramble.
-  '333': () => cube.solution(min2phase.randomCube(), 21, 1e9, 50, 2).trim().replace(/\s+/g, ' '),
+  // csTimer's solver.
+  '333': () => movesTo(min2phase.randomCube()),
   '222': scramble2x2,
   pyram: scramblePyraminx,
   skewb: scrambleSkewb,

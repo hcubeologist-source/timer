@@ -28,6 +28,8 @@ export type Dialog =
   | { type: 'event' }
   | { type: 'session' }
   | { type: 'shortcuts' }
+  /** What somebody told the coach they know. */
+  | { type: 'know' }
   /** Asks before deleting a session's solves, and the session itself unless `keep` is set. */
   | { type: 'clear'; session: Session; keep: boolean }
   /** `play` starts the replay at once, for a solve that has one. */

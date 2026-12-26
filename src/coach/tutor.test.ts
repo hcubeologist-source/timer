@@ -3,7 +3,7 @@ import { applyAlg, applyTurn, faceTurn, SOLVED, type Stickers } from '../core/cu
 import { QUICK } from '../core/quickSolvers';
 import { readChoices, type Choices } from './choices';
 import { answer } from './coach';
-import { Guide, reportsOf, upright } from './guide';
+import { Guide, holdWith, reportsOf, upright } from './guide';
 import type { Question } from './plan';
 import { LEVELS } from './sets';
 import { Tutor } from './tutor';
@@ -35,7 +35,7 @@ function lessonOn(scramble: string, change: Partial<Choices> = {}) {
     const { lesson } = tutor.state.get();
     let { done } = lesson!.guide.progress;
     if (/^[xyz]/.test(lesson!.moves[done])) {
-      vi.advanceTimersByTime(1200);
+      vi.advanceTimersByTime(2700);
       // Without being guided, a turn of the whole cube counts once the turn after it is made.
       if (lesson!.guide.progress.done > done) return;
       done = lesson!.moves.findIndex((move, i) => i > done && !/^[xyz]/.test(move));
@@ -77,7 +77,7 @@ test('one wrong turn is taken back, and a few lead to a new way from there', asy
   // Not a turn that belongs to the solution, on the way or back.
   const wrong = [0, 1, 2, 3, 4, 5].find((face) => {
     const cube = applyTurn(l.real, faceTurn(face, 1));
-    return new Guide(before.plan, before.cube).follow(cube, { face, amount: 1 }).undo.length > 0;
+    return new Guide(before.moves, before.held, before.cube).follow(cube, { face, amount: 1 }).undo.length > 0;
   })!;
   l.turn(wrong, 1);
   expect(before.state.get().undo).toHaveLength(1);
@@ -109,7 +109,7 @@ test.each(['guide', 'hint'] as const)('is never done before the cube is solved, 
     await l.tutor.start('333', scramble);
     l.begin();
     const { lesson } = l.get();
-    const last = lesson!.starts[lesson!.plan.steps.findIndex(({ part }) => part >= 2)];
+    const last = lesson!.starts[lesson!.steps.findIndex(({ part }) => part >= 2)];
     while (lesson!.guide.progress.done < last) l.doNext();
     // Any other algorithm in place of the one that was meant.
     for (const { face, amount } of ['R', 'U', "R'", 'U', 'R', 'U', 'U', "R'"].map((move) => ({ face: 'URFDLB'.indexOf(move[0]), amount: move[1] ? -1 as const : 1 as const }))) l.turn(face, amount);
@@ -142,12 +142,18 @@ test('with hints only, it waits and follows somebody going their own way', async
   const l = lessonOn(SCRAMBLES[1], { help: 'hint' });
   await l.tutor.start('333', SCRAMBLES[1]);
   l.begin();
-  expect(l.get().shown[0]).toBe(0);
+  // How to hold it is no secret. The cross is, until somebody has thought for a while.
+  const { lesson } = l.get();
+  const first = lesson!.steps.findIndex(({ id }) => id === 'cross');
+  if (first > 0) expect(l.get().shown[0]).toBe(2);
+  expect(l.get().shown[first]).toBe(0);
+  vi.advanceTimersByTime(first * 2 * 2600);
+  expect(lesson!.step).toBe(first);
   vi.advanceTimersByTime(5100);
-  expect(l.get().shown[0]).toBe(1);
+  expect(l.get().shown[first]).toBe(1);
   vi.advanceTimersByTime(6000);
-  expect(l.get().shown[0]).toBe(2);
-  expect(l.get().shown[1]).toBe(0);
+  expect(l.get().shown[first]).toBe(2);
+  expect(l.get().shown[first + 1]).toBe(0);
   l.turn(0, 1);
   l.turn(1, 1);
   l.turn(5, -1);
@@ -182,14 +188,62 @@ test('covered solutions are uncovered step by step', async () => {
   const tutor = new Tutor({ ask: async (question) => answer(question), choices: () => choices, onSeen: seen });
   await tutor.start('333', SCRAMBLES[3]);
   const { lesson } = tutor.state.get();
-  tutor.goTo(5);
-  expect(lesson!.state.get().done).toBe(0);
-  tutor.show(0, 1);
+  const cross = lesson!.steps.findIndex(({ id }) => id === 'cross');
+  tutor.goTo(12);
+  expect(lesson!.state.get().done).toBe(lesson!.starts[cross]);
+  tutor.show(cross, 1);
   expect(seen).not.toHaveBeenCalled();
-  tutor.show(0, 2);
+  tutor.show(cross, 2);
   expect(seen).toHaveBeenCalled();
   tutor.goTo(100);
-  expect(lesson!.state.get().done).toBe(lesson!.starts[1]);
+  expect(lesson!.state.get().done).toBe(lesson!.starts[cross + 1]);
+});
+
+test('goes through the steps by hand, and stays on one until told to go on', async () => {
+  const l = lessonOn(SCRAMBLES[3]);
+  await l.tutor.start('333', SCRAMBLES[3]);
+  const lesson = l.get().lesson!;
+  const { starts, steps, moves } = lesson;
+  l.tutor.back();
+  expect(lesson.state.get()).toMatchObject({ done: 0, step: 0 });
+  l.tutor.goTo(starts[1]);
+  expect(lesson.step).toBe(0); // its moves are done, but it is still on screen
+  l.tutor.next();
+  expect(lesson.state.get()).toMatchObject({ done: starts[1], step: 1 });
+  l.tutor.goTo(starts[1] + 2);
+  l.tutor.back();
+  expect(lesson.state.get()).toMatchObject({ done: starts[1], step: 1 });
+  l.tutor.back();
+  expect(lesson.state.get()).toMatchObject({ done: 0, step: 0 });
+  for (let i = 0; i < steps.length; i++) {
+    expect(lesson.isOver).toBe(false);
+    l.tutor.next();
+  }
+  expect(lesson.isOver).toBe(true);
+  expect(lesson.state.get().done).toBe(moves.length);
+  expect(upright(l.shown()).join()).toBe(SOLVED.join());
+  l.tutor.back();
+  expect(lesson.step).toBe(steps.length - 1);
+});
+
+test('the solution begins with how to hold the cube, coming from how it was scrambled', async () => {
+  const l = lessonOn(SCRAMBLES[0]);
+  await l.tutor.start('333', SCRAMBLES[0]);
+  const { lesson, plans } = l.get();
+  expect(lesson!.guide.cubes[0].join()).toBe(applyAlg(SOLVED, SCRAMBLES[0]).join());
+  const [first] = lesson!.steps;
+  if (plans[0].hold === 0) expect(first.id).toBe('cross');
+  else expect(first).toMatchObject({ id: 'hold' });
+  // White is built on, so it goes underneath.
+  expect(lesson!.guide.cubes[lesson!.starts[lesson!.steps.findIndex(({ id }) => id !== 'hold')]][31]).toBe(0);
+
+  // Scrambled with red in front instead, it is turned from there.
+  const other = lessonOn(SCRAMBLES[0]);
+  await other.tutor.start('333', SCRAMBLES[0]);
+  other.tutor.onCube(applyAlg(SOLVED, 'R U F2'), undefined, true, holdWith({ top: 0, front: 1 }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(other.get().lesson!.guide.cubes[0][22]).toBe(1);
+  expect(other.get().lesson!.guide.cubes[0][4]).toBe(0);
 });
 
 test('says each step once', async () => {
@@ -197,10 +251,10 @@ test('says each step once', async () => {
   await l.tutor.start('333', SCRAMBLES[4]);
   l.begin();
   for (let i = 0; i < 120 && !l.get().isSolved; i++) l.doNext();
-  const { steps } = l.get().lesson!.plan;
+  const { steps } = l.get().lesson!;
   expect(l.said.length).toBeLessThanOrEqual(steps.length + 2);
   expect(l.said.at(-1)).toBe('Solved');
-  expect(l.said[0]).toMatch(/cross\. /);
+  expect(l.said[0]).toMatch(/cross\. |^Turn the whole cube\. White underneath, \w+ in front$/);
 });
 
 test('a 2x2 has solutions too', async () => {
