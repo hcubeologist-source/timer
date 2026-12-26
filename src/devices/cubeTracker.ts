@@ -38,6 +38,8 @@ interface Handlers {
   onSolved: (ms: number) => void;
   /** The cube was solved while its connection was down, so nobody knows when. */
   onSolvedUnseen: () => void;
+  /** The scrambled cube was turned while its connection was down, so nobody knows when. */
+  onStartedUnseen: () => void;
   onStatus: (status: CubeStatus) => void;
   /** For the on-screen cube: one turn to animate, or a new position to show. */
   onCube: (change: CubeChange) => void;
@@ -96,6 +98,8 @@ export class CubeTracker {
   private interrupted = false;
   /** And no turn has been heard since. */
   private unheard = false;
+  /** The connection was lost with the cube scrambled and the solve about to start. */
+  private lostReady = false;
 
   constructor(private readonly handlers: Handlers) {}
 
@@ -135,6 +139,7 @@ export class CubeTracker {
   resume() {
     this.serial = undefined;
     if (this.stage === 'solving') this.interrupted = this.unheard = true;
+    this.lostReady = this.stage === 'scrambled';
   }
 
   /** Null when the current event is not one a smart cube can follow. */
@@ -199,6 +204,7 @@ export class CubeTracker {
       this.moves.push(event);
     } else if (this.stage === 'scrambled') {
       this.moves = [event];
+      this.lostReady = false;
       this.moveTo('solving');
       this.handlers.onStart(event.localTimestamp ?? event.timestamp);
     } else if (!alreadyCounted) {
@@ -214,6 +220,8 @@ export class CubeTracker {
       if (this.serial !== undefined && isNewer(this.serial, serial)) return; // out of date
       this.serial = serial;
     }
+    const { lostReady } = this;
+    this.lostReady = false;
     // Claiming to be exactly solved cannot happen by chance, so the cube has been reset.
     const wasReset = this.correction !== null && facelets === SOLVED_FACELET;
     if (wasReset) this.correction = null;
@@ -222,6 +230,7 @@ export class CubeTracker {
     this.handlers.onCube({ type: 'sync' });
     if (this.stage === 'solving') this.finishIfSolved();
     else this.locate();
+    if (lostReady && this.stage !== 'scrambled') this.handlers.onStartedUnseen();
   }
 
   /** Works out where the cube is on the way from solved to scrambled. */

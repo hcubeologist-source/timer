@@ -32,7 +32,7 @@ const DEFAULT_GAN_CAPABILITIES: SmartCubeCapabilities = {
 };
 
 const GAN_GEN1_CAPABILITIES: SmartCubeCapabilities = {
-    gyroscope: true,
+    gyroscope: false,
     battery: true,
     facelets: true,
     hardware: false,

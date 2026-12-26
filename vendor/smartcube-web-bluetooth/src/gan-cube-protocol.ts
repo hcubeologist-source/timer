@@ -184,6 +184,15 @@ interface GanProtocolDriver {
     handleStateEvent(conn: GanCubeRawConnection, eventMessage: Uint8Array): Promise<GanCubeEvent[]>;
 }
 
+/** Moves to hold back while an earlier one is fetched from the cube */
+const MOVES_TO_WAIT = 8;
+
+/** Asks the cube where it is, when some of its moves are lost for good */
+function askPosition(conn: GanCubeRawConnection, driver: GanProtocolDriver): void {
+    trace('turns went missing, asking for the position');
+    conn.sendCommandMessage(driver.createCommandMessage({ type: 'REQUEST_FACELETS' })!).catch(() => { });
+}
+
 /** Calculate sum of all numbers in array */
 const sum: (arr: Array<number>) => number = arr => arr.reduce((a, v) => a + v, 0);
 
@@ -280,8 +289,8 @@ class GanCubeClassicConnection implements GanCubeConnection, GanCubeRawConnectio
             var cubeEvents = await this.driver.handleStateEvent(this, decryptedMessage);
             if (cubeEvents[0]?.type !== 'GYRO') trace('sent', decryptedMessage);
             cubeEvents.forEach(e => this.events$.next(e));
-        } catch {
-            /* ignore corrupt frame */
+        } catch (error) {
+            trace(`could not be read: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 
@@ -378,7 +387,7 @@ class GanGen2ProtocolDriver implements GanProtocolDriver {
         return msg;
     }
 
-    async handleStateEvent(_conn: GanCubeRawConnection, eventMessage: Uint8Array): Promise<GanCubeEvent[]> {
+    async handleStateEvent(conn: GanCubeRawConnection, eventMessage: Uint8Array): Promise<GanCubeEvent[]> {
 
         var timestamp = now();
 
@@ -420,7 +429,11 @@ class GanGen2ProtocolDriver implements GanProtocolDriver {
             if (this.lastSerial != -1) { // Accept move events only after first facelets state event received
 
                 let serial = msg.getBitWord(4, 8);
-                let diff = Math.min((serial - this.lastSerial) & 0xFF, 7);
+                let missed = (serial - this.lastSerial) & 0xFF;
+                // The message repeats the last 7 moves, fewer if the cube was only just switched on.
+                let diff = 0;
+                while (diff < Math.min(missed, 7) && msg.getBitWord(12 + 5 * diff, 4) < 6) diff++;
+                if (missed > diff) askPosition(conn, this);
                 this.lastSerial = serial;
 
                 if (diff > 0) {
@@ -543,6 +556,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
     private lastSerial: number = -1;
     private lastLocalTimestamp: number | null = null;
     private moveBuffer: GanCubeEvent[] = [];
+    private fetching = false;
 
     createCommandMessage(command: GanCubeCommand): Uint8Array | undefined {
         var msg: Uint8Array | undefined = new Uint8Array(16).fill(0);
@@ -566,7 +580,8 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
     }
 
     /** Private cube command for requesting move history */
-    private async requestMoveHistory(conn: GanCubeRawConnection, serial: number, count: number): Promise<void> {
+    private requestMoveHistory(conn: GanCubeRawConnection, serial: number, count: number): void {
+        if (this.fetching) return; // The gap is noticed again with every move until it is filled
         var msg = new Uint8Array(16).fill(0);
         // Move history response data is byte-aligned, and moves always starting with near-ceil odd serial number, regardless of requested.
         // Adjust serial and count to get odd serial aligned history window with even number of moves inside.
@@ -578,23 +593,23 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
         // Because due to iCarry2 firmware bug the moves beyond the edge will be spoofed with 'D' (just zero bytes).
         count = Math.min(count, serial + 1);
         msg.set([0x68, 0x03, serial, 0, count, 0]);
-        return conn.sendCommandMessage(msg).catch(() => {
-            // We can safely suppress and ignore possible GATT write errors, requestMoveHistory command is automatically retried on next move event
-        });
+        // Not waited for, or a move that arrives meanwhile could overtake the ones before it
+        this.fetching = true;
+        conn.sendCommandMessage(msg).catch(() => { }).then(() => { this.fetching = false; });
     }
 
     /**
      * Evict move events from FIFO buffer until missing move event detected
      * In case of missing move, and if connection is provided, submit request for move history to fill gap in buffer
      */
-    private async evictMoveBuffer(conn?: GanCubeRawConnection): Promise<Array<GanCubeEvent>> {
+    private evictMoveBuffer(conn?: GanCubeRawConnection): Array<GanCubeEvent> {
         var evictedEvents: GanCubeEvent[] = [];
         while (this.moveBuffer.length > 0) {
             let bufferHead = this.moveBuffer[0] as GanCubeMoveEvent;
             let diff = this.lastSerial == -1 ? 1 : (bufferHead.serial - this.lastSerial) & 0xFF;
             if (diff > 1) {
                 if (conn) {
-                    await this.requestMoveHistory(conn, bufferHead.serial, diff);
+                    this.requestMoveHistory(conn, bufferHead.serial, diff);
                 }
                 break;
             } else {
@@ -602,10 +617,11 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
                 this.lastSerial = bufferHead.serial;
             }
         }
-        // Probably something went wrong and buffer is no longer evicted, so forcibly disconnect the cube
-        if (conn && this.moveBuffer.length > 16) {
-            trace('turns went missing and could not be fetched, starting the connection again');
-            conn.disconnect();
+        // The missing moves are not coming. Go on without them and ask for the position, instead of hanging up on the cube
+        if (conn && this.moveBuffer.length > MOVES_TO_WAIT) {
+            evictedEvents.push(...this.moveBuffer.splice(0));
+            this.lastSerial = (evictedEvents.at(-1) as GanCubeMoveEvent).serial;
+            askPosition(conn, this);
         }
         return evictedEvents;
     }
@@ -646,13 +662,13 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
     }
 
     /** Used in response to periodic facelets event to check if any moves missed */
-    private async checkIfMoveMissed(conn: GanCubeRawConnection) {
+    private checkIfMoveMissed(conn: GanCubeRawConnection) {
         let diff = (this.serial - this.lastSerial) & 0xFF;
         if (diff > 0) {
             if (this.serial != 0) { // Constraint to avoid iCarry2 firmware bug with facelets state event at 255 move counter
                 let bufferHead = this.moveBuffer[0] as GanCubeMoveEvent;
                 let startSerial = bufferHead ? bufferHead.serial : (this.serial + 1) & 0xFF;
-                await this.requestMoveHistory(conn, startSerial, diff + 1);
+                this.requestMoveHistory(conn, startSerial, diff + 1);
             }
         }
     }
@@ -697,7 +713,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
                     }
 
                     // evict move events from FIFO buffer
-                    cubeEvents = await this.evictMoveBuffer(conn);
+                    cubeEvents = this.evictMoveBuffer(conn);
 
                 }
 
@@ -726,7 +742,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
                 }
 
                 // evict move events from FIFO buffer
-                cubeEvents = await this.evictMoveBuffer();
+                cubeEvents = this.evictMoveBuffer();
 
             } else if (eventType == 0x02) { // FACELETS
 
@@ -736,7 +752,7 @@ class GanGen3ProtocolDriver implements GanProtocolDriver {
                 if (this.lastSerial != -1) {
                     // Debounce the facelet event if there are active cube moves
                     if (this.lastLocalTimestamp != null && (timestamp - this.lastLocalTimestamp) > 500) {
-                        await this.checkIfMoveMissed(conn);
+                        this.checkIfMoveMissed(conn);
                     }
                 }
 
@@ -835,6 +851,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
     private lastSerial: number = -1;
     private lastLocalTimestamp: number | null = null;
     private moveBuffer: GanCubeEvent[] = [];
+    private fetching = false;
 
     // Used to store partial result acquired from hardware info events
     private hwInfo: { [key: number]: string } = {};
@@ -881,7 +898,8 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
     }
 
     /** Private cube command for requesting move history */
-    private async requestMoveHistory(conn: GanCubeRawConnection, serial: number, count: number): Promise<void> {
+    private requestMoveHistory(conn: GanCubeRawConnection, serial: number, count: number): void {
+        if (this.fetching) return; // The gap is noticed again with every move until it is filled
         var msg = new Uint8Array(20).fill(0);
         // Move history response data is byte-aligned, and moves always starting with near-ceil odd serial number, regardless of requested.
         // Adjust serial and count to get odd serial aligned history window with even number of moves inside.
@@ -893,23 +911,23 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
         // Because due to firmware bug the moves beyond the edge will be spoofed with 'D' (just zero bytes).
         count = Math.min(count, serial + 1);
         msg.set([0xD1, 0x04, serial, 0, count, 0]);
-        return conn.sendCommandMessage(msg).catch(() => {
-            // We can safely suppress and ignore possible GATT write errors, requestMoveHistory command is automatically retried on next move event
-        });
+        // Not waited for, or a move that arrives meanwhile could overtake the ones before it
+        this.fetching = true;
+        conn.sendCommandMessage(msg).catch(() => { }).then(() => { this.fetching = false; });
     }
 
     /**
      * Evict move events from FIFO buffer until missing move event detected
      * In case of missing move, and if connection is provided, submit request for move history to fill gap in buffer
      */
-    private async evictMoveBuffer(conn?: GanCubeRawConnection): Promise<Array<GanCubeEvent>> {
+    private evictMoveBuffer(conn?: GanCubeRawConnection): Array<GanCubeEvent> {
         var evictedEvents: GanCubeEvent[] = [];
         while (this.moveBuffer.length > 0) {
             let bufferHead = this.moveBuffer[0] as GanCubeMoveEvent;
             let diff = this.lastSerial == -1 ? 1 : (bufferHead.serial - this.lastSerial) & 0xFF;
             if (diff > 1) {
                 if (conn) {
-                    await this.requestMoveHistory(conn, bufferHead.serial, diff);
+                    this.requestMoveHistory(conn, bufferHead.serial, diff);
                 }
                 break;
             } else {
@@ -917,10 +935,11 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
                 this.lastSerial = bufferHead.serial;
             }
         }
-        // Probably something went wrong and buffer is no longer evicted, so forcibly disconnect the cube
-        if (conn && this.moveBuffer.length > 16) {
-            trace('turns went missing and could not be fetched, starting the connection again');
-            conn.disconnect();
+        // The missing moves are not coming. Go on without them and ask for the position, instead of hanging up on the cube
+        if (conn && this.moveBuffer.length > MOVES_TO_WAIT) {
+            evictedEvents.push(...this.moveBuffer.splice(0));
+            this.lastSerial = (evictedEvents.at(-1) as GanCubeMoveEvent).serial;
+            askPosition(conn, this);
         }
         return evictedEvents;
     }
@@ -961,13 +980,13 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
     }
 
     /** Used in response to periodic facelets event to check if any moves missed */
-    private async checkIfMoveMissed(conn: GanCubeRawConnection) {
+    private checkIfMoveMissed(conn: GanCubeRawConnection) {
         let diff = (this.serial - this.lastSerial) & 0xFF;
         if (diff > 0) {
             if (this.serial != 0) { // Constraint to avoid firmware bug with facelets state event at 255 move counter
                 let bufferHead = this.moveBuffer[0] as GanCubeMoveEvent;
                 let startSerial = bufferHead ? bufferHead.serial : (this.serial + 1) & 0xFF;
-                await this.requestMoveHistory(conn, startSerial, diff + 1);
+                this.requestMoveHistory(conn, startSerial, diff + 1);
             }
         }
     }
@@ -1018,7 +1037,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
                 }
 
                 // evict move events from FIFO buffer
-                cubeEvents = await this.evictMoveBuffer(conn);
+                cubeEvents = this.evictMoveBuffer(conn);
 
             }
 
@@ -1047,7 +1066,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
             }
 
             // evict move events from FIFO buffer
-            cubeEvents = await this.evictMoveBuffer();
+            cubeEvents = this.evictMoveBuffer();
 
         } else if (eventType == 0xED) { // FACELETS
 
@@ -1057,7 +1076,7 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
             if (this.lastSerial != -1) {
                 // Debounce the facelet event if there are active cube moves
                 if (this.lastLocalTimestamp != null && (timestamp - this.lastLocalTimestamp) > 500) {
-                    await this.checkIfMoveMissed(conn);
+                    this.checkIfMoveMissed(conn);
                 }
             }
 

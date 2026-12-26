@@ -3,6 +3,7 @@ import { decompressFromEncodedURIComponent } from 'lz-string';
 import { Subject } from 'rxjs';
 import * as def from './gan-cube-definitions';
 import type { GanCubeCommand, GanCubeConnection, GanCubeEvent } from './gan-cube-protocol';
+import { trace } from './trace';
 import { now } from './utils';
 
 type AesBlockCipher = AES & { decrypt(block: number[]): number[] };
@@ -49,21 +50,6 @@ function deriveGen1Key(fwVersion: number, hw: DataView): Uint8Array | null {
     return new Uint8Array(arr.slice(0, 16));
 }
 
-function gyroFromState(t: Uint8Array): { x: number; y: number; z: number; w: number } | null {
-    if (t.length < 6) return null;
-    let x0 = t[0]! | (t[1]! << 8);
-    let x1 = t[2]! | (t[3]! << 8);
-    let x2 = t[4]! | (t[5]! << 8);
-    if (x0 > 32767) x0 -= 65536;
-    if (x1 > 32767) x1 -= 65536;
-    if (x2 > 32767) x2 -= 65536;
-    const r = x0 / 16384;
-    const s = x1 / 16384;
-    const a = x2 / 16384;
-    const o = 1 - r * r - s * s - a * a;
-    return { x: r, y: a, z: -s, w: o > 0 ? Math.sqrt(o) : 0 };
-}
-
 function parseGen1Facelets(t: Uint8Array): string {
     const out: string[] = [];
     for (let i = 0; i < t.length - 2; i += 3) {
@@ -98,12 +84,13 @@ export class GanGen1CubeConnection implements GanCubeConnection {
     private readonly chrMoves: BluetoothRemoteGATTCharacteristic;
     private readonly chrFacelets: BluetoothRemoteGATTCharacteristic;
     private readonly chrBattery: BluetoothRemoteGATTCharacteristic;
-    private readonly chrGyroNotify: BluetoothRemoteGATTCharacteristic;
 
     private polling = false;
     private prevMoveCnt = -1;
-    private movePollTicks = 0;
-    private batteryPollTicks = 0;
+    private cubeTime = 0;
+    private wantsFacelets = true;
+    private wantsBattery = true;
+    private batteryReadAt = 0;
     private pollFailures = 0;
     private teardown = false;
     private lastBatteryLevel: number | null = null;
@@ -118,8 +105,7 @@ export class GanGen1CubeConnection implements GanCubeConnection {
         chrState: BluetoothRemoteGATTCharacteristic,
         chrMoves: BluetoothRemoteGATTCharacteristic,
         chrFacelets: BluetoothRemoteGATTCharacteristic,
-        chrBattery: BluetoothRemoteGATTCharacteristic,
-        chrGyroNotify: BluetoothRemoteGATTCharacteristic
+        chrBattery: BluetoothRemoteGATTCharacteristic
     ) {
         this.device = device;
         this.encrypter = encrypter;
@@ -128,7 +114,6 @@ export class GanGen1CubeConnection implements GanCubeConnection {
         this.chrMoves = chrMoves;
         this.chrFacelets = chrFacelets;
         this.chrBattery = chrBattery;
-        this.chrGyroNotify = chrGyroNotify;
 
         this.onGattDisconnected = () => void this.handleDisconnect();
         this.device.addEventListener('gattserverdisconnected', this.onGattDisconnected);
@@ -167,7 +152,6 @@ export class GanGen1CubeConnection implements GanCubeConnection {
         const chrMoves = await primary.getCharacteristic(def.GAN_GEN1_CHR_MOVES);
         const chrFacelets = await primary.getCharacteristic(def.GAN_GEN1_CHR_FACELETS);
         const chrBattery = await primary.getCharacteristic(def.GAN_GEN1_CHR_BATTERY);
-        const chrGyroNotify = await primary.getCharacteristic(def.GAN_GEN1_CHR_GYRO_NOTIFY);
 
         const events$ = new Subject<GanCubeEvent>();
         const conn = new GanGen1CubeConnection(
@@ -177,35 +161,20 @@ export class GanGen1CubeConnection implements GanCubeConnection {
             chrState,
             chrMoves,
             chrFacelets,
-            chrBattery,
-            chrGyroNotify
+            chrBattery
         );
 
-        chrGyroNotify.addEventListener('characteristicvaluechanged', conn.onGyroNotify);
-        await chrGyroNotify.startNotifications();
-
-        await conn.readInitialState();
-        await conn.readBattery();
         conn.polling = true;
         conn.schedulePoll(0);
 
         return conn;
     }
 
-    private onGyroNotify = (evt: Event): void => {
-        try {
-            const chr = evt.target as BluetoothRemoteGATTCharacteristic;
-            const e = chr.value;
-            if (!e || e.byteLength < 16) return;
-            const dec = this.encrypter.decrypt(new Uint8Array(e.buffer, e.byteOffset, e.byteLength));
-            const q = gyroFromState(dec);
-            if (q) {
-                this.events$.next({ type: 'GYRO', timestamp: now(), quaternion: q });
-            }
-        } catch {
-            /* ignore corrupt frame */
-        }
-    };
+    /** Only one thing can be read at a time, so everything is read from the poll loop, one after another. */
+    private async read(characteristic: BluetoothRemoteGATTCharacteristic): Promise<Uint8Array> {
+        const e = await characteristic.readValue();
+        return this.encrypter.decrypt(new Uint8Array(e.buffer, e.byteOffset, e.byteLength));
+    }
 
     private emitBatteryLevel(rawLevel: number, timestamp = now()): void {
         if (!Number.isFinite(rawLevel)) {
@@ -225,36 +194,23 @@ export class GanGen1CubeConnection implements GanCubeConnection {
         });
     }
 
-    private async readBattery(): Promise<void> {
-        try {
-            const e = await this.chrBattery.readValue();
-            const t = this.encrypter.decrypt(new Uint8Array(e.buffer, e.byteOffset, e.byteLength));
-            if (t.length < 8) return;
-            this.emitBatteryLevel(t[7]!);
-        } catch {
-            /* ignore */
-        }
-    }
-
-    private async readInitialState(): Promise<void> {
-        try {
-            const e = await this.chrFacelets.readValue();
-            const t = this.encrypter.decrypt(new Uint8Array(e.buffer, e.byteOffset, e.byteLength));
-            this.events$.next({
-                timestamp: now(),
-                type: 'FACELETS',
-                serial: 0,
-                facelets: parseGen1Facelets(t),
-                state: {
-                    CP: [...GEN1_SOLVED_STATE.CP],
-                    CO: [...GEN1_SOLVED_STATE.CO],
-                    EP: [...GEN1_SOLVED_STATE.EP],
-                    EO: [...GEN1_SOLVED_STATE.EO],
-                },
-            });
-        } catch {
-            /* ignore */
-        }
+    /** Reads the position, unless the cube is turned meanwhile: then it is read again on the next round. */
+    private async readFacelets(moveCnt: number): Promise<void> {
+        const facelets = parseGen1Facelets(await this.read(this.chrFacelets));
+        if ((await this.read(this.chrState))[12] !== moveCnt) return;
+        this.wantsFacelets = false;
+        this.events$.next({
+            timestamp: now(),
+            type: 'FACELETS',
+            serial: moveCnt,
+            facelets,
+            state: {
+                CP: [...GEN1_SOLVED_STATE.CP],
+                CO: [...GEN1_SOLVED_STATE.CO],
+                EP: [...GEN1_SOLVED_STATE.EP],
+                EO: [...GEN1_SOLVED_STATE.EO],
+            },
+        });
     }
 
     private schedulePoll(delayMs: number): void {
@@ -265,66 +221,54 @@ export class GanGen1CubeConnection implements GanCubeConnection {
     private async pollLoop(): Promise<void> {
         if (!this.polling || this.teardown) return;
         try {
-            const e = await this.chrState.readValue();
-            const t = this.encrypter.decrypt(new Uint8Array(e.buffer, e.byteOffset, e.byteLength));
-            this.pollFailures = 0;
-            const q = gyroFromState(t);
-            if (q) {
-                this.events$.next({ type: 'GYRO', timestamp: now(), quaternion: q });
-            }
+            const t = await this.read(this.chrState);
             const moveCnt = t[12]!;
-            if (this.prevMoveCnt === -1) {
-                this.prevMoveCnt = moveCnt;
-            } else if (moveCnt !== this.prevMoveCnt) {
-                let o = (moveCnt - this.prevMoveCnt) & 255;
-                if (o > 6) o = 6;
-                const moves: string[] = [];
-                for (let l = 0; l < 6; l++) {
-                    const u = t[13 + l]!;
-                    moves.unshift('URFDLB'.charAt(~~(u / 3)) + " 2'".charAt(u % 3));
-                }
-                const moveData = await this.chrMoves.readValue();
-                const mt = this.encrypter.decrypt(
-                    new Uint8Array(moveData.buffer, moveData.byteOffset, moveData.byteLength)
-                );
-                const stamps: number[] = [];
-                for (let r = 0; r < 9; r++) {
-                    stamps.unshift(mt[2 * r + 1]! | (mt[2 * r + 2]! << 8));
-                }
-                const ts = now();
-                for (let r = o - 1; r >= 0; r--) {
-                    const d = moves[r]?.trim();
-                    if (!d) continue;
-                    const f = 'URFDLB'.indexOf(d[0]!);
-                    const h = d.endsWith("'") ? 1 : 0;
-                    this.events$.next({
-                        timestamp: ts,
-                        type: 'MOVE',
-                        serial: (moveCnt - r) & 255,
-                        face: f,
-                        direction: h,
-                        move: d,
-                        cubeTimestamp: stamps[r] ?? null,
-                        localTimestamp: ts,
-                    });
-                }
-                this.prevMoveCnt = moveCnt;
+            const missed = this.prevMoveCnt === -1 ? 0 : (moveCnt - this.prevMoveCnt) & 255;
+            if (missed > 0) {
+                // The cube repeats its last 6 moves. If more were missed, its position says the rest.
+                if (missed > 6) this.wantsFacelets = true;
+                const times = await this.read(this.chrMoves);
+                this.emitMoves(t, times, moveCnt, Math.min(missed, 6));
             }
-            this.movePollTicks++;
-            if (this.movePollTicks >= 50) {
-                this.movePollTicks = 0;
-                await this.readInitialState();
+            this.prevMoveCnt = moveCnt;
+            if (this.wantsFacelets) await this.readFacelets(moveCnt);
+            if (this.wantsBattery || now() - this.batteryReadAt > 60_000) {
+                this.emitBatteryLevel((await this.read(this.chrBattery))[7]!);
+                this.wantsBattery = false;
+                this.batteryReadAt = now();
             }
-            this.batteryPollTicks += 30;
-            if (this.batteryPollTicks >= 60_000) {
-                this.batteryPollTicks = 0;
-                await this.readBattery();
-            }
+            this.pollFailures = 0;
             this.schedulePoll(30);
-        } catch {
+        } catch (error) {
+            if (this.teardown) return;
+            trace(`could not be read: ${error instanceof Error ? error.message : String(error)}`);
             this.pollFailures++;
-            const wait = Math.min(500 * 2 ** Math.min(this.pollFailures, 4), 2000);
-            this.schedulePoll(wait);
+            this.schedulePoll(Math.min(50 * 2 ** this.pollFailures, 2000));
+        }
+    }
+
+    /** `state` holds the last 6 moves, oldest first; `times` the milliseconds before each of the last 9. */
+    private emitMoves(state: Uint8Array, times: Uint8Array, moveCnt: number, count: number): void {
+        const timestamp = now();
+        for (let r = count - 1; r >= 0; r--) {
+            const code = state[18 - r]!;
+            const face = Math.floor(code / 3);
+            if (face > 5) continue;
+            this.cubeTime += times[17 - 2 * r]! | (times[18 - 2 * r]! << 8);
+            const half = code % 3 === 1;
+            const direction = code % 3 === 2 ? 1 : 0;
+            const move = {
+                timestamp,
+                type: 'MOVE' as const,
+                face,
+                direction,
+                move: 'URFDLB'.charAt(face) + (direction ? "'" : ''),
+                cubeTimestamp: this.cubeTime,
+                localTimestamp: r === 0 ? timestamp : null,
+            };
+            // A half turn is one move to this cube and two quarter turns to everyone else. Only the second has the number.
+            if (half) this.events$.next(move as GanCubeEvent);
+            this.events$.next({ ...move, serial: (moveCnt - r) & 255 });
         }
     }
 
@@ -335,12 +279,6 @@ export class GanGen1CubeConnection implements GanCubeConnection {
         this.lastBatteryLevel = null;
         this.forceNextBatteryEmission = false;
         this.device.removeEventListener('gattserverdisconnected', this.onGattDisconnected);
-        try {
-            this.chrGyroNotify.removeEventListener('characteristicvaluechanged', this.onGyroNotify);
-            await this.chrGyroNotify.stopNotifications().catch(() => {});
-        } catch {
-            /* ignore */
-        }
         this.events$.next({ timestamp: now(), type: 'DISCONNECT' });
         this.events$.complete();
     }
@@ -349,10 +287,10 @@ export class GanGen1CubeConnection implements GanCubeConnection {
         switch (command.type) {
             case 'REQUEST_BATTERY':
                 this.forceNextBatteryEmission = true;
-                await this.readBattery();
+                this.wantsBattery = true;
                 break;
             case 'REQUEST_FACELETS':
-                await this.readInitialState();
+                this.wantsFacelets = true;
                 break;
             default:
                 break;

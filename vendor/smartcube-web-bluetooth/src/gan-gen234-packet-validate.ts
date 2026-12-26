@@ -38,10 +38,10 @@ export function isValidGanGen2Packet(e: Uint8Array | number[]): boolean {
             const d = t.getBitWord(52, 16);
             if (a === 0 && b === 0 && c === 0 && d === 0) return false;
         } else if (i === 2) {
-            for (let j = 0; j < 7; j++) {
-                const v = t.getBitWord(12 + 5 * j, 4);
-                if (v > 5) return false;
-            }
+            // Newest first. Local change: a cube that was just switched on has no older moves to repeat.
+            const faces = [0, 1, 2, 3, 4, 5, 6].map((j) => t.getBitWord(12 + 5 * j, 4));
+            const made = faces.findIndex((face) => face > 5);
+            if (made === 0 || (made > 0 && faces.slice(made).some((face) => face !== 15))) return false;
         } else if (i === 4) {
             let s = 0;
             for (let j = 0; j < 7; j++) s += t.getBitWord(12 + 3 * j, 3);

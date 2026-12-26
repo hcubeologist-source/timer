@@ -1,0 +1,331 @@
+import { AES } from 'aes-js';
+import { decompressFromEncodedURIComponent } from 'lz-string';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TimerEngine, type Finished } from '../core/engine';
+import * as gan from '../../vendor/smartcube-web-bluetooth/src/gan-cube-definitions';
+import { GanGen4CubeEncrypter } from '../../vendor/smartcube-web-bluetooth/src/gan-cube-encrypter';
+import { CubieCube, faceletsAfter, parseTurns, turn as turned } from './cubeState';
+import { CubeTracker } from './cubeTracker';
+import { Devices } from './manager';
+import { base, Characteristic, connectTo, Cube, later } from './simulatedCube';
+
+/** Simulated GAN cubes of every generation, speaking the real, encrypted protocols. */
+
+const ADDRESS = 'AB:12:34:56:78:9A';
+const TURNED = [2, 32, 8, 1, 16, 4]; // U R F D L B in a turn
+const RECALLED = [1, 5, 3, 0, 4, 2]; // and in the turn history
+const bits = (value: number, width: number) => value.toString(2).padStart(width, '0');
+const bytes = (text: string, length: number) =>
+  Array.from({ length }, (_, i) => parseInt(text.padEnd(length * 8, '0').slice(i * 8, i * 8 + 8), 2));
+const position = (cube: CubieCube, between = '') =>
+  [
+    ...cube.ca.slice(0, 7).map((v) => bits(v & 7, 3)), ...cube.ca.slice(0, 7).map((v) => bits(v >> 3, 2)), between,
+    ...cube.ea.slice(0, 11).map((v) => bits(v >> 1, 4)), ...cube.ea.slice(0, 11).map((v) => bits(v & 1, 1)),
+  ].join('');
+
+interface Turn { face: number; back: number; count: number }
+
+const GENERATIONS = {
+  2: {
+    service: gan.GAN_GEN2_SERVICE, state: gan.GAN_GEN2_STATE_CHARACTERISTIC, command: gan.GAN_GEN2_COMMAND_CHARACTERISTIC,
+    asks: ([kind]: number[]) => ({ 4: 'position', 5: 'model', 9: 'battery' })[kind],
+    // The cube repeats its last seven turns. Places for turns not made yet hold no face.
+    turn: (turns: Turn[]) => {
+      const last = Array.from({ length: 7 }, (_, i) => turns.at(-1 - i));
+      return bytes(bits(2, 4) + bits(turns.at(-1)!.count, 8)
+        + last.map((t) => (t ? bits(t.face, 4) + t.back : '11111')).join('') + bits(150, 16).repeat(7), 20);
+    },
+    position: (cube: CubieCube, count: number) => bytes(bits(4, 4) + bits(count, 8) + position(cube), 20),
+    model: () => [[0x50, 1, 1, 1, 1, ...Buffer.from('GAN356i3')]],
+    battery: () => [0x90, 80],
+    ending: [0xd0],
+  },
+  3: {
+    service: gan.GAN_GEN3_SERVICE, state: gan.GAN_GEN3_STATE_CHARACTERISTIC, command: gan.GAN_GEN3_COMMAND_CHARACTERISTIC,
+    asks: ([, kind]: number[]) => ({ 1: 'position', 4: 'model', 7: 'battery', 3: 'history' })[kind],
+    turn: (turns: Turn[]) => {
+      const { face, back, count } = turns.at(-1)!;
+      return [0x55, 1, 7, count * 40, 0, 0, 0, count, 0, (back << 6) | TURNED[face]];
+    },
+    position: (cube: CubieCube, count: number) => [0x55, 2, 14, count, 0, ...bytes(position(cube, '00'), 13)],
+    model: () => [[0x55, 7, 9, 0, ...Buffer.from('GANi2'), 0x12, 0x11]],
+    battery: () => [0x55, 0x10, 1, 80],
+    history: (first: number, places: string) => [0x55, 6, 1 + places.length / 8, first, ...bytes(places, places.length / 8)],
+    ending: [0x55, 0x11, 1],
+  },
+  4: {
+    service: gan.GAN_GEN4_SERVICE, state: gan.GAN_GEN4_STATE_CHARACTERISTIC, command: gan.GAN_GEN4_COMMAND_CHARACTERISTIC,
+    asks: ([kind, , , of]: number[]) =>
+      kind === 0xdf ? 'model' : kind === 0xd1 ? 'history' : ({ 0xed: 'position', 0xef: 'battery' })[of],
+    turn: (turns: Turn[]) => {
+      const { face, back, count } = turns.at(-1)!;
+      return [1, 7, count * 40, 0, 0, 0, count, 0, (back << 6) | TURNED[face]];
+    },
+    position: (cube: CubieCube, count: number) => [0xed, 0x10, count, 0, ...bytes(position(cube, '00'), 12)],
+    model: () => [[0xfa, 5, 0, 0xe7, 7, 3, 9], [0xfc, 5, 0, ...Buffer.from('GAN4')], [0xfd, 2, 0, 0x12], [0xfe, 2, 0, 0x11]],
+    battery: () => [0xef, 1, 80],
+    history: (first: number, places: string) => [0xd1, 1 + places.length / 8, first, ...bytes(places, places.length / 8)],
+    ending: [0xea, 1, 0],
+  },
+};
+type Generation = keyof typeof GENERATIONS;
+
+function ganCube(generation: Generation, { recalls = true, startCount = 0 } = {}) {
+  const protocol = GENERATIONS[generation];
+  const [{ key, iv }] = gan.GAN_ENCRYPTION_KEYS;
+  const salt = new Uint8Array(ADDRESS.split(':').map((part) => parseInt(part, 16)).reverse());
+  const crypto = new GanGen4CubeEncrypter(new Uint8Array(key), new Uint8Array(iv), salt);
+  const asked: string[] = [];
+  const turns: Turn[] = [];
+  let cube = new CubieCube();
+  let count = startCount;
+  const send = (message: number[]) =>
+    state.send(crypto.encrypt(Uint8Array.from([...message, ...Array(20 - message.length).fill(0)])));
+  const answer = (message: number[]) => void setTimeout(() => send(message), 5);
+  const state = new Characteristic(protocol.state);
+  const command = new Characteristic(protocol.command, (written) => {
+    const request = [...crypto.decrypt(Uint8Array.from(written))];
+    const what = protocol.asks(request);
+    asked.push(what ?? 'unknown');
+    if (what === 'position') answer(protocol.position(cube, count));
+    else if (what === 'model') protocol.model().forEach(answer);
+    else if (what === 'battery') answer(protocol.battery());
+    else if (what === 'history' && recalls && 'history' in protocol) {
+      const [first, many] = [request[2], request[4]];
+      const places = Array.from({ length: many }, (_, i) => turns.find((t) => t.count === ((first - i) & 255)));
+      answer(protocol.history(first, places.map((t) => (t ? bits(RECALLED[t.face], 3) + t.back : '0000')).join('')));
+    }
+  });
+  const bluetooth = new Cube(`GAN-gen${generation}`, protocol.service, [state, command]);
+  const turn = (move: string, heard = true) => {
+    const [[face, amount]] = parseTurns(move);
+    cube = turned(cube, face, amount);
+    count = (count + 1) & 255;
+    turns.push({ face, back: amount === 3 ? 1 : 0, count });
+    if (heard) send(protocol.turn(turns));
+  };
+  return { cube: bluetooth, asked, turn, say: send, ending: protocol.ending };
+}
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe.each([2, 3, 4] as const)('a GAN cube, generation %i', (generation) => {
+  it('is asked for its model, position and battery once, in that order, and all answers arrive', async () => {
+    const { cube, asked } = ganCube(generation);
+    const { events } = await connectTo(cube, ADDRESS);
+    expect(asked).toEqual(['model', 'position', 'battery']);
+    expect(events.map((event) => event.type).sort()).toEqual(['BATTERY', 'FACELETS', 'HARDWARE']);
+  });
+  it('reports the first turns after it was switched on', async () => {
+    const { cube, asked, turn } = ganCube(generation);
+    const { moves, ended } = await connectTo(cube, ADDRESS);
+    turn('R');
+    expect(moves()).toEqual([]);
+    await later();
+    expect(moves()).toEqual(['R']);
+    turn("U'");
+    await later(5000);
+    expect(moves()).toEqual(['R', "U'"]);
+    expect([ended(), cube.gatt.connected, asked.length]).toEqual([false, true, 3]);
+  });
+  it('recovers turns that were missed, in the right order', async () => {
+    const { cube, turn } = ganCube(generation, { startCount: 253 });
+    const { moves } = await connectTo(cube, ADDRESS);
+    turn('R');
+    for (const move of ['U', "F'", 'L', 'D']) turn(move, false);
+    for (const move of ["B'", 'U']) {
+      turn(move);
+      await later(50);
+    }
+    expect(moves()).toEqual(['R', 'U', "F'", 'L', 'D', "B'", 'U']);
+  });
+  it('stays connected and finds its position again when too many turns were missed', async () => {
+    const { cube, turn } = ganCube(generation, { recalls: false });
+    const { connection, events, ended } = await connectTo(cube, ADDRESS);
+    const made: string[] = [];
+    const make = (move: string, heard?: boolean) => (made.push(move), turn(move, heard));
+    make('R');
+    for (let i = 0; i < 4; i++) for (const move of ['U', "F'", 'L']) make(move, false);
+    for (let i = 0; i < 10; i++) {
+      for (const move of ['D', "B'"]) {
+        make(move);
+        await later(20);
+      }
+    }
+    await later(100);
+    expect([ended(), cube.gatt.connected]).toEqual([false, true]);
+    const nothing = () => {};
+    const tracker = new CubeTracker({
+      onScrambled: nothing, onStart: nothing, onSolved: nothing, onSolvedUnseen: nothing, onStartedUnseen: nothing,
+      onStatus: nothing, onCube: nothing,
+    });
+    events.forEach((event) => tracker.handle(event));
+    expect(tracker.facelets).toBe(faceletsAfter(made.join(' ')));
+    expect(connection.deviceMAC).toBe(ADDRESS);
+  });
+  it('stays connected when it says it is ending the connection, until it really does', async () => {
+    const { cube, turn, say, ending } = ganCube(generation);
+    const { moves, ended } = await connectTo(cube, ADDRESS);
+    say(ending);
+    await later(10);
+    turn('U');
+    await later(10);
+    expect([ended(), cube.gatt.connected]).toEqual([false, true]);
+    expect(moves()).toEqual(['U']);
+    cube.drop();
+    await later(10);
+    expect(ended()).toBe(true);
+  });
+});
+
+/** The first GAN cubes do not speak up. They are read again and again, one question at a time. */
+function firstGanCube(startCount = 0) {
+  const hardware = [1, 2, 3, 4, 5, 6];
+  const key: number[] = JSON.parse(decompressFromEncodedURIComponent(gan.GAN_GEN1_COMPRESSED_KEYS[1])!);
+  hardware.forEach((_, i) => (key[i] = (key[i] + hardware[5 - i]) & 255));
+  const aes = new AES(key);
+  const encryptBlock = (block: number[]) => [...new Uint8Array(aes.encrypt(block) as ArrayLike<number>)];
+  const encrypt = (message: number[]) => {
+    const out = [...message];
+    out.splice(0, 16, ...encryptBlock(out.slice(0, 16)));
+    if (out.length > 16) out.splice(-16, 16, ...encryptBlock(out.slice(-16)));
+    return out;
+  };
+  let cube = new CubieCube();
+  let count = startCount;
+  const codes = Array<number>(6).fill(0);
+  let busy = false;
+  const clashes: string[] = [];
+  const readable = (id: string, value: () => number[]) => {
+    const characteristic = new Characteristic(base(id));
+    characteristic.readValue = async () => {
+      if (busy) {
+        clashes.push(id);
+        throw new DOMException('GATT operation already in progress.', 'NetworkError');
+      }
+      busy = true;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      busy = false;
+      return new DataView(Uint8Array.from(value()).buffer);
+    };
+    return characteristic;
+  };
+  const position = () => {
+    const facelets = cube.toFaceCube();
+    const text = [0, 1, 2, 3, 4, 5]
+      .map((face) => [...facelets.slice(face * 9, face * 9 + 9)].filter((_, i) => i !== 4))
+      .flat().map((colour) => bits('URFDLB'.indexOf(colour), 3)).join('');
+    const plain = bytes(text, 18);
+    return plain.map((_, i) => plain[i ^ 1]);
+  };
+  const bluetooth = new Cube('GAN-first', base('fff0'), [
+    readable('fff2', () => encrypt(position())),
+    readable('fff4', () => []),
+    readable('fff5', () => encrypt([...Array(12).fill(0), count, ...codes])),
+    readable('fff6', () => encrypt([0, ...Array(9).fill([200, 0]).flat()])),
+    readable('fff7', () => encrypt([0, 0, 0, 0, 0, 0, 0, 64, ...Array(8).fill(0)])),
+  ]);
+  bluetooth.addService(base('180a'), [readable('2a28', () => [1, 1, 0]), readable('2a23', () => hardware)]);
+  const turn = (move: string) => {
+    const [[face, amount]] = parseTurns(move);
+    cube = turned(cube, face, amount);
+    count = (count + 1) & 255;
+    codes.push(face * 3 + amount - 1);
+    codes.shift();
+  };
+  return { cube: bluetooth, turn, clashes };
+}
+
+describe('a first-generation GAN cube', () => {
+  it('is read one thing at a time, and says where it is and how full its battery is', async () => {
+    const { cube, clashes } = firstGanCube();
+    const { connection, events, facelets } = await connectTo(cube);
+    expect(connection.protocol.id).toBe('gan-gen1');
+    await connection.sendCommand({ type: 'REQUEST_FACELETS' });
+    await connection.sendCommand({ type: 'REQUEST_BATTERY' });
+    await later(5000);
+    expect(clashes).toEqual([]);
+    expect(facelets()).toBe(faceletsAfter(''));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'BATTERY', batteryLevel: 64 }));
+  });
+  it('reports every turn, single and double', async () => {
+    const { cube, turn } = firstGanCube(200);
+    const { moves, ended } = await connectTo(cube);
+    for (const move of ['R', "U'", 'F2']) {
+      turn(move);
+      await later(200);
+    }
+    expect(moves()).toEqual(['R', "U'", 'F', 'F']);
+    turn('L');
+    turn('D');
+    await later(200);
+    expect(moves().slice(4)).toEqual(['L', 'D']);
+    expect(ended()).toBe(false);
+  });
+});
+
+describe.each(['first', 2, 3, 4] as const)('solving on a GAN cube, generation %s', (generation) => {
+  let results: Finished[], notices: string[], engine: TimerEngine, devices: Devices;
+  let fake: { cube: Cube; turn: (move: string) => void };
+  beforeEach(async () => {
+    fake = generation === 'first' ? firstGanCube(150) : ganCube(generation, { startCount: 150 });
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => fake.cube } });
+    vi.stubGlobal('localStorage', { getItem: () => ADDRESS, setItem: () => {}, removeItem: () => {} });
+    results = [];
+    notices = [];
+    engine = new TimerEngine({ onFinish: (result) => results.push(result) });
+    devices = new Devices(engine, {
+      onScrambled: () => engine.startInspection(performance.now()),
+      onReset: () => {}, resetInspects: () => true, onNotice: (text) => notices.push(text),
+    });
+    devices.tracker.setScramble("R U F' L");
+    void devices.connect('smart-cube');
+    await later(6000);
+    expect(devices.state.get()['smart-cube'].state).toBe('on');
+    for (const move of ['R', 'U', "F'", 'L']) {
+      fake.turn(move);
+      await later(1500);
+    }
+    expect(engine.getSnapshot().phase).toBe('inspecting');
+  });
+  it('starts on the first turn and stops when solved', async () => {
+    for (const move of ["L'", 'F', "U'", "R'"]) {
+      fake.turn(move);
+      await later(1000);
+    }
+    expect(results).toHaveLength(1);
+    expect(Math.abs(results[0].ms - 3000)).toBeLessThan(100);
+  });
+  it('carries on with a solve when the connection drops and comes back', async () => {
+    fake.turn("L'");
+    await later(1000);
+    fake.cube.drop();
+    await later(3000);
+    expect(devices.state.get()['smart-cube'].state).toBe('on');
+    for (const move of ['F', "U'", "R'"]) {
+      fake.turn(move);
+      await later(1000);
+    }
+    expect(results).toHaveLength(1);
+    expect(Math.abs(results[0].ms - 6000)).toBeLessThan(150);
+  });
+  it('says so when the connection dropped with the very first turn', async () => {
+    fake.cube.drop();
+    fake.turn("L'");
+    await later(4000);
+    expect(devices.state.get()['smart-cube'].state).toBe('on');
+    expect(engine.getSnapshot().phase).toBe('idle');
+    expect(notices).toHaveLength(1);
+    expect(results).toEqual([]);
+  });
+  it('notes how long the cube had been silent when the connection was lost', async () => {
+    await later(1000);
+    fake.cube.drop();
+    await later(1);
+    expect(devices.log.get().entries[0].text).toMatch(/^connection lost, 1\.\d s after its last message$/);
+  });
+});

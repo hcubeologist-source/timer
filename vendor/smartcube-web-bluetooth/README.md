@@ -14,9 +14,17 @@ means cloning and compiling it on every install and every Cloudflare build.
   GAN, MoYu and QiYi drivers and `src/gatt-characteristic-write.ts` report to it.
 - `src/smartcube/connect.ts`: a cube can be opened again without the browser's
   picker, an attempt can be stopped, and a connection that ends early is
-  reported at once and no longer makes the cube's address be forgotten.
+  reported at once and no longer makes the cube's address be forgotten. A cube is
+  asked for its model, position and battery once, in csTimer's order, and its
+  answers are kept until the app listens.
 - `src/gan-cube-protocol.ts`: the connection is no longer closed when the cube
-  says it is ending it, as in csTimer.
+  says it is ending it (as in csTimer), nor when missed turns cannot be fetched:
+  the cube is asked for its position instead. Fetching missed turns no longer
+  holds up later ones.
+- `src/gan-gen234-packet-validate.ts`: a second-generation GAN cube that was just
+  switched on may leave the places of older turns empty.
+- `src/gan-gen1.ts`: one read at a time, positions carry the number of the turn
+  they belong to, half turns are reported, and motion data is not switched on.
 - `src/smartcube/protocols/qiyi.ts`: one hello per connection, an answer to
   every turn as in csTimer, and the position in each message corrects missed turns.
 - `src/smartcube/protocols/moyu32.ts`: motion data is not switched on, and empty

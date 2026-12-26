@@ -1,4 +1,4 @@
-import { filter, take, TimeoutError, type Subscription } from 'rxjs';
+import { filter, Observable, take, TimeoutError, type Subscription } from 'rxjs';
 import { buildRequestDeviceOptions } from './attachment/build-picker-options';
 import { collectPrimaryServiceUuids } from './attachment/gatt-snapshot';
 import { resolveProtocolByGatt } from './attachment/profile-rank';
@@ -29,21 +29,33 @@ function isMacCacheProofEvent(e: SmartCubeEvent): boolean {
 const MAC_VERIFY_TIMEOUT_MS = 10_000;
 
 /**
- * After we subscribe for MAC proof, ask the cube for a fresh report. Init often emits
- * FACELETS before this subscription exists (Subject does not replay), so without this
- * we can time out even with a correct MAC. Fire-and-forget so a stuck write cannot
- * block verification or leave the UI on "Verifying…" indefinitely.
+ * Asks the cube once for everything it can say about itself, in the order csTimer does. Not waited
+ * for, so a stuck write cannot block verification or leave the UI on "Verifying…" indefinitely.
  */
-function requestFreshStateForMacVerify(conn: SmartCubeConnection): void {
-    const c = conn.capabilities;
-    const p: Promise<void> = c.facelets
-        ? conn.sendCommand({ type: 'REQUEST_FACELETS' })
-        : c.hardware
-          ? conn.sendCommand({ type: 'REQUEST_HARDWARE' })
-          : c.battery
-            ? conn.sendCommand({ type: 'REQUEST_BATTERY' })
-            : Promise.resolve();
-    p.catch(() => {});
+async function askForEverything(conn: SmartCubeConnection): Promise<void> {
+    const { hardware, facelets, battery } = conn.capabilities;
+    if (hardware) await conn.sendCommand({ type: 'REQUEST_HARDWARE' }).catch(() => {});
+    if (facelets) await conn.sendCommand({ type: 'REQUEST_FACELETS' }).catch(() => {});
+    if (battery) await conn.sendCommand({ type: 'REQUEST_BATTERY' }).catch(() => {});
+}
+
+/** Keeps what the cube says until the app starts listening, so nothing has to be asked twice. */
+function heldUntilHeard(conn: SmartCubeConnection): SmartCubeConnection {
+    const held: SmartCubeEvent[] = [];
+    const holding = conn.events$.subscribe((event) => held.push(event));
+    return {
+        deviceName: conn.deviceName,
+        deviceMAC: conn.deviceMAC,
+        protocol: conn.protocol,
+        capabilities: conn.capabilities,
+        events$: new Observable((subscriber) => {
+            holding.unsubscribe();
+            held.splice(0).forEach((event) => subscriber.next(event));
+            return conn.events$.subscribe(subscriber);
+        }),
+        sendCommand: (command) => conn.sendCommand(command),
+        disconnect: () => conn.disconnect(),
+    };
 }
 
 /**
@@ -193,7 +205,10 @@ export async function connectSmartCube(
         }
         throw e;
     }
-    if (conn.deviceMAC) {
+    const connection = heldUntilHeard(conn);
+    if (!conn.deviceMAC) {
+        void askForEverything(conn);
+    } else {
         opts.onStatus?.('Verifying connection…');
         try {
             const verifyPromise = waitForVerifiedCubeEvent(
@@ -201,7 +216,7 @@ export async function connectSmartCube(
                 MAC_VERIFY_TIMEOUT_MS,
                 opts.signal
             );
-            requestFreshStateForMacVerify(conn);
+            void askForEverything(conn);
             await verifyPromise;
         } catch (e) {
             const aborted = e instanceof DOMException && e.name === 'AbortError';
@@ -226,5 +241,5 @@ export async function connectSmartCube(
         }
         setCachedMacForDevice(device, conn.deviceMAC);
     }
-    return conn;
+    return connection;
 }

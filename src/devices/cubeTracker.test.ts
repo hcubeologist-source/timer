@@ -31,19 +31,19 @@ describe('cube positions', () => {
 });
 
 describe('CubeTracker', () => {
-  let started: number[], solved: number[], unseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[];
+  let started: number[], solved: number[], unseen: number, startedUnseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[];
   let tracker: CubeTracker;
   const play = (names: string, from: number, step = 100) =>
     names.split(' ').forEach((n, i) => tracker.handle(move(n, from + i * step)));
   beforeEach(() => {
     started = [];
     solved = [];
-    unseen = 0;
+    unseen = startedUnseen = 0;
     changes = [];
     scrambled = 0;
     tracker = new CubeTracker({
       onStart: (t) => started.push(t), onSolved: (ms) => solved.push(ms), onScrambled: () => scrambled++,
-      onSolvedUnseen: () => unseen++,
+      onSolvedUnseen: () => unseen++, onStartedUnseen: () => startedUnseen++,
       onStatus: (s) => (status = s), onCube: (c) => changes.push(c),
     });
     tracker.connect(null);
@@ -82,7 +82,9 @@ describe('CubeTracker', () => {
     it('asks for help if the solve began meanwhile, since nobody knows when', () => {
       tracker.resume();
       tracker.handle(report(faceletsAfter("R U2 F' R")));
-      expect([started, status.stage]).toEqual([[], 'unsolved']);
+      expect([started, status.stage, startedUnseen]).toEqual([[], 'unsolved', 1]);
+      tracker.handle(report(faceletsAfter("R U2 F' R D")));
+      expect(startedUnseen).toBe(1);
     });
     it('changes nothing if the cube was left alone', () => {
       tracker.resume();
@@ -90,7 +92,7 @@ describe('CubeTracker', () => {
       expect(status.stage).toBe('scrambled');
       expect(scrambled).toBe(1);
       play('F', 7000);
-      expect(started).toEqual([7000]);
+      expect([started, startedUnseen]).toEqual([[7000], 0]);
     });
   });
 

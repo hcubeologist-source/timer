@@ -1,70 +1,13 @@
 import { ModeOfOperation } from 'aes-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectSmartCube, type SmartCubeConnection, type SmartCubeEvent } from 'smartcube-web-bluetooth';
 import { TimerEngine, type Finished } from '../core/engine';
-import * as gan from '../../vendor/smartcube-web-bluetooth/src/gan-cube-definitions';
-import { GanGen4CubeEncrypter } from '../../vendor/smartcube-web-bluetooth/src/gan-cube-encrypter';
 import { createMoyu32SessionCrypto } from '../../vendor/smartcube-web-bluetooth/src/smartcube/attachment/moyu32-session-crypto';
 import { faceletsAfter, SOLVED_FACELET } from './cubeState';
 import { Devices } from './manager';
 import { crc16modbus } from './qiyiTimer';
+import { base, Characteristic, connectTo, Cube, later } from './simulatedCube';
 
 /** Simulated cubes that speak the real, encrypted protocols, so the drivers run exactly as they would. */
-
-class Characteristic extends EventTarget {
-  readonly properties = { write: true, notify: true };
-  value: DataView | null = null;
-  service!: { device: unknown };
-  constructor(readonly uuid: string, private readonly onWrite: (bytes: number[]) => void = () => {}) {
-    super();
-  }
-  startNotifications = async () => this;
-  stopNotifications = async () => this;
-  writeValueWithResponse = async (bytes: BufferSource) =>
-    this.onWrite([...new Uint8Array('buffer' in bytes ? bytes.buffer : bytes)]);
-  send(bytes: ArrayLike<number>) {
-    this.value = new DataView(Uint8Array.from(bytes).buffer);
-    this.dispatchEvent(new Event('characteristicvaluechanged'));
-  }
-}
-
-class Cube extends EventTarget {
-  readonly gatt;
-  readonly id: string;
-  reachable = true;
-  connections = 0;
-  constructor(readonly name: string, service: string, characteristics: Characteristic[]) {
-    super();
-    this.id = name;
-    const found = {
-      uuid: service,
-      getCharacteristics: async () => characteristics,
-      getCharacteristic: async (uuid: string) => characteristics.find((c) => c.uuid === uuid),
-    };
-    characteristics.forEach((c) => (c.service = { device: this }));
-    const gatt = {
-      connected: false,
-      connect: async () => {
-        if (!this.reachable) throw new DOMException('Out of reach', 'NetworkError');
-        if (!gatt.connected) this.connections++;
-        gatt.connected = true;
-        return gatt;
-      },
-      disconnect: () => this.drop(),
-      getPrimaryService: async () => found,
-      getPrimaryServices: async () => [found],
-    };
-    this.gatt = gatt;
-  }
-  drop() {
-    if (!this.gatt.connected) return;
-    this.gatt.connected = false;
-    this.dispatchEvent(new Event('gattserverdisconnected'));
-  }
-}
-
-const base = (id: string) => `0000${id}-0000-1000-8000-00805f9b34fb`;
-const later = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 function qiyiCube() {
   const aes = new ModeOfOperation.ecb([87, 177, 249, 171, 205, 90, 232, 167, 156, 185, 140, 231, 87, 140, 81, 8]);
@@ -98,23 +41,6 @@ function qiyiCube() {
     if (heard) send([3, ...time(), ...packed(), CODES[move], 77, ...Array(55).fill(0xff), 0]);
   };
   return { cube, state, turn };
-}
-
-async function connectTo(cube: Cube, address?: string) {
-  const connecting = connectSmartCube({
-    device: cube as unknown as BluetoothDevice,
-    macAddressProvider: async () => address ?? null,
-  });
-  await later(6000);
-  const connection: SmartCubeConnection = await connecting;
-  const events: SmartCubeEvent[] = [];
-  connection.events$.subscribe((event) => events.push(event));
-  return {
-    connection,
-    moves: () => events.flatMap((e) => (e.type === 'MOVE' ? [e.move] : [])),
-    facelets: () => events.flatMap((e) => (e.type === 'FACELETS' ? [e.facelets] : [])).at(-1),
-    ended: () => events.some((e) => e.type === 'DISCONNECT'),
-  };
 }
 
 beforeEach(() => void vi.useFakeTimers());
@@ -177,38 +103,6 @@ describe('a MoYu cube', () => {
     expect(moves()).toEqual(['R', "U'"]);
     expect(asked).not.toContain(172);
     await connection.disconnect();
-  });
-});
-
-describe('a GAN cube', () => {
-  it('stays connected when it says it is ending the connection, until it really does', async () => {
-    const ADDRESS = 'AB:12:34:56:78:9A';
-    const [{ key, iv }] = gan.GAN_ENCRYPTION_KEYS;
-    const salt = new Uint8Array(ADDRESS.split(':').map((part) => parseInt(part, 16)).reverse());
-    const crypto = new GanGen4CubeEncrypter(new Uint8Array(key), new Uint8Array(iv), salt);
-    const message = (bytes: number[]) => crypto.encrypt(Uint8Array.from([...bytes, ...Array(20 - bytes.length).fill(0)]));
-    const solved = () => {
-      const text = [
-        ...[0, 1, 2, 3, 4, 5, 6].map((n) => n.toString(2).padStart(3, '0')), '0'.repeat(14), '00',
-        ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => n.toString(2).padStart(4, '0')), '0'.repeat(11),
-      ].join('').padEnd(96, '0');
-      return message([0xed, 0x10, 0, 0, ...Array.from({ length: 12 }, (_, i) => parseInt(text.slice(i * 8, i * 8 + 8), 2))]);
-    };
-    const state = new Characteristic(gan.GAN_GEN4_STATE_CHARACTERISTIC);
-    const command = new Characteristic(gan.GAN_GEN4_COMMAND_CHARACTERISTIC, (bytes) => {
-      if (crypto.decrypt(Uint8Array.from(bytes))[3] === 0xed) setTimeout(() => state.send(solved()), 5);
-    });
-    const cube = new Cube('GAN-1234', gan.GAN_GEN4_SERVICE, [state, command]);
-    const { moves, ended } = await connectTo(cube, ADDRESS);
-    state.send(message([0xea, 1, 0]));
-    await later(10);
-    state.send(message([0x01, 7, 0, 0, 0, 0, 1, 0, 2])); // turn number 1: U
-    await later(10);
-    expect([ended(), cube.gatt.connected]).toEqual([false, true]);
-    expect(moves()).toEqual(['U']);
-    cube.drop();
-    await later(10);
-    expect(ended()).toBe(true);
   });
 });
 
@@ -299,7 +193,7 @@ describe('losing the connection to a cube', () => {
   it('keeps a log that shows what happened', () => {
     fake.cube.drop();
     const texts = devices.log.get().entries.map((entry) => entry.text);
-    expect(texts[0]).toBe('connection lost');
+    expect(texts[0]).toBe('connection lost, 0.0 s after its last message');
     expect(texts).toContain('R');
     expect(texts).toContain('connected to QY-QYSC-A-1234 (qiyi)');
     expect(texts.some((text) => text.startsWith('sent fe5e03'))).toBe(true);

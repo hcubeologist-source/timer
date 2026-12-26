@@ -62,6 +62,8 @@ export class Devices {
 
   private readonly cubeWatchers = new Set<(change: CubeChange) => void>();
   private cubeKey = '';
+  /** When the cube last sent anything, motion included. */
+  private cubeHeardAt = 0;
   private stateCheck: ReturnType<typeof setTimeout> | undefined;
   /** Ends everything still under way for the cube once the user disconnects it. */
   private cubeWork = new AbortController();
@@ -86,6 +88,10 @@ export class Devices {
       onSolvedUnseen: () => {
         engine.cancel('smart-cube');
         options.onNotice('The cube was solved while its connection was down, so that solve has no time.');
+      },
+      onStartedUnseen: () => {
+        if (engine.getSnapshot().phase === 'inspecting') engine.cancel();
+        options.onNotice('The connection to the cube dropped just as this solve began, so it is not timed.');
       },
       onScrambled: options.onScrambled,
       onStatus: (cube) => this.state.set({ cube }),
@@ -154,18 +160,6 @@ export class Devices {
     if (signal.aborted) return connection.disconnect();
     const name = connection.deviceName.trim() || connection.protocol.name;
     this.note(kind, `connected to ${name} (${connection.protocol.id})`);
-    const subscription = connection.events$.subscribe({
-      next: (event) => this.onCubeEvent(event, connection),
-      // The events end when the connection does.
-      complete: () => {
-        if (this.state.get()[kind].state === 'on') void this.reconnectCube(signal, device!, name);
-      },
-    });
-    if (subscription.closed) throw new DOMException('The cube ended the connection', 'NetworkError');
-    this.closers[kind] = async () => {
-      subscription.unsubscribe();
-      await connection.disconnect();
-    };
     if (again) this.tracker.resume();
     else {
       this.cubeKey = `cube-solved:${connection.deviceMAC || connection.deviceName.trim()}`;
@@ -173,10 +167,19 @@ export class Devices {
       this.tracker.connect(typeof solvedAs === 'string' ? solvedAs : null);
     }
     this.set(kind, { state: 'on', name });
-    const { hardware, facelets, battery } = connection.capabilities;
-    if (hardware) await connection.sendCommand({ type: 'REQUEST_HARDWARE' }).catch(() => {});
-    if (facelets) await connection.sendCommand({ type: 'REQUEST_FACELETS' }).catch(() => {});
-    if (battery) await connection.sendCommand({ type: 'REQUEST_BATTERY' }).catch(() => {});
+    this.closers[kind] = () => connection.disconnect();
+    this.cubeHeardAt = performance.now();
+    // Listening comes last: what the cube has said so far is handed over at once.
+    connection.events$.subscribe({
+      next: (event) => {
+        if (event.type !== 'DISCONNECT') this.cubeHeardAt = performance.now();
+        if (!signal.aborted) this.onCubeEvent(event, connection);
+      },
+      // The events end when the connection does.
+      complete: () => {
+        if (this.state.get()[kind].state === 'on') void this.reconnectCube(signal, device!, name);
+      },
+    });
   }
 
   private onCubeEvent(event: SmartCubeEvent, connection: SmartCubeConnection) {
@@ -201,7 +204,9 @@ export class Devices {
     const kind = 'smart-cube';
     clearTimeout(this.stateCheck);
     this.closers[kind] = async () => device.gatt?.disconnect();
-    this.note(kind, 'connection lost');
+    // Silence before it points to the radio. None means that the cube or the computer ended it.
+    const silence = (performance.now() - this.cubeHeardAt) / 1000;
+    this.note(kind, `connection lost, ${silence.toFixed(1)} s after its last message`);
     this.set(kind, { state: 'reconnecting', name });
     const abandonSolve = setTimeout(() => this.engine.cancel(kind), SOLVE_WAITS_MS);
     try {
