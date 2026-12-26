@@ -6,7 +6,7 @@ import {
 } from './cube';
 import { effort } from './fingers';
 import {
-  dislike, isHidden, LOOK, LOOK_PAIR, LOOK_SKIP, LOST_SIGHT, LUCK, PLAN_PAIR, PLAN_TURN, priceOf, SAME_LAYER, SAME_PIECE, SEARCH, STUCK,
+  dislike, FROM_BEHIND, isHidden, LOOK, LOOK_PAIR, LOOK_SKIP, LOST_SIGHT, LUCK, PLAN_PAIR, PLAN_TURN, priceOf, SAME_LAYER, SAME_PIECE, SEARCH, STUCK,
 } from './judge';
 import { caseId, casesOf } from './lists';
 import type { Facts, Plan, PlanStep, Spot, Style } from './plan';
@@ -201,7 +201,7 @@ const slotPlaces = SLOTS.map(({ corner, edge }) => [...TOP_PLACES, ...SAME_PIECE
 const slotEdgePlaces = slotPlaces.map((places) => places.filter((place) => SAME_PIECE[place].length === 2));
 /** ZBLS looks only at the edges, the others at everything that will be on top. */
 const lastPairKey = (cube: Cube, slot: number, set: LastPairSet) =>
-  `${pairKeyOf(cube, slot)} ${bits(cube, (set === 'zbls' ? slotEdgePlaces : slotPlaces)[slot])}`;
+  `${slot} ${pairKeyOf(cube, slot)} ${bits(cube, (set === 'zbls' ? slotEdgePlaces : slotPlaces)[slot])}`;
 
 const lastPairWays = onceEach((set: LastPairSet) => {
   const table = new Map<string, Way>();
@@ -212,8 +212,7 @@ const lastPairWays = onceEach((set: LastPairSet) => {
         const moves = withAuf(auf, version);
         const does = movesOf(moves);
         const [slot, ...others] = openSlots(does);
-        // Only the two slots in front. Those at the back take a turn of the cube first.
-        if (!hasCross(does) || slot === undefined || others.length > 0 || slot > 1) continue;
+        if (!hasCross(does) || slot === undefined || others.length > 0) continue;
         const key = lastPairKey(undone(does), slot, set);
         const way = { ...wayOf(moves, slot, does), set, name };
         const old = table.get(key);
@@ -437,11 +436,13 @@ export function solveCfop(search: Search): Plan | null {
         };
         const ways = pairWays()[slot].get(pairKey(corner, edge));
         ways?.forEach((way) => add(way));
-        if (open === 1 && slot < 2) {
+        if (open === 1) {
+          // Some of these fill a slot at the back. The case is still known in front, before the cube is turned.
+          const isBehind = slot > 1 && (slot + 4 - spin) % 4 > 1;
           for (const set of LAST_PAIR_SETS) {
             if (!sets.has(set)) continue;
             const way = lastPairWays(set).get(lastPairKey(held, slot, set));
-            if (knows(way)) add(way, look - LOOK_PAIR + LOOK[set]!);
+            if (knows(way)) add(way, look - LOOK_PAIR + LOOK[set]! + (isBehind ? FROM_BEHIND : 0));
           }
         }
         if (ways) continue;

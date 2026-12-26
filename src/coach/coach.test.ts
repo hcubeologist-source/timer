@@ -153,3 +153,22 @@ test('sees that the top is flat already', () => {
   const { plans: [plan] } = answer({ event: '333', cube: leftWith(jPerm), colours: [0], sets: LEVELS['333'][4].sets, unknown: [] });
   expect(plan.steps.map(({ caseName }) => caseName)).toEqual(['Jb Perm']);
 });
+
+test.each([
+  ['vls', 'VLS 3', 'back right'],
+  // Another slot has a case that looks just like this one.
+  ['zbls', "X- X L'", 'front right'],
+] as const)('knows a last pair of %s from every side: %s', (list, name, slot) => {
+  const alg = casesOf(list).find((one) => one.name === name)!.algs[0].split(' ');
+  const hold = HOLDS.findIndex(({ faces }) => faces[0] === 3);
+  const turned = ['', 'y', 'y2', "y'"].map((spin) => {
+    const question: Question = { event: '333', cube: leftWith(alg.join(' '), spin), colours: [0], sets: [...LEVELS['333'][1].sets, list], unknown: [], hold };
+    const [{ caseName, facts, moves }] = answer(question).plans[0].steps;
+    expect(caseName).toBe(name);
+    expect(facts.slot).toBe(slot);
+    expect(moves.slice(-alg.length)).toEqual(alg);
+    return moves.slice(0, -alg.length).join(' ');
+  });
+  // The cube is turned once at most, and not at all when it is held right.
+  expect(turned.sort()).toEqual(['', 'y', "y'", 'y2']);
+});

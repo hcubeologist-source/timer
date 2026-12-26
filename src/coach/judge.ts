@@ -16,6 +16,8 @@ export const PLAN_TURN = 0.6;
 export const PLAN_PAIR = { practised: 3.5, new: 8 };
 /** A piece that is stuck in another slot is easily overlooked. */
 export const STUCK = 2;
+/** The lists show the last slot in front. Knowing the case with the slot at the back means seeing it turned round. */
+export const FROM_BEHIND = 1.3;
 /** Beginning with the layer that was turned last. It is hard to see that a turn was already half of the next step. */
 export const SAME_LAYER = 5;
 /** What was seen before turning the whole cube has to be found again. */
