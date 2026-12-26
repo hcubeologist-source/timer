@@ -141,7 +141,7 @@ test('a recording says the same as the typed moves', () => {
 
 test('a cross with a pair in it is not taken for ZZ', () => {
   const cube = go(SOLVED, split("F2 L2 U2 L F2 L2 D2 F2 R2 D2 R D' B' R' U B2 U F2 D F"));
-  const own = review({ ...known, cube, solve: { moves: split("y' B2 R F D' R' L2 U2 L U2 L' U' L U L' U' L U L U R U' R' U' R' U' R U' R' U2 R x R2 D2 R U R' D2 R U R' x' U2") } });
+  const own = review({ ...known, cube, solve: { moves: split("y' B2 R F D' R' L2 U2 L U2 L' U' L U L' U L' U L U R U' R' U' R' U' R U' R' U2 R x R2 D2 R U R' D2 R U' R x' U2") } });
   expect(own.steps.map(({ id }) => id)).toEqual(['cross', 'pair', 'pair', 'pair', 'oll', 'pll']);
 });
 
