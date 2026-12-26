@@ -1,13 +1,14 @@
 import { applyAlg, SOLVED, type Stickers } from '../core/cube3';
+import { applyAlg4, SOLVED4 } from '../core/cube4';
 import { LiveState } from '../core/liveState';
 import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
 import type { Choices } from './choices';
-import { pyraminxCourse, type Course } from './course';
+import { fourCourse, pyraminxCourse, type Course } from './course';
 import { isRotation } from './cube';
 import { Lesson } from './lesson';
 import type { Answer, Plan, Question, Style } from './plan';
 import type { CoachEvent } from './sets';
-import { hasSides, holdOf, spell, titleOf } from './words';
+import { holdOf, spell, titleOf } from './words';
 
 /** A smart cube that has not been turned for this long, in milliseconds, is being looked at. */
 const LOST_MS = 900;
@@ -45,6 +46,10 @@ interface Options {
   say?: (text: string) => void;
 }
 
+const by3x3 = (scramble: string) => applyAlg(SOLVED, scramble);
+const SCRAMBLED: Record<CoachEvent, (scramble: string) => Stickers> = {
+  '333': by3x3, '222': by3x3, '444': (scramble) => applyAlg4(SOLVED4, scramble), pyram: (scramble) => applyPyraminx(PYRAMINX, scramble),
+};
 const isSame = (a: Stickers, b: Stickers) => a.every((colour, i) => colour === b[i]);
 
 /** Runs a lesson: asks for solutions, keeps up with a smart cube, and finds a new way when it left the old one. */
@@ -86,7 +91,7 @@ export class Tutor {
       return this.dispose();
     }
     try {
-      this.cube = this.scrambled = event === 'pyram' ? applyPyraminx(PYRAMINX, scramble) : applyAlg(SOLVED, scramble);
+      this.cube = this.scrambled = SCRAMBLED[event](scramble);
     } catch {
       return this.state.set({ status: 'failed', plans: [], lesson: null }); // an imported scramble can be in another notation
     }
@@ -252,7 +257,8 @@ export class Tutor {
   private teach(plan: Plan) {
     const { covered, help } = this.options.choices();
     const { follows } = this.state.get();
-    const lesson = this.event === 'pyram' ? pyraminxCourse(plan, this.cube) : new Lesson(plan, this.cube, this.held, this.event);
+    const { event, cube } = this;
+    const lesson = event === 'pyram' ? pyraminxCourse(plan, cube) : event === '444' ? fourCourse(plan, cube) : new Lesson(plan, cube, this.held, event);
     const isCovered = covered || (follows && help === 'hint');
     this.said = -1;
     this.state.set({ lesson, shown: lesson.steps.map(({ id }) => (isCovered && id !== 'hold' ? 0 : 2)) });
@@ -315,7 +321,8 @@ export class Tutor {
     this.said = id;
     const what = lesson.steps[step];
     const title = titleOf(what, lesson.plan);
-    if (what.id === 'hold' && hasSides(this.event)) return say(`${title}. ${holdOf(lesson.cubes[lesson.starts[1]], this.event)}`);
+    const held = what.id === 'hold' && lesson.heldAt(lesson.starts[1]);
+    if (held) return say(`${title}. ${holdOf(held, this.event)}`);
     say(much === 2 ? `${title}. ${spell(what.moves.slice(Math.max(0, lesson.state.get().done - lesson.starts[step])), this.event)}` : title);
   }
 }

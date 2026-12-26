@@ -1546,5 +1546,32 @@
 ["Bad Lefty","No Bar","R U' R' U L' U' L"],
 ["Double Sexy","No Bar","L' U' L U R' L R L'"],
 ["Double Ugly","No Bar","R U R' U' L R' L' R"]
+],
+"4x4-oll-parity": [
+["Basic","The Parity Algorithm","Rw U2 x Rw U2 Rw U2 Rw' U2 Lw U2 Rw' U2 Rw U2 Rw' U2 Rw'"]
+],
+"4x4-pll-parity": [
+["OPP Parity - Pure E","Edges Only","Rw2 F2 U2 Rw2 R2 U2 F2 Rw2"],
+["Adj Parity - Adj E","Edges Only","R' U R U' 2R2 U2 2R2 Uw2 2R2 Uw2 U' R' U' R"],
+["CwO - O+","Edges Only","M2 U M2 U M' U2 M2 U2 M' U 2L2 U2 2L2 Uw2 2L2 Uw2"],
+["CcwO - O-","Edges Only","Uw2 2L2 Uw2 2L2 U2 3Rw' Rw2 R' U2 M2 U2 M' U M2 U M2"],
+["W","Edges Only","R' U R' U' R' U' R' U R U Rw2 U2 2R2 Uw2 2R2 Uw2"],
+["Pj - Adj C","Adjacent Corner Swap","R U R' U' R' F R2 U' R' U' R U R' F' U' 2L2 U2 2L2 Uw2 2L2 Uw2"],
+["Ba","Adjacent Corner Swap","Uw2 2L2 Uw2 2L2 U2 2L2 U R U R' F' R U R' U' R' F R2 U' R'"],
+["Bb","Adjacent Corner Swap","y x Rw2 U2 Rw2 Uw2 2R2 Uw2 B 3Rw' U R' U2 L U' R"],
+["Ca","Adjacent Corner Swap","y2 Uw2 2R2 Uw2 2R2 U2 Rw2 F R U R U' R' F' R U2 R' U2 R"],
+["Cb","Adjacent Corner Swap","y R' U2 R U2 R' F R U R' U' R' F' Rw2 U2 2R2 Uw2 2R2 Uw2"],
+["Da","Adjacent Corner Swap","y2 L' U R' U2 L U' L' U2 L R U' 2R2 U2 2R2 Uw2 2R2 Uw2"],
+["Db","Adjacent Corner Swap","R U R' F' R U R' U' R' F R2 U' R' Uw2 2R2 Uw2 2R2 U2 2R2"],
+["Ka","Adjacent Corner Swap","y 3Lw' U R' D2 R U' R' D2 x' Rw2 U2 2R2 Uw2 2R2 Uw2"],
+["Kb","Adjacent Corner Swap","Rw2 F2 U2 Rw2 R2 U2 x R' D' R U2 R' D R Rw2 x' U'"],
+["M","Adjacent Corner Swap","y2 Rw2 F2 U2 2R2 U R' U' R U R' D R D' R F2 U Rw2"],
+["Pa","Adjacent Corner Swap","R U R' F' R U R' U' R' F R2 U' R' U' 2R2 U2 2R2 Uw2 2R2 Uw2"],
+["Pb","Adjacent Corner Swap","2R2 U2 2R2 Uw2 2R2 Uw2 R U R' F' R U R' U' R' F R2 U' R'"],
+["Diag C","Diagonal Corner Swap","F R U' R' U' R U R' F' U' 2R2 U2 2R2 Uw2 2R2 Uw2 U' R U R' U' R' F R F'"],
+["Q","Diagonal Corner Swap","z Rw2 Uw2 R2 Uw2 F R U R' U' R U R' U' R U R' U' F' U2 R2 Uw2 Rw2 z'"],
+["Sa","Diagonal Corner Swap","F R U' R' U' R U R' F' R U R' U' R' F R F' U' 2R2 U2 2R2 Uw2 2R2 Uw2"],
+["Sb","Diagonal Corner Swap","F R U' R' U' R U R' F' R U R' U' R' F R F' 2R2 U2 2R2 Uw2 2R2 Uw2"],
+["X","Diagonal Corner Swap","Rw2 F2 U2 Rw2 F' U' R' U R U' R' U R U' R' U R F R2 U2 F2 Rw2"]
 ]
 }

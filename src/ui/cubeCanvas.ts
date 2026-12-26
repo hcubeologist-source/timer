@@ -1,4 +1,5 @@
-import { SPOTS, type LayerTurn } from '../core/cube3';
+import { SPOTS } from '../core/cube3';
+import { SPOTS4 } from '../core/cube4';
 import { NORMALS } from '../core/cubeNet';
 import type { Pose } from '../core/replay';
 
@@ -20,28 +21,42 @@ export const INSIDE: Point = [47, 51, 60];
 
 /** From the upper left, well in front. */
 export const LIGHT: Point = [-0.42, -0.5, 0.76];
-/** How far away the eye is, in small cubes. */
-const DISTANCE = 11;
-
 /** A 2x2 is drawn from the corners of the same 54 stickers, moved together. */
-export type CubeSize = 2 | 3;
-const SHAPES = {
+export type CubeSize = 2 | 3 | 4;
+interface CubeShape {
+  /** From the middle to each side, in small cubes. */
+  half: number;
+  /** Where the layers are along each axis, each with its place among the angles of a pose. */
+  layers: readonly (readonly [at: number, angle: number])[];
+  tiles: readonly { sticker: number; face: number; at: readonly number[] }[];
+  /** How many small cubes fit across the drawing. */
+  widest: number;
+  /** How far away the eye is. */
+  distance: number;
+}
+const SHAPES: Record<CubeSize, CubeShape> = {
+  4: {
+    half: 2,
+    layers: [[-1.5, 0], [-0.5, 1], [0.5, 2], [1.5, 3]],
+    tiles: SPOTS4.map(({ at }, sticker) => ({ sticker, face: Math.floor(sticker / 16), at: at.map((n) => n / 2) })),
+    widest: 7.13,
+    distance: 14.67,
+  },
   3: {
-    /** From the middle to each side. */
     half: 1.5,
-    /** Where the layers are along each axis. */
-    layers: [-1, 0, 1],
-    tiles: SPOTS.map(({ at }, sticker) => ({ sticker, at })),
-    /** How many small cubes fit across the drawing. */
+    layers: [[-1, 0], [0, 1], [1, 2]],
+    tiles: SPOTS.map(({ at }, sticker) => ({ sticker, face: Math.floor(sticker / 9), at })),
     widest: 5.35,
+    distance: 11,
   },
   2: {
     half: 1,
-    layers: [-0.5, 0.5],
-    tiles: SPOTS.flatMap(({ at }, sticker) => (at.every((n) => n !== 0) ? [{ sticker, at: at.map((n) => n / 2) }] : [])),
+    layers: [[-0.5, 0], [0.5, 2]],
+    tiles: SPOTS.flatMap(({ at }, sticker) => (at.every((n) => n !== 0) ? [{ sticker, face: Math.floor(sticker / 9), at: at.map((n) => n / 2) }] : [])),
     widest: 3.7,
+    distance: 11,
   },
-} as const;
+};
 
 /** How far the tiles stand out from the core. */
 const RISE = 0.035;
@@ -82,23 +97,25 @@ export function drawLayers(
   size: number,
   cube: CubeSize = 3,
 ) {
-  const { half, layers, tiles, widest } = SHAPES[cube];
+  const { half, layers, tiles, widest, distance } = SHAPES[cube];
   const scale = size / widest;
+  /** Where the outer tiles are. A 2x2 has no others to set them apart from. */
+  const outermost = cube === 2 ? 1 : half - 0.5;
   const [tip, spin] = [(view.x * Math.PI) / 180, (view.y * Math.PI) / 180];
   const seen = (p: Point) => turned(turned(p, 1, spin), 0, tip);
 
   // Layers at the same angle move as one block. A block is a plain box, so drawing the blocks from the
   // far end of the axis to the near one puts everything in the right order.
   const blocks: { from: number; to: number; angle: number }[] = [];
-  for (const layer of layers) {
-    const angle = angles[Math.sign(layer) + 1];
+  for (const [layer, place] of layers) {
+    const angle = angles[place];
     const last = blocks.at(-1);
     if (last && last.angle === angle) last.to = layer + 0.5;
     else blocks.push({ from: layer - 0.5, to: layer + 0.5, angle });
   }
   const along: Point = [0, 0, 0];
   along[axis] = 1;
-  const eye = seen(along)[2] * DISTANCE;
+  const eye = seen(along)[2] * distance;
   const away = ({ from, to }: { from: number; to: number }) => Math.max(0, from - eye, eye - to);
   blocks.sort((a, b) => away(b) - away(a));
 
@@ -114,14 +131,14 @@ export function drawLayers(
       const isInside = plane !== half;
       const [nx, ny, nz] = steps[across].map((n) => n * side);
       // Its front shows if the eye is above the plane it lies in.
-      if (nz * DISTANCE <= plane) return;
+      if (nz * distance <= plane) return;
 
       const [u, v] = [0, 1, 2].filter((i) => i !== across);
       const [[ux, uy, uz], [vx, vy, vz]] = [steps[u], steps[v]];
       /** Works out the place on paper of a point of this face. `rise` is its height above the tiles. */
       const aim = (a: number, b: number, rise: number) => {
         const height = plane + rise;
-        const near = (scale * DISTANCE) / (DISTANCE - (a * uz + b * vz + height * nz));
+        const near = (scale * distance) / (distance - (a * uz + b * vz + height * nz));
         px = cx + (a * ux + b * vx + height * nx) * near;
         py = cy + (a * uy + b * vy + height * ny) * near;
       };
@@ -153,7 +170,7 @@ export function drawLayers(
       const tile = (ca: number, cb: number, half: number, rise: number) => {
         ctx.beginPath();
         for (const [a, b, da, db] of CORNERS) {
-          const outer = Number(ca === a) + Number(cb === b);
+          const outer = Number(ca === a * outermost) + Number(cb === b * outermost);
           const round = (outer === 2 ? ROUND.corner : outer === 1 ? ROUND.edge : ROUND.inner) * half;
           const [x, y] = [ca + a * half, cb + b * half];
           // Round the corner, from the side that leads to it to the side it leads to.
@@ -169,8 +186,8 @@ export function drawLayers(
 
       if (isInside) {
         ctx.fillStyle = mix(INSIDE, shade * 0.8);
-        for (const a of layers) {
-          for (const b of layers) {
+        for (const [a] of layers) {
+          for (const [b] of layers) {
             tile(a, b, TOP, 0);
             ctx.fill();
           }
@@ -196,8 +213,8 @@ export function drawLayers(
         made.addColorStop(1, mix(COLOURS[colour], shade * 0.9));
         return (inks[colour] = made);
       };
-      for (const { sticker, at } of tiles) {
-        if (Math.floor(sticker / 9) !== face) continue;
+      for (const { sticker, face: own, at } of tiles) {
+        if (own !== face) continue;
         if (!isEnd && (at[axis] < from || at[axis] > to)) continue;
         tile(at[u], at[v], FOOT, -RISE);
         ctx.fillStyle = mix(COLOURS[stickers[sticker]], shade * 0.62);
@@ -213,13 +230,13 @@ export function drawLayers(
 /** A soft shadow on the ground, so the cube does not hang in the air. It is the same however the cube is turned. */
 export function drawShadow(ctx: Ink, view: CubeAngle, cx: number, cy: number, size: number, cube: CubeSize = 3) {
   if (view.x >= -8) return;
-  const { half, widest } = SHAPES[cube];
+  const { half, widest, distance } = SHAPES[cube];
   const scale = size / widest;
   const tip = (view.x * Math.PI) / 180;
   const reach = 1.75 * half * scale;
   const [, y, z] = turned([0, half + 0.12, 0], 0, tip);
   ctx.save();
-  ctx.translate(cx, cy + (y * scale * DISTANCE) / (DISTANCE - z));
+  ctx.translate(cx, cy + (y * scale * distance) / (distance - z));
   ctx.scale(1, Math.sin(-tip));
   const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
   for (let part = 0; part <= 1; part += 0.125) {
@@ -236,13 +253,23 @@ const HOVER = 0.1;
 const REACH = 1.02;
 const ARROW_STEPS = 36;
 
+/** What an arrow goes round. */
+export interface Band {
+  axis: 0 | 1 | 2;
+  way: 1 | -1;
+  /** Where its middle is along the axis, in small cubes. */
+  place: number;
+  /** Half as wide as the arrow is. */
+  wide: number;
+}
+
 /**
  * An arrow round the layer that is to be turned, over the two sides of it that can be seen. `grown` is how
  * much of it is there already, from 0 to 1. A half turn has two heads.
  */
 export function drawArrow(
   ctx: Ink,
-  { axis, layer, way }: LayerTurn,
+  { axis, way, place, wide }: Band,
   isHalf: boolean,
   view: CubeAngle,
   cx: number,
@@ -252,8 +279,10 @@ export function drawArrow(
   grown = 1,
   cube: CubeSize = 3,
 ) {
-  const { half, widest } = SHAPES[cube];
+  const { half, widest, distance } = SHAPES[cube];
   const scale = size / widest;
+  /** On a puzzle of more pieces, each is smaller on screen. */
+  const more = Math.max(1, half / 1.5);
   const [tip, spin] = [(view.x * Math.PI) / 180, (view.y * Math.PI) / 180];
   const seen = (p: Point) => turned(turned(p, 1, spin), 0, tip);
   const [ex, ey, ez] = AXES.map(seen);
@@ -263,8 +292,6 @@ export function drawArrow(
   const middle = Math.atan2(toEye[around[1]], toEye[around[0]]);
   // Going on from the first axis to the second is clockwise for x and z, seen from their positive end.
   const direction = way * (axis === 1 ? -1 : 1);
-  const place = (layer ?? 0) * (cube === 2 ? 0.5 : 1);
-  const wide = layer === null ? 0.42 : Math.abs(layer) === 0.5 ? 0.62 : 0.21;
 
   const project = (angle: number, off: number) => {
     const [c, s] = [Math.cos(angle), Math.sin(angle)];
@@ -275,7 +302,7 @@ export function drawArrow(
     p[around[0]] = c * out;
     p[around[1]] = s * out;
     const [x, y, z] = seen(p);
-    const near = (scale * DISTANCE) / (DISTANCE - z);
+    const near = (scale * distance) / (distance - z);
     return [cx + x * near, cy + y * near];
   };
   const from = middle - direction * REACH;
@@ -286,7 +313,7 @@ export function drawArrow(
     const neck = Math.max(0, 1 - head / (end - start));
     const edge = (off: number) =>
       Array.from({ length: ARROW_STEPS + 1 }, (_, i) => project(at(tail ? (neck * i) / ARROW_STEPS : neck), off));
-    const points = [...edge(wide), project(at(neck), wide + 0.24), project(at(1), 0), project(at(neck), -wide - 0.24), ...edge(-wide).reverse()];
+    const points = [...edge(wide), project(at(neck), wide + 0.24 * more), project(at(1), 0), project(at(neck), -wide - 0.24 * more), ...edge(-wide).reverse()];
     points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.closePath();
   };
@@ -295,7 +322,7 @@ export function drawArrow(
   outline(0, length, true);
   if (isHalf && grown > 0.6) outline(0, length - head * 0.9, false);
   ctx.lineJoin = 'round';
-  ctx.lineWidth = scale * 0.11;
+  ctx.lineWidth = scale * 0.11 * more;
   ctx.strokeStyle = 'rgb(8 10 14 / 0.85)';
   ctx.stroke();
   ctx.fillStyle = colour;

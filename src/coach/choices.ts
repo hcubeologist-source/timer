@@ -24,7 +24,7 @@ const DEFAULTS: Choices = {
   colours: [0],
   // Few people begin on the same side every time.
   sides: [...SIDE_COLOURS],
-  sets: { '333': setsAt('333', 'full'), '222': setsAt('222', 'cll'), pyram: setsAt('pyram', 'layer') },
+  sets: { '333': setsAt('333', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'layer') },
   unknown: [],
   covered: false,
   help: 'guide',
@@ -45,7 +45,7 @@ export function readChoices(value: unknown): Choices {
   return {
     colours: colours.length > 0 ? colours : DEFAULTS.colours,
     sides: sides.length > 0 ? sides : DEFAULTS.sides,
-    sets: { '333': setsOf('333'), '222': setsOf('222'), pyram: setsOf('pyram') },
+    sets: { '333': setsOf('333'), '222': setsOf('222'), '444': setsOf('444'), pyram: setsOf('pyram') },
     unknown: list(given.unknown).filter((name) => typeof name === 'string'),
     covered: given.covered === true,
     help: ['guide', 'hint', 'off'].includes(given.help as string) ? (given.help as Choices['help']) : DEFAULTS.help,

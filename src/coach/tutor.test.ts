@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { applyAlg, applyTurn, faceTurn, SOLVED, type Stickers } from '../core/cube3';
+import { applyAlg4, SOLVED4 } from '../core/cube4';
 import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
 import { QUICK } from '../core/quickSolvers';
 import { scramblePyraminx } from '../core/smallPuzzles';
@@ -110,7 +111,7 @@ test('one wrong turn is taken back, and a few lead to a new way from there', asy
 test.each(['guide', 'hint'] as const)('is never done before the cube is solved, with help: %s', async (help) => {
   const sets = LEVELS['333'][4].sets.slice();
   for (const scramble of SCRAMBLES) {
-    const l = lessonOn(scramble, { help, sets: { '333': sets, '222': [], pyram: [] } });
+    const l = lessonOn(scramble, { help, sets: { '333': sets, '222': [], '444': [], pyram: [] } });
     await l.tutor.start('333', scramble);
     l.begin();
     const { lesson } = l.get();
@@ -269,6 +270,25 @@ test('a 2x2 has solutions too', async () => {
   expect(l.get().plans.length).toBeGreaterThan(0);
   l.tutor.goTo(1000);
   expect(l.get().lesson!.state.get().done).toBe(l.get().lesson!.moves.length);
+});
+
+test('goes through a 4x4, step by step, with a turn of the upper half to and fro', async () => {
+  const scramble = "Rw' U2 F Uw R2 Fw' D L Uw2 B' Rw F2 Uw' R D2 Fw2 L' U Rw2 B Uw R' Fw D' L2 Uw' F' Rw D B2";
+  const l = lessonOn(scramble, { spoken: true });
+  await l.tutor.start('444', scramble);
+  const lesson = l.tutor.state.get().lesson!;
+  expect(lesson.cubes[0].join()).toBe(applyAlg4(SOLVED4, scramble).join());
+  for (const step of lesson.steps) {
+    const at = lesson.starts[lesson.step];
+    for (let k = 1; k <= step.moves.length; k++) l.tutor.goTo(at + k, lesson.step);
+    while (!lesson.isStill) expect(lesson.advance(400).angles).toHaveLength(4);
+    expect(lesson.advance(0).stickers.join()).toBe(lesson.cubes[at + step.moves.length].join());
+    l.tutor.next();
+  }
+  expect(lesson.isOver).toBe(true);
+  expect(lesson.cubes.at(-1)!.every((colour, i, all) => colour === all[i - (i % 16)])).toBe(true);
+  expect(l.said.join()).toMatch(/wide/);
+  expect(l.said.join()).not.toMatch(/undefined/);
 });
 
 test('goes through a Pyraminx, step by step', async () => {

@@ -1,5 +1,6 @@
 import { solveCfop, type Search } from './cfop';
 import { fromColours, isRotation } from './cube';
+import { solveFour } from './fourByFour';
 import { listsOf } from './lists';
 import type { Answer, Plan, Question } from './plan';
 import { solvePyraminx } from './pyraminx';
@@ -29,6 +30,7 @@ const cheapest = (plans: (Plan | null)[]) =>
  */
 export function answer(question: Question): Answer {
   if (question.event === 'pyram') return solvePyraminx(question);
+  if (question.event === '444') return solveFour(question);
   const { event, cube: colours, colours: bottoms, sets, unknown, hold } = question;
   const cube = fromColours(colours);
   if (!cube) throw new Error('No cube looks like this');

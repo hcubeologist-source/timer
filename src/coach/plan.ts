@@ -3,7 +3,7 @@ import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
   event: CoachEvent;
-  /** The colours as they are now: faces in the order URFDLB, or the stickers of a Pyraminx. */
+  /** The colours as they are now: faces in the order URFDLB, 96 of them for a 4x4, or the stickers of a Pyraminx. */
   cube: Stickers;
   /** Colours to build on, as faces. */
   colours: readonly number[];
@@ -31,6 +31,12 @@ export interface Facts {
   stuck?: boolean;
   /** The piece that is home already, when only the other one goes in, and the open slot that makes room for it. */
   keyhole?: { home: 'corner' | 'edge'; through: string };
+  /** 4x4: how many came before it of the same kind. */
+  before?: number;
+  /** 4x4: the last of its kind. */
+  isLast?: boolean;
+  /** 4x4: the upper half is still turned after it. */
+  isTurned?: boolean;
   /** One look does what usually takes two. */
   skips?: 'oll' | 'edges';
 }
@@ -42,7 +48,7 @@ export interface Spot {
 
 export interface PlanStep {
   /** `hold` is turning the whole puzzle before the first turn. */
-  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer' | 'tips' | 'v' | 'edge';
+  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer' | 'tips' | 'v' | 'edge' | 'centre' | 'cross-edge' | 'edges' | 'parity';
   /** Its place among the parts of a solve, for the colour. -1 for none of them. */
   part: number;
   name: string;
@@ -54,6 +60,8 @@ export interface PlanStep {
   moves: string[];
   /** Colours of the pair, as faces. */
   colours?: number[];
+  /** 4x4: the centres or edges that are done in it, each by its colours. */
+  pieces?: number[][];
   /** What it takes in beats, looking included. See judge.ts. */
   cost?: number;
   facts: Facts;

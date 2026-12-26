@@ -18,7 +18,7 @@ const isSolved = (cube: Stickers, event: CoachEvent) =>
 const held = (cube: Stickers, plan: Plan) => applyAlg(cube, HOLDS[plan.hold].name);
 const follow = (cube: Stickers, plan: Plan) =>
   plan.steps.map(((now) => ({ moves }) => (now = applyAlg(now, moves.join(' '))))(held(cube, plan)));
-const ask = (event: CoachEvent, own: Partial<Question> = {}) => {
+const ask = (event: '333' | '222', own: Partial<Question> = {}) => {
   const cube = applyAlg(SOLVED, QUICK[event]());
   return { cube, ...answer({ event, cube, colours: [3], sets: LEVELS[event][0].sets, unknown: [], ...own }) };
 };

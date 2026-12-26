@@ -1,8 +1,10 @@
-import { pieceAt } from '../core/cube3';
+import { pieceAt, type Stickers } from '../core/cube3';
+import { applyTurn4, asCube3, parseAlg4, SOLVED4 } from '../core/cube4';
 import { FACES } from '../core/cubeNet';
 import { PYRAMINX_SPOTS } from '../core/pyraminx';
 import { after, movesOf, split, undone, uprightAfter, type Cube } from './cube';
-import { isPyraminx, isSmall, looksOf, type ListId } from './lists';
+import { upright } from './guide';
+import { is4x4, isPyraminx, isSmall, looksOf, type ListId } from './lists';
 import { pyraminxCase } from './pyraminx';
 
 /*
@@ -23,6 +25,10 @@ export function caseOf(alg: string): Cube {
   const moves = movesOf(split(alg));
   return undone(after(moves, uprightAfter(moves).moves));
 }
+
+/** The same for a 4x4, by its colours. */
+const bigCaseOf = (alg: string): Stickers =>
+  upright(asCube3(parseAlg4(alg).reverse().reduce((cube, turn) => applyTurn4(cube, { ...turn, way: turn.way === 1 ? -1 : 1 }), SOLVED4))!);
 
 type Point = [number, number];
 const quad = (points: Point[]) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}z`;
@@ -75,6 +81,11 @@ export function pictureOf(list: ListId, alg: string): [string, string][] {
   const fill = (colour: string, d: string) => paths.set(colour, (paths.get(colour) ?? '') + d);
   if (isPyraminx(list)) {
     pyraminxCase(alg).forEach((colour, place) => fromAbovePyraminx[place] && fill(FACES[colour], fromAbovePyraminx[place]));
+    return [...paths];
+  }
+  if (is4x4(list)) {
+    const cube = bigCaseOf(alg);
+    for (const [place, d] of ABOVE[3]) fill(COLOUR_OF[cube[place]], d);
     return [...paths];
   }
   const cube = caseOf(alg);

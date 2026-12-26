@@ -1,13 +1,15 @@
 import { opposite, type Stickers } from '../core/cube3';
 import { pyraminxSides } from '../core/pyraminx';
 import type { Plan, PlanStep } from './plan';
+import { isRotation } from './cube';
 import { SETS, type CoachEvent } from './sets';
 
 /* What the coach says about a solution, in plain words. */
 
 export const COLOURS = ['white', 'red', 'green', 'yellow', 'orange', 'blue'];
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-const NUMBERS = ['no', 'one', 'two', 'three', 'four'];
+const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+const named = (faces: readonly number[]) => faces.map((face) => COLOURS[face]).join(' and ');
 
 export function titleOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
   const bottom = COLOURS[plan.bottom];
@@ -16,6 +18,14 @@ export function titleOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
       return `${capital(bottom)} ${step.name === 'Cross' ? 'cross' : 'x-cross'}`;
     case 'pair':
       return `${capital(step.colours!.map((face) => COLOURS[face]).join(' and '))} pair`;
+    case 'centre':
+      return `${capital(named(step.pieces!.flat()))} ${step.pieces!.length > 1 ? 'centres' : 'centre'}`;
+    case 'cross-edge':
+      return `${capital(named(step.pieces![0]))} edge`;
+    case 'edges': {
+      const edges = step.pieces!;
+      return edges.length === 1 ? `${capital(named(edges[0]))} edge` : edges.length === 0 ? 'Centres back' : `${capital(NUMBERS[edges.length])} edges`;
+    }
     case 'edge':
       return `${capital(step.colours!.map((face) => COLOURS[face]).join(' and '))} edge`;
     case 'v':
@@ -28,8 +38,6 @@ export function titleOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
   }
 }
 
-/** A 2x2 has nothing that stays where it is, so nobody can say how it is held. */
-export const hasSides = (event: CoachEvent) => event !== '222';
 /** The colours of the sides around a puzzle in the hands, as faces. */
 export function sidesOf(cube: Stickers, event: CoachEvent): { bottom: number; front: number; right: number } {
   if (event !== 'pyram') return { bottom: cube[31], front: cube[22], right: cube[13] };
@@ -44,8 +52,11 @@ export function holdOf(cube: Stickers, event: CoachEvent = '333') {
 
 /** The case as people know it, without the name of the list it is in. */
 export const caseNameOf = (step: PlanStep) =>
-  step.caseName?.replace(/^(Ortega OLL|PBL|CLL|EG-1|EG-2|LEG-1|TCLL[+-]) (\d+)( - )?/, (_, list, number, dash) => `${list} ${number}${dash ? ', ' : ''}`)
+  step.set === '4x4-pll-parity' ? parityName(step.caseName!) : step.caseName?.replace(/^(Ortega OLL|PBL|CLL|EG-1|EG-2|LEG-1|TCLL[+-]) (\d+)( - )?/, (_, list, number, dash) => `${list} ${number}${dash ? ', ' : ''}`)
     .replace(/^OLL (\d+) - /, 'OLL $1, ');
+
+/** A PLL with parity by the letters people know it by. */
+export const parityName = (name: string) => name.replace(/( Parity)? - .*$/, '');
 
 function pairReason({ facts, moves, set }: PlanStep): string {
   const { corner, edge, slot, stuck, skips, keyhole } = facts;
@@ -77,6 +88,32 @@ function startReason({ facts, name, moves }: PlanStep, bottom: string): string {
   return `${what} ${moves.length <= shortest ? `${turns}, the fewest there are.` : `${turns}. ${shortest} would do, but leave more to do afterwards.`}`;
 }
 
+/** The steps that make a 3x3 of a 4x4. */
+function bigReason({ id, name, facts, pieces }: PlanStep, plan: Pick<Plan, 'bottom'>): string {
+  const { before = 0, isLast, isTurned } = facts;
+  const cross = COLOURS[plan.bottom];
+  if (id === 'centre' && name === 'Centre') {
+    return before === 0
+      ? 'The four pieces in the middle of a side belong together. On a 4x4 they can move, so they come first.'
+      : `It goes opposite ${COLOURS[opposite(pieces![0][0])]}, which stays whole.`;
+  }
+  if (id === 'centre') {
+    if (pieces!.length > 1) return 'When one of the last two comes right, so does the other.';
+    return before === 0
+      ? `It goes where it matches the edge of the cross beside it. Only the top and the layers on the right turn, so the ${cross} cross stays on the left.`
+      : 'It goes between the centres it belongs to. What is done comes apart and comes back.';
+  }
+  if (id === 'cross-edge') {
+    if (before === 0) return `Two pieces with the same colours make one edge. It goes beside the ${cross} centre, which is on the left now.`;
+    return isLast ? `The last edge of the ${cross} cross goes into the gap. The centres are whole again at the end.` : `It goes beside the ${cross} centre too, in the order the centres have round the cube.`;
+  }
+  if (pieces!.length === 0) return 'The layers turn back until every centre is whole.';
+  const starts = before === 0 ? `Now the ${cross} cross goes underneath. ` : '';
+  if (isTurned) return `${starts}Two halves of an edge meet in the middle and are taken out to the top. The centres can wait.`;
+  if (isLast) return `${starts}The last halves meet, and the centres are whole again. From here on it is solved like a 3x3.`;
+  return `${starts}Halves of an edge meet in the middle and are taken out to the top, and the centres are whole again.`;
+}
+
 function crossReason({ facts, moves }: PlanStep): string {
   const turns = moves.filter((move) => !'xyz'.includes(move[0])).length;
   const { shortest = turns, extra = 0 } = facts;
@@ -89,7 +126,7 @@ function crossReason({ facts, moves }: PlanStep): string {
 
 /** Something to go on for somebody who wants to find the step themselves. */
 export const hintFor = (step: PlanStep, plan: Pick<Plan, 'bottom'>): string =>
-  step.part === 0 ? `Starts with ${step.moves[0]}.` : reasonOf(step, plan);
+  step.part === 0 ? `Starts with ${step.moves.find((move) => !isRotation(move)) ?? step.moves[0]}.` : reasonOf(step, plan);
 
 /** Why this step, and what to look for. It gives nothing away about the moves. */
 export function reasonOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
@@ -105,6 +142,7 @@ export function reasonOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
     if (stuck) return `It is in its place at the ${slot}, but the wrong way round. So it comes out and goes in again.`;
     return `It is ${edge!.where}${edge!.hidden ? ', out of sight' : ''}. Goes in at the ${slot}.`;
   }
+  if (step.id === 'centre' || step.id === 'cross-edge' || step.id === 'edges') return bigReason(step, plan);
   if (step.id === 'cross') return crossReason(step);
   if (step.id === 'pair') return pairReason(step);
   switch (step.name) {
@@ -114,6 +152,12 @@ export function reasonOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
       return `All of ${COLOURS[plan.bottom]} on one side, with the colours round it matching.`;
     case 'Layer but one':
       return 'Three corners right and the fourth in its place, but twisted.';
+    case 'OLL parity':
+      return 'An odd number of edges on top is the wrong way up. A 3x3 never has that, so it is put right before OLL.';
+    case 'PLL parity':
+      return 'Two edges have changed places, which a 3x3 never has. This swaps two of them, and what is left then is an ordinary PLL.';
+    case 'PLL with parity':
+      return 'Two edges have changed places, which a 3x3 never has. This puts that and the rest of PLL right at once.';
     case 'OLL edges':
       return `First look: a ${top} cross on top.`;
     case 'OLL corners':
@@ -182,9 +226,23 @@ const PYRAMINX_SIDES: Record<string, [string, string]> = {
   '[L]': ['Turn everything about the left corner, the front goes down', 'Turn everything about the left corner, the front goes up'],
   '[B]': ['Roll the whole puzzle to the left', 'Roll the whole puzzle to the right'],
 };
+/** On a 4x4, the layer that turns alone when there is a number before the letter. */
+const BESIDE: Record<string, string> = {
+  R: 'Only the layer beside the right side', L: 'Only the layer beside the left side', U: 'Only the layer under the top',
+  D: 'Only the layer above the bottom', F: 'Only the layer behind the front', B: 'Only the layer before the back',
+};
+const partsOf = (move: string) => /^(\d?)([a-z])(w?)(.*)$/i.exec(move)!.slice(1);
+function describeBig(move: string): string {
+  const [count, letter, wide, way] = partsOf(move);
+  const key = wide ? letter.toLowerCase() : letter;
+  const text = way === '2' ? `${HALF[key]}, half a turn` : SIDES[key][way === "'" ? 1 : 0];
+  if (count && !wide) return text.replace(HALF[letter], BESIDE[letter]);
+  return text.replace('Two', count === '3' ? 'Three' : 'Two').replace(/^Middle( layer)?/, 'Both middle layers');
+}
+
 /** A move for somebody who does not read the letters yet. */
 export const describe = (move: string, event: CoachEvent = '333') =>
-  event === 'pyram' ? PYRAMINX_SIDES[move.replace("'", '')][move.endsWith("'") ? 1 : 0] : move[1] === '2' ? `${HALF[move[0]]}, half a turn` : SIDES[move[0]][move[1] === "'" ? 1 : 0];
+  event === '444' ? describeBig(move) : event === 'pyram' ? PYRAMINX_SIDES[move.replace("'", '')][move.endsWith("'") ? 1 : 0] : move[1] === '2' ? `${HALF[move[0]]}, half a turn` : SIDES[move[0]][move[1] === "'" ? 1 : 0];
 
 /** Letters as they are said aloud. */
 export const spell = (moves: readonly string[], event: CoachEvent = '333') =>
@@ -193,6 +251,10 @@ export const spell = (moves: readonly string[], event: CoachEvent = '333') =>
       const letter = move.replace(/[^a-z]/gi, '');
       const isTip = 'ulrb'.includes(letter);
       return `${move[0] === '[' ? 'whole puzzle ' : ''}${letter.toUpperCase()}${isTip ? ' tip' : ''}${move.endsWith("'") ? ' prime' : ''}`;
+    }
+    if (event === '444') {
+      const [count, letter, wide, way] = partsOf(move);
+      return `${wide ? (count === '3' ? 'triple wide ' : 'wide ') : count ? 'inner ' : ''}${letter.toUpperCase()}${way === '2' ? ' 2' : way ? ' prime' : ''}`;
     }
     const letter = move[0] === move[0].toUpperCase() ? move[0] : 'xyz'.includes(move[0]) ? move[0].toUpperCase() : `wide ${move[0].toUpperCase()}`;
     return letter + (move[1] === '2' ? ' 2' : move[1] === "'" ? ' prime' : '');

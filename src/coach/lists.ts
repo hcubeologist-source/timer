@@ -15,8 +15,9 @@ export interface Case {
 }
 
 const lists = data as Record<ListId, string[][]>;
+export const is4x4 = (list: ListId): list is '4x4-oll-parity' | '4x4-pll-parity' => list.startsWith('4x4');
 /** The lists for cubes of 2 and 3. */
-export const LIST_IDS = (Object.keys(data) as ListId[]).filter((list) => !isPyraminx(list));
+export const LIST_IDS = (Object.keys(data) as ListId[]).filter((list) => !isPyraminx(list) && !is4x4(list));
 export function isPyraminx(list: ListId): list is 'pyraminx-last-layer' | 'pyraminx-l4e' {
   return list.startsWith('pyraminx');
 }

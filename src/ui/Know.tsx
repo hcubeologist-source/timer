@@ -1,10 +1,10 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { App } from '../app';
 import { choices, choose, know } from '../coach/choices';
-import { caseId, casesOf, listsOf, type Case, type ListId } from '../coach/lists';
+import { caseId, casesOf, is4x4, listsOf, type Case, type ListId } from '../coach/lists';
 import { pictureOf } from '../coach/pictures';
 import { basics, COACH_EVENTS, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
-import { COLOURS } from '../coach/words';
+import { COLOURS, parityName } from '../coach/words';
 import { count } from '../core/count';
 import { FACES } from '../core/cubeNet';
 import { Segments, Switch } from './Controls';
@@ -30,6 +30,7 @@ const ABOUT: Partial<Record<SetId, string>> = {
   'leg-1': 'EG-1 with the matching pair on the left',
   tcll: 'From a layer with one corner twisted',
   'pyraminx-l4e': 'The last four edges at once, straight after the V',
+  '4x4-pll-parity': 'PLL and parity at once. Without it, parity goes first and PLL after it',
 };
 
 const useKnown = () => {
@@ -47,8 +48,10 @@ function useColours(event: CoachEvent) {
     ? { own: sides, all: [3, 2, 5, 1], set: (sides: number[]) => choose({ sides }) }
     : { own: colours, all: [0, 3, 2, 5, 1, 4], set: (colours: number[]) => choose({ colours }) };
 }
-const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '222': 'First colour', pyram: 'First side' };
+const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '222': 'First colour', '444': 'Cross colour', pyram: 'First side' };
 
+/** Whether it ends with OLL and PLL. */
+const isLikeThree = (event: CoachEvent) => event === '333' || event === '444';
 /** What everything else falls back on, where there is only one way to do it. */
 const BASIC: Partial<Record<CoachEvent, { name: string; about: string }>> = {
   '222': { name: 'Ortega', about: 'A face, then OLL and PBL. For when nothing else fits.' },
@@ -61,12 +64,12 @@ export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
   const { own: colours } = useColours(event);
   const own = sets[event];
   const extra = OPTIONAL[event].filter((set) => own.includes(set) && set !== 'full-oll' && set !== 'full-pll').map((set) => SETS[set]);
-  const main = event === '333' ? [own.includes('full-oll') ? 'Full OLL' : '2-look OLL', own.includes('full-pll') ? 'full PLL' : '2-look PLL'] : [BASIC[event]!.name];
+  const main = isLikeThree(event) ? [own.includes('full-oll') ? 'Full OLL' : '2-look OLL', own.includes('full-pll') ? 'full PLL' : '2-look PLL'] : [BASIC[event]!.name];
   const lists = own.flatMap(listsOf);
   const missing = unknown.filter((id) => lists.includes(id.slice(0, id.indexOf(':')) as ListId)).length;
   return (
     <button className="know-button" onClick={() => app.open({ type: 'know' })}>
-      <span className="know-colours" aria-label={`${event === '333' ? 'Cross' : 'Starts'} on ${listOfWords(colours.map((face) => COLOURS[face]))}`}>
+      <span className="know-colours" aria-label={`${isLikeThree(event) ? 'Cross' : 'Starts'} on ${listOfWords(colours.map((face) => COLOURS[face]))}`}>
         {colours.map((face) => <i key={face} data-face={FACES[face]} />)}
       </span>
       <span className="grow">
@@ -122,7 +125,7 @@ export function Know({ event }: { event: CoachEvent }) {
           ))}
         </div>
       </section>
-      {event === '333' ? (
+      {isLikeThree(event) ? (
         ([['OLL', '2-look-oll', 'full-oll'], ['PLL', '2-look-pll', 'full-pll']] as const).map(([name, basic, full]) => {
           const isFull = own.includes(full);
           return (
@@ -144,7 +147,7 @@ export function Know({ event }: { event: CoachEvent }) {
           {casesButton(basics(event)[0])}
         </section>
       )}
-      <h3>{event === '333' ? 'Only if you know them' : 'More sets'}</h3>
+      <h3>{isLikeThree(event) ? 'Only if you know them' : 'More sets'}</h3>
       <ul className="know-extras">
         {extras.map((set) => (
           <li key={set}>
@@ -161,7 +164,7 @@ export function Know({ event }: { event: CoachEvent }) {
   );
 }
 
-const shortName = (name: string) => name.replace(/^OLL \d+ - /, '').replace(/^(Ortega OLL|PBL|CLL|EG-1|EG-2|LEG-1|TCLL[+-]) \d+ - /, '').replace(/^(ZBLL|COLL|VLS|WV|SV) /, '').replace(/ Edges$/, '');
+const shortName = (name: string, list: ListId) => is4x4(list) ? parityName(name) : name.replace(/^OLL \d+ - /, '').replace(/^(Ortega OLL|PBL|CLL|EG-1|EG-2|LEG-1|TCLL[+-]) \d+ - /, '').replace(/^(ZBLL|COLL|VLS|WV|SV) /, '').replace(/ Edges$/, '');
 
 export function CasePicture({ list, alg }: { list: ListId; alg: string }) {
   const paths = useMemo(() => pictureOf(list, alg), [list, alg]);
@@ -212,7 +215,7 @@ function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
                 return (
                   <button key={name} aria-pressed={!out.has(id)} title={algs[0]} onClick={() => know([id], out.has(id))}>
                     <CasePicture list={list} alg={algs[0]} />
-                    <span>{shortName(name)}</span>
+                    <span>{shortName(name, list)}</span>
                   </button>
                 );
               })}

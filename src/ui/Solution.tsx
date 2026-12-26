@@ -4,7 +4,7 @@ import type { Course } from '../coach/course';
 import type { Plan, PlanStep, Style } from '../coach/plan';
 import { SETS, type CoachEvent } from '../coach/sets';
 import type { Tutor } from '../coach/tutor';
-import { caseNameOf, hasSides, holdOf, titleOf } from '../coach/words';
+import { caseNameOf, holdOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
 import { FACES } from '../core/cubeNet';
 import { Switch } from './Controls';
@@ -28,7 +28,7 @@ export const Ways = ({ plans, plan, onPick }: { plans: Plan[]; plan: Plan; onPic
 /** What is awkward about it, in one line. */
 function awkward(plan: Plan, event: CoachEvent): string {
   const moves = plan.steps.flatMap((step) => step.moves);
-  const of = (letters: string) => moves.filter((move) => letters.includes(move[0])).length;
+  const of = (letters: string) => moves.filter((move) => letters.includes(move.replace(/^\d/, '')[0])).length;
   if (event === 'pyram') {
     const [turns, backs] = [plan.rotations, of('B')];
     const parts = [...(turns > 0 ? [count(turns, 'turn') + ' of the whole puzzle'] : []), ...(backs > 0 ? [count(backs, 'B turn')] : [])];
@@ -39,9 +39,13 @@ function awkward(plan: Plan, event: CoachEvent): string {
 }
 
 export const Piece = ({ step }: { step: PlanStep }) =>
-  step.colours ? (
-    <span className="piece" aria-hidden="true">
-      {step.colours.map((face) => <i key={face} data-face={FACES[face]} />)}
+  step.pieces || step.colours ? (
+    <span className="pieces" aria-hidden="true">
+      {(step.pieces ?? [step.colours!]).map((colours) => (
+        <span className="piece" key={colours.join()}>
+          {colours.map((face) => <i key={face} data-face={FACES[face]} />)}
+        </span>
+      ))}
     </span>
   ) : null;
 
@@ -71,14 +75,15 @@ export function Steps({ tutor, lesson, follows, onLook }: { tutor: Tutor; lesson
         {steps.map((step, i) => {
           const much = shown[i];
           const name = much > 0 && step.id !== 'pair' ? caseNameOf(step) : undefined;
-          const small = step.id === 'hold' && hasSides(event) ? holdOf(lesson.cubes[starts[1]], event) : name;
+          const held = step.id === 'hold' ? lesson.heldAt(starts[1]) : null;
+          const small = held ? holdOf(held, event) : name;
           const isNow = i === now;
           return (
             <li key={i} data-part={step.part} data-now={isNow}>
               <button onClick={() => goTo(i)} aria-current={isNow ? 'step' : undefined}>
                 <span className="step-name">
                   {much > 0 ? titleOf(step, plan) : coveredTitle(step)}
-                  {much > 0 && <Piece step={step} />}
+                  {much > 0 && <> <Piece step={step} /></>}
                   {small && <small>{small}</small>}
                 </span>
                 <span className="words">

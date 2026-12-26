@@ -6,7 +6,7 @@ import { holdWith } from '../coach/guide';
 import type { Course } from '../coach/course';
 import { basics } from '../coach/sets';
 import { FEW_WRONG, type Tutor } from '../coach/tutor';
-import { caseNameOf, describe, hasSides, hintFor, reasonOf, titleOf } from '../coach/words';
+import { caseNameOf, describe, hintFor, reasonOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
 import { applyTurn, HOLDS, SOLVED } from '../core/cube3';
 import { HoldCard } from './HoldCard';
@@ -92,11 +92,12 @@ export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; les
   const name = much > 0 ? caseNameOf(step) : undefined;
   const canForget = much === 2 && step.caseId && step.set && !basics(event).includes(step.set);
   const next = isStepDone ? undefined : moves[done];
+  const held = isOver ? null : lesson.heldAt(done);
 
   return (
     <>
       <div className="stage-cube">
-        {hasSides(event) && !isOver && <HoldCard cube={lesson.cubes[done]} event={event} goesBy={step.id === 'hold' && !isStepDone ? 'top' : 'bottom'} />}
+        {held && <HoldCard cube={held} event={event} goesBy={step.id === 'hold' && !isStepDone ? 'top' : 'bottom'} />}
         <LessonCube lesson={lesson} hasArrow={!isOver && much === 2 && (follows || !isStepDone)} isLive={follows} />
       </div>
       <div className="now" data-part={isOver ? undefined : step.part}>
@@ -113,7 +114,7 @@ export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; les
         ) : (
           <>
             <header>
-              <h2>{much > 0 ? titleOf(step, plan) : coveredTitle(step)}{much > 0 && <Piece step={step} />}</h2>
+              <h2>{much > 0 ? titleOf(step, plan) : coveredTitle(step)}{much > 0 && <> <Piece step={step} /></>}</h2>
               <span className="muted">Step {now + 1} of {steps.length}{name ? `. ${name}` : ''}</span>
             </header>
             <div className="now-moves" data-covered={much < 2}>

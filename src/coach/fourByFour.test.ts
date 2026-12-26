@@ -1,0 +1,131 @@
+import { expect, test } from 'vitest';
+import { applyAlg, HOLDS, SOLVED } from '../core/cube3';
+import { applyAlg4, asCube3, onCube4, SOLVED4 } from '../core/cube4';
+import { answer } from './coach';
+import { countTurns, isRotation } from './cube';
+import { fourCourse } from './course';
+import { paritiesOf } from './fourByFour';
+import { caseId, casesOf } from './lists';
+import { pictureOf } from './pictures';
+import type { Plan, Question } from './plan';
+import { LEVELS } from './sets';
+import { caseNameOf, describe, holdOf, reasonOf, spell, titleOf } from './words';
+
+const FULL = [...LEVELS['444'][2].sets];
+const PARITY = [...LEVELS['444'][3].sets];
+const TURNS = [...'URFDLB'].flatMap((face) => ['', "'", '2'].flatMap((way) => [face + way, `${face}w${way}`]));
+const scramble = () => Array.from({ length: 45 }, () => TURNS[Math.floor(Math.random() * TURNS.length)]).join(' ');
+const ask = (cube: Uint8Array, change: Partial<Question> = {}): Plan[] =>
+  answer({ event: '444', cube, colours: [0], sets: FULL, unknown: [], ...change }).plans;
+const isWhole = (cube: Uint8Array) => cube.every((colour, i) => colour === cube[i - (i % 16)]);
+
+test('solves every scramble, with whatever somebody knows', () => {
+  for (let i = 0; i < 16; i++) {
+    const cube = applyAlg4(SOLVED4, scramble());
+    const colours = i % 3 ? [i % 6] : [0, 1, 2, 3, 4, 5];
+    const { sets } = LEVELS['444'][i % 4];
+    const plans = ask(cube, { colours, sets });
+    expect(plans[0].style).toBe('easy');
+    for (const plan of plans) {
+      const course = fourCourse(plan, cube);
+      const end = course.cubes.at(-1)!;
+      expect(isWhole(end)).toBe(true);
+      expect(end[3 * 16]).toBe(plan.bottom);
+      expect(colours).toContain(plan.bottom);
+      const moves = plan.steps.flatMap((step) => step.moves);
+      expect(plan.turns).toBe(countTurns(moves));
+      expect(plan.turns).toBeLessThan(210);
+      expect(plan.rotations).toBe(moves.filter(isRotation).length);
+      for (const { set } of plan.steps) if (set && set !== '4x4-oll-parity') expect([...sets, ...plan.fresh]).toContain(set);
+    }
+  }
+});
+
+test('says what is done in a step, and it is', () => {
+  for (let i = 0; i < 8; i++) {
+    const cube = applyAlg4(SOLVED4, scramble());
+    const [plan] = ask(cube);
+    const course = fourCourse(plan, cube);
+    course.steps.forEach((step, at) => {
+      const now = course.cubes[course.starts[at + 1]];
+      const centres = [0, 1, 2, 3, 4, 5].map((face) => new Set([5, 6, 9, 10].map((place) => now[face * 16 + place])));
+      if (step.id === 'centre') {
+        for (const [colour] of step.pieces!) expect(centres.some((own) => own.size === 1 && own.has(colour))).toBe(true);
+      }
+      if (step.id === 'edges') {
+        expect(step.pieces!.length > 0 || step.facts.isLast).toBe(true);
+        expect(centres.every((own) => own.size === 1)).toBe(!step.facts.isTurned);
+        if (step.facts.isLast) expect(asCube3(now)).not.toBeNull();
+      }
+      for (const text of [titleOf(step, plan), reasonOf(step, plan), spell(step.moves, '444'), ...step.moves.map((move) => describe(move, '444'))]) {
+        expect(text).toMatch(/^\S(.*\S)?$/);
+        expect(text).not.toMatch(/undefined|null/);
+      }
+    });
+    // How it is held can only be told once the centres are there, and from then on all the way.
+    const known = course.cubes.map((_, done) => course.heldAt(done) !== null);
+    expect(known[0]).toBe(false);
+    expect(known.lastIndexOf(false)).toBe(known.indexOf(true) - 1);
+    expect(known.indexOf(true)).toBeLessThanOrEqual(course.starts[course.steps.findIndex(({ id }) => id === 'edges')]);
+    const end = course.cubes.at(-1)!;
+    expect(course.heldAt(course.moves.length)!.join()).toBe(Array.from({ length: 54 }, (_, place) => end[Math.floor(place / 9) * 16 + 5]).join());
+    expect(holdOf(course.heldAt(course.moves.length)!)).toMatch(/^White underneath, (red|green|orange|blue) in front$/);
+  }
+});
+
+test('knows both parities', () => {
+  const three = (alg: string) => paritiesOf(asCube3(applyAlg4(SOLVED4, alg))!);
+  const [flip] = casesOf('4x4-oll-parity')[0].algs;
+  const swap = casesOf('4x4-pll-parity')[0].algs[0];
+  expect(three(flip).flipped).toBe(true);
+  expect(three(swap)).toEqual({ flipped: false, swapped: true });
+  for (let i = 0; i < 20; i++) {
+    const alg = Array.from({ length: 20 }, () => TURNS.filter((turn) => !turn.includes('w'))[Math.floor(Math.random() * 18)]).join(' ');
+    expect(paritiesOf(applyAlg(SOLVED, `${alg} x y'`))).toEqual({ flipped: false, swapped: false });
+    expect(three(`${alg} ${swap} ${alg}`).swapped).toBe(true);
+    expect(three(`${alg} ${flip} z`).flipped).toBe(true);
+  }
+});
+
+test('does PLL and parity at once for somebody who knows how, and else shows it as the next level', () => {
+  const swap = casesOf('4x4-pll-parity').find(({ name }) => name.startsWith('Pa'))!;
+  const id = caseId('4x4-pll-parity', swap.name);
+  // Solved but for one case, seen from the cube held the other way up.
+  const undo = swap.algs[0].split(' ').reverse().map((move) => (move.endsWith('2') ? move : move.endsWith("'") ? move.slice(0, -1) : `${move}'`)).join(' ');
+  const cube = applyAlg4(SOLVED4, `x2 ${undo}`);
+  const sets = (plan?: Plan) => plan?.steps.map(({ caseId, name }) => caseId ?? name).join();
+  const [own] = ask(cube, { sets: PARITY });
+  expect(sets(own)).toContain(id);
+  expect(caseNameOf(own.steps.at(-1)!)).toBe('Pa');
+  const [easy, next] = ask(cube);
+  expect(sets(easy)).toContain('PLL parity');
+  expect(sets(next)).toContain(id);
+  expect(next.fresh).toEqual(['4x4-pll-parity']);
+  expect(sets(ask(cube, { sets: PARITY, unknown: [id] })[0])).not.toContain(id);
+});
+
+test('has nothing to say about a solved cube, held any way', () => {
+  for (const { name } of HOLDS) expect(ask(applyAlg4(SOLVED4, name))).toEqual([]);
+  expect(() => ask(SOLVED4.map((colour, i) => (i === 0 ? 1 : colour)))).toThrow('4x4');
+});
+
+test('writes and says turns of several layers', () => {
+  expect(['R', "r'", 'u2', 'M', 'y'].map(onCube4)).toEqual(['R', "3Rw'", '3Uw2', 'M', 'y']);
+  expect(describe("Rw'", '444')).toBe('Two layers on the right down');
+  expect(describe('3Rw', '444')).toBe('Three layers on the right up');
+  expect(describe('3Uw2', '444')).toBe('Three layers on top, half a turn');
+  expect(describe('2R2', '444')).toBe('Only the layer beside the right side, half a turn');
+  expect(describe("2L'", '444')).toBe('Only the layer beside the left side up');
+  expect(describe('M2', '444')).toBe('Both middle layers, half a turn');
+  expect(spell(['Uw', "3Rw'", '2R2', "F'"], '444')).toBe('wide U, triple wide R prime, inner R 2, F prime');
+});
+
+test('draws every case, with yellow on top', () => {
+  const drawn = casesOf('4x4-pll-parity').map(({ algs }) => pictureOf('4x4-pll-parity', algs[0]));
+  for (const paths of drawn) {
+    const cells = (face: string) => paths.find(([own]) => own === face)?.[1].match(/M/g)?.length ?? 0;
+    expect(cells('D')).toBe(9);
+    for (const side of 'RFLB') expect(cells(side)).toBe(3);
+  }
+  expect(new Set(drawn.map((paths) => JSON.stringify(paths))).size).toBe(drawn.length);
+});

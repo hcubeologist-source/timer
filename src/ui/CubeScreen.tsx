@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { still, type Pose } from '../core/replay';
 import { parseAlg, SOLVED, type Stickers } from '../core/cube3';
+import { parseAlg4, SOLVED4, takes4 } from '../core/cube4';
 import { parsePyraminx, PYRAMINX } from '../core/pyraminx';
-import { drawArrow, drawCube, FRONT_VIEW, type CubeAngle, type CubeSize, type Ink } from './cubeCanvas';
+import { drawArrow, drawCube, FRONT_VIEW, type Band, type CubeAngle, type CubeSize, type Ink } from './cubeCanvas';
 import { drawPyraminx, drawPyraminxArrow, PYRAMINX_VIEW } from './pyraminxCanvas';
 
 const RESET_MS = 380;
@@ -25,25 +26,45 @@ interface Look {
   /** The way it is seen at first. */
   view: CubeAngle;
   solved: Stickers;
+  /** How many layers lie along an axis. */
+  layers: number;
   draw(ctx: Ink, pose: Pose, view: CubeAngle, cx: number, cy: number, size: number): void;
   point(ctx: Ink, move: string, view: CubeAngle, cx: number, cy: number, size: number, colour: string, grown: number): void;
 }
+
+/** Half as wide as an arrow is over one layer, over two, and for the whole cube. */
+const WIDTHS = { one: 0.21, two: 0.62, all: 0.42 };
+function bandOf(move: string, size: 2 | 3): Band {
+  const [{ axis, way, layer }] = parseAlg(move);
+  if (layer === null) return { axis, way, place: 0, wide: WIDTHS.all };
+  const isWide = /^[urfdlb]/.test(move);
+  return { axis, way, place: isWide || size === 2 ? layer / 2 : layer, wide: isWide ? WIDTHS.two : WIDTHS.one };
+}
+/** The same on a 4x4, where any layers side by side can turn. */
+function bandOf4(move: string): Band {
+  const [turn] = parseAlg4(move);
+  const { axis, way } = turn;
+  const own = [0, 1, 2, 3].filter((layer) => takes4(turn, layer));
+  if (own.length === 4) return { axis, way, place: 0, wide: 0.56 };
+  return { axis, way, place: (own[0] + own.at(-1)!) / 2 - 1.5, wide: own.length / 2 - 0.24 };
+}
 const cubeLook = (size: CubeSize): Look => ({
   view: FRONT_VIEW,
-  solved: SOLVED,
+  solved: size === 4 ? SOLVED4 : SOLVED,
+  layers: size === 4 ? 4 : 3,
   draw: (ctx, pose, view, cx, cy, across) => drawCube(ctx, pose, view, cx, cy, across, size),
   point: (ctx, move, view, cx, cy, across, colour, grown) => {
-    const [turn] = parseAlg(move);
-    const layer = turn.layer !== null && /^[urfdlb]/.test(move) ? ((turn.layer / 2) as 0.5 | -0.5) : turn.layer;
-    drawArrow(ctx, { ...turn, layer }, move[1] === '2', view, cx, cy, across, colour, grown, size);
+    drawArrow(ctx, size === 4 ? bandOf4(move) : bandOf(move, size), move.endsWith('2'), view, cx, cy, across, colour, grown, size);
   },
 });
 const LOOKS: Record<Shape, Look> = {
   2: cubeLook(2),
   3: cubeLook(3),
+  4: cubeLook(4),
   pyraminx: {
     view: PYRAMINX_VIEW,
     solved: PYRAMINX,
+    layers: 3,
     draw: drawPyraminx,
     point: (ctx, move, ...rest) => drawPyraminxArrow(ctx, parsePyraminx(move)[0], ...rest),
   },
@@ -61,7 +82,7 @@ export class CubeScreen {
   private size = { width: 0, height: 0 };
 
   constructor(private shape: Shape = 3) {
-    this.pose = still(this.look.solved);
+    this.pose = still(this.look.solved, this.look.layers);
     this.angle = { ...this.look.view };
   }
 
@@ -90,7 +111,7 @@ export class CubeScreen {
   setShape(shape: Shape) {
     if (shape === this.shape) return;
     this.shape = shape;
-    this.pose = still(this.look.solved);
+    this.pose = still(this.look.solved, this.look.layers);
     this.angle = { ...this.look.view };
   }
 

@@ -21,6 +21,7 @@
   --part-3: #6a4ce2;
   --part-4: #ee7fac;
   --part-5: #257de0;
+  --part-6: #d2512c;
   --shadow: 0 16px 48px rgb(15 20 27 / 0.18);
 }
 [data-theme='dark'],
@@ -47,6 +48,7 @@
   --part-3: #9887ef;
   --part-4: #e24d8b;
   --part-5: #338ced;
+  --part-6: #c8402e;
   --shadow: 0 16px 48px rgb(0 0 0 / 0.6);
 }
 [data-theme='black'] {
@@ -930,6 +932,9 @@ nav,
 }
 [data-part='4'] {
   --part: var(--part-5);
+}
+[data-part='5'] {
+  --part: var(--part-6);
 }
 .step-bar {
   position: relative;
@@ -1996,11 +2001,19 @@ dialog.wide {
 .step-table [data-now='true'] :is(th, td) {
   background: color-mix(in srgb, var(--part, var(--accent)) 11%, transparent);
 }
+.pieces {
+  display: inline-flex;
+  gap: 6px;
+  vertical-align: -1px;
+}
 .piece {
   display: inline-flex;
   gap: 2px;
   margin-left: 8px;
   vertical-align: -1px;
+}
+.pieces .piece {
+  margin-left: 0;
 }
 .piece i {
   width: 11px;

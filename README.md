@@ -14,7 +14,9 @@ Solves are stored only in your browser. Trainers and algorithm sheets are still 
 
 ## Coach
 
-`src/coach` finds whole solutions for a scramble that a person can turn and learn from, for 3x3 (CFOP), 2x2 and Pyraminx. `fingers.ts` judges how easy moves are for the hands and `judge.ts` how much looking a step takes. The algorithms are in `algs.json`, copied from the author's own algorithm pages with `node scripts/import-algs.mjs <export>`.
+`src/coach` finds whole solutions for a scramble that a person can turn and learn from, for 3x3 (CFOP), 2x2, 4x4 (Yau) and Pyraminx. `fingers.ts` judges how easy moves are for the hands and `judge.ts` how much looking a step takes. The algorithms are in `algs.json`, copied from the author's own algorithm pages with `node scripts/import-algs.mjs <export>`.
+
+For a 4x4, `reduce.ts` makes a 3x3 of it and `fourByFour.ts` hands that to the 3x3 solver, with the two parities a 3x3 never has.
 
 `course.ts` goes through a solution on any puzzle, and `lesson.ts` adds the smart cube for 3x3. `tutor.ts` runs a lesson: it keeps up with a smart cube through `guide.ts`, and asks for a new way when the cube has left the old one. The screen is `src/ui/Coach.tsx`, with the lesson in `LessonView.tsx` and what somebody knows in `Know.tsx`. While it is open nothing is timed.
 

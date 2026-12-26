@@ -22,6 +22,8 @@ export const SETS = {
   tcll: 'TCLL',
   'pyraminx-last-layer': 'Last layer',
   'pyraminx-l4e': 'L4E',
+  '4x4-oll-parity': 'OLL parity',
+  '4x4-pll-parity': 'PLL with parity',
 } as const;
 export type SetId = keyof typeof SETS;
 
@@ -31,7 +33,7 @@ export interface Level {
   sets: readonly SetId[];
 }
 
-export const COACH_EVENTS = ['333', '222', 'pyram'] as const;
+export const COACH_EVENTS = ['333', '222', '444', 'pyram'] as const;
 export type CoachEvent = (typeof COACH_EVENTS)[number];
 export const isCoachEvent = (event: EventId): event is CoachEvent => (COACH_EVENTS as readonly EventId[]).includes(event);
 
@@ -53,6 +55,12 @@ export const LEVELS: Record<CoachEvent, readonly Level[]> = {
     { id: 'eg', sets: ['ortega', 'cll', 'eg-1', 'eg-2'] },
     { id: 'all', sets: ['ortega', 'cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'] },
   ],
+  '444': [
+    { id: 'two-look', sets: TWO_LOOK },
+    { id: 'pll', sets: [...TWO_LOOK, 'full-pll'] },
+    { id: 'full', sets: FULL },
+    { id: 'parity', sets: [...FULL, '4x4-pll-parity'] },
+  ],
   pyram: [
     { id: 'layer', sets: ['pyraminx-last-layer'] },
     { id: 'l4e', sets: ['pyraminx-last-layer', 'pyraminx-l4e'] },
@@ -63,6 +71,7 @@ export const LEVELS: Record<CoachEvent, readonly Level[]> = {
 export const OPTIONAL: Record<CoachEvent, readonly SetId[]> = {
   '333': ['full-oll', 'full-pll', 'keyhole', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'],
   '222': ['cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'],
+  '444': ['full-oll', 'full-pll', '4x4-pll-parity'],
   pyram: ['pyraminx-l4e'],
 };
 export const basics = (event: CoachEvent): readonly SetId[] => LEVELS[event][0].sets;
