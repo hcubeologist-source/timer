@@ -31,6 +31,8 @@ const ABOUT: Partial<Record<SetId, string>> = {
   tcll: 'From a layer with one corner twisted',
   'pyraminx-l4e': 'The last four edges at once, straight after the V',
   'pyraminx-l3e': 'After the V the edge at the back, then the last three at once',
+  'skewb-advanced': 'After the first side everything at once, with sledgehammers and hedgeslammers only',
+  'skewb-ns': 'The same cases with fewer turns, mostly R, r, B and b',
   '4x4-oll-parity': 'OLL and parity at once where there is a case for it. Without it, parity goes first and OLL after it',
   '4x4-pll-parity': 'PLL and parity at once. Without it, parity goes first and PLL after it',
 };
@@ -50,13 +52,14 @@ function useColours(event: CoachEvent) {
     ? { own: sides, all: [3, 2, 5, 1], set: (sides: number[]) => choose({ sides }) }
     : { own: colours, all: [0, 3, 2, 5, 1, 4], set: (colours: number[]) => choose({ colours }) };
 }
-const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '333oh': 'Cross colour', '222': 'First colour', '444': 'Cross colour', pyram: 'First side' };
+const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '333oh': 'Cross colour', '222': 'First colour', '444': 'Cross colour', pyram: 'First side', skewb: 'First side' };
 
 /** Whether it ends with OLL and PLL. */
 const isLikeThree = (event: CoachEvent) => isCube3(event) || event === '444';
 /** What everything else falls back on, where there is only one way to do it. */
 const BASIC: Partial<Record<CoachEvent, { name: string; about: string }>> = {
   '222': { name: 'Ortega', about: 'A face, then OLL and PBL. For when nothing else fits.' },
+  skewb: { name: "Sarah's Intermediate", about: 'One side with everything round it, then the top and then the four centres round the side. For when nothing else fits.' },
   pyram: { name: 'Last layer', about: 'One side with everything round it, then the three edges on top. For when nothing else fits.' },
 };
 
@@ -275,7 +278,7 @@ function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
                 return (
                   <button key={name} aria-pressed={!out.has(id)} title={algs[0]} onClick={() => know([id], out.has(id))}>
                     <CasePicture list={list} alg={algs[0]} />
-                    <span>{shortName(name, list)}</span>
+                    <span>{list === 'skewb-intermediate' && !name.includes('Perm') ? algs[0] : shortName(name, list)}</span>
                   </button>
                 );
               })}

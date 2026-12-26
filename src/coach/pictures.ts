@@ -4,8 +4,9 @@ import { FACES } from '../core/cubeNet';
 import { PYRAMINX_SPOTS, SIDE_COLOURS } from '../core/pyraminx';
 import { after, movesOf, split, undone, uprightAfter, type Cube } from './cube';
 import { upright } from './guide';
-import { is4x4, isPyraminx, isSmall, looksOf, type ListId } from './lists';
+import { is4x4, isPyraminx, isSkewb, isSmall, looksOf, type ListId } from './lists';
 import { pyraminxCase } from './pyraminx';
+import { skewbCase } from './skewb';
 
 /*
  * Small drawings of cases, the way algorithm sheets show them: the top seen from above with the sides
@@ -85,6 +86,29 @@ const flatPyraminx = PYRAMINX_SPOTS.map(({ side, outline }) => {
   return quad(points.map(([x, y]) => [x + (middle[0] - x) * INSET, y + (middle[1] - y) * INSET]));
 });
 
+/** The top of a Skewb with the upper half of the sides around it. */
+const ABOVE_SKEWB: [number, string][] = (() => {
+  const drawn = (points: Point[]) => {
+    const middle = [0, 1].map((i) => points.reduce((sum, point) => sum + point[i] / points.length, 0));
+    return quad(points.map(([x, y]) => [x + (middle[0] - x) * 0.1, y + (middle[1] - y) * 0.1]));
+  };
+  const [from, wide, deep] = [23, 54, 36];
+  const to = from + wide;
+  const top = (points: Point[]) => drawn(points.map(([x, y]) => [from + wide * x, from + wide * y]));
+  // Along a side from left to right as it is seen, and outwards.
+  const sides: [number, (along: number, out: number) => Point][] = [
+    [F, (along, out) => [from + wide * along, to + 1.5 + deep * out]], [R, (along, out) => [to + 1.5 + deep * out, to - wide * along]],
+    [B, (along, out) => [to - wide * along, from - 1.5 - deep * out]], [L, (along, out) => [from - 1.5 - deep * out, from + wide * along]],
+  ];
+  return [
+    [0, top([[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]])],
+    [1, top([[0, 0], [0.5, 0], [0, 0.5]])], [2, top([[1, 0], [1, 0.5], [0.5, 0]])], [3, top([[0, 1], [0, 0.5], [0.5, 1]])], [4, top([[1, 1], [0.5, 1], [1, 0.5]])],
+    ...sides.flatMap(([side, at]): [number, string][] => [
+      [side * 5, drawn([at(0.5, 0), at(1, 0.5), at(0, 0.5)])], [side * 5 + 1, drawn([at(0, 0), at(0.5, 0), at(0, 0.5)])], [side * 5 + 2, drawn([at(1, 0), at(1, 0.5), at(0.5, 0)])],
+    ]),
+  ];
+})();
+
 /** The top of a 4x4 with the sides around it. Its edges are whole, so both halves show the same. */
 const ABOVE4 = (() => {
   const cell = 17;
@@ -130,6 +154,9 @@ function arrowsOf(cube: Stickers): string {
   return lines.join('');
 }
 
+/** Whether the top is done before an algorithm of a Skewb. */
+const isForCentres = (alg: string) => skewbCase(alg).slice(0, 5).every((side) => side === U);
+
 /** One colour of a drawing, a face letter. An empty one is for stickers that say nothing about the case. */
 export type Paint = [face: string, d: string, kind?: 'home' | 'arrows'];
 
@@ -147,6 +174,13 @@ export function pictureOf(list: ListId, alg: string): Paint[] {
       own.set(FACES[colour], (own.get(FACES[colour]) ?? '') + d);
     });
     return [...[...home].map(([face, d]): Paint => [face, d, 'home']), ...paths];
+  }
+  if (isSkewb(list)) {
+    const sides = skewbCase(alg);
+    // Of an algorithm for the top, only the colour of the top matters.
+    const isForTop = list === 'skewb-intermediate' && !isForCentres(alg);
+    for (const [place, d] of ABOVE_SKEWB) fill(isForTop && sides[place] !== U ? '' : COLOUR_OF[sides[place]], d);
+    return [...paths];
   }
   if (is4x4(list)) {
     const cube = bigCaseOf(alg);

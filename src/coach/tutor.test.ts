@@ -111,7 +111,7 @@ test('one wrong turn is taken back, and a few lead to a new way from there', asy
 test.each(['guide', 'hint'] as const)('is never done before the cube is solved, with help: %s', async (help) => {
   const sets = LEVELS['333'][4].sets.slice();
   for (const scramble of SCRAMBLES) {
-    const l = lessonOn(scramble, { help, sets: { '333': sets, '333oh': [], '222': [], '444': [], pyram: [] } });
+    const l = lessonOn(scramble, { help, sets: { '333': sets, '333oh': [], '222': [], '444': [], pyram: [], skewb: [] } });
     await l.tutor.start('333', scramble);
     l.begin();
     const { lesson } = l.get();

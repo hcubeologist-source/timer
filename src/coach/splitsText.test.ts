@@ -20,6 +20,7 @@ const SCRAMBLES: Record<CoachEvent, () => string> = {
   '222': () => Array.from({ length: 12 }, () => pick(['U', 'R', 'F']) + pick(['', "'", '2'])).join(' '),
   '444': () => Array.from({ length: 45 }, () => pick(FACES) + pick(['', "'", '2'])).join(' '),
   pyram: () => [...Array.from({ length: 12 }, () => pick([...'ULRB']) + pick(['', "'"])), 'l', "b'"].join(' '),
+  skewb: () => QUICK.skewb(),
 };
 const setsFor = (event: CoachEvent) => LEVELS[event].at(-1)!.sets;
 const planFor = (event: CoachEvent, scramble: string, more: Partial<Question> = {}): Plan =>
@@ -34,7 +35,7 @@ const solves = (event: CoachEvent, text: string) => {
 };
 const notesIn = (text: string) => text.split('\n').slice(2).map((line) => line.split(' // ')[1]);
 
-test.each(['333', '222', '444', 'pyram'] as const)('a solution to %s that is copied solves the scramble', (event) => {
+test.each(['333', '222', '444', 'pyram', 'skewb'] as const)('a solution to %s that is copied solves the scramble', (event) => {
   for (let i = 0; i < (event === '444' ? 2 : 6); i++) {
     const scramble = SCRAMBLES[event]();
     const cube = SCRAMBLED[event](scramble);

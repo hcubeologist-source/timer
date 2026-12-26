@@ -175,7 +175,7 @@ export function summaryOf(review: Review): string[] {
   return lines;
 }
 
-const FIRST_PART: Partial<Record<CoachEvent, string>> = { '222': 'finished side', '444': 'pair of centres', pyram: 'V' };
+const FIRST_PART: Partial<Record<CoachEvent, string>> = { '222': 'finished side', '444': 'pair of centres', pyram: 'V', skewb: 'finished side' };
 
 /** Why there are no steps to go through. */
 export function whyNoSteps({ method, isSolved, moves }: Review, event: CoachEvent = '333'): string {
@@ -190,6 +190,7 @@ export function whyNoSteps({ method, isSolved, moves }: Review, event: CoachEven
 /** How the puzzle was taken for a solve typed without saying so. `cube` is how it lay after the scramble. */
 export function takenAs(taken: readonly string[], cube: Stickers, event: CoachEvent = '333'): string {
   const isPyraminx = event === 'pyram';
+  if (event === 'skewb') return `Your moves fit once the whole Skewb is turned with ${taken.join(' ')}, so that comes first.`;
   // How a cube is held is the same for every size, and told by the centres of a 3x3.
   const { bottom, front } = sidesOf(afterMoves(isPyraminx ? event : '333', isPyraminx ? cube : SOLVED, taken), event);
   const where = isPyraminx ? `${COLOURS[bottom]} underneath` : `${COLOURS[opposite(bottom)]} on top`;

@@ -6,6 +6,7 @@ import { count } from '../core/count';
 import { cubeNet, FACES } from '../core/cubeNet';
 import { eventInfo, type EventId } from '../core/events';
 import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
+import { scrambledSkewb } from '../core/skewb';
 import type { Step } from '../devices/cubeState';
 import type { CubeStage } from '../devices/cubeTracker';
 import { IconButton } from './Controls';
@@ -89,7 +90,7 @@ export function Scramble({ app, plain = false }: { app: App; plain?: boolean }) 
 
 /** Whether every side is one colour, however it is held. */
 const isSolvedAfter = (kind: Kind, scramble: string) => {
-  const colours = kind === 'pyraminx' ? [...applyPyraminx(PYRAMINX, scramble)] : [...cubeNet(kind, scramble)];
+  const colours = kind === 'pyraminx' ? [...applyPyraminx(PYRAMINX, scramble)] : kind === 'skewb' ? [...scrambledSkewb(scramble)] : [...cubeNet(kind, scramble)];
   const side = colours.length / (kind === 'pyraminx' ? 4 : 6);
   return colours.every((colour, i) => colour === colours[i - (i % side)]);
 };

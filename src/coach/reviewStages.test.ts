@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { HOLDS, SOLVED, type Stickers } from '../core/cube3';
 import { SOLVED4 } from '../core/cube4';
 import { PYRAMINX, PYRAMINX_HOLDS } from '../core/pyraminx';
+import { SKEWB } from '../core/skewb';
 import { answer } from './coach';
 import { isRotation, split } from './cube';
 import type { Plan, Question } from './plan';
@@ -13,18 +14,18 @@ import { LEVELS, type CoachEvent } from './sets';
 import { walkOf } from './walk';
 
 type Other = Exclude<CoachEvent, '333' | '333oh'>;
-const START: Record<Other, Stickers> = { '222': SOLVED, '444': SOLVED4, pyram: PYRAMINX };
-const FACES: Record<Other, string[]> = { '222': split('U R F'), '444': split('U R F D L B Uw Rw Fw Dw Lw Bw'), pyram: split('U L R B') };
+const START: Record<Other, Stickers> = { '222': SOLVED, '444': SOLVED4, pyram: PYRAMINX, skewb: SKEWB };
+const FACES: Record<Other, string[]> = { '222': split('U R F'), '444': split('U R F D L B Uw Rw Fw Dw Lw Bw'), pyram: split('U L R B'), skewb: split('R r B b F L l f') };
 const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 const scrambled = (event: Other) =>
-  afterMoves(event, START[event], Array.from({ length: event === '444' ? 45 : 14 }, () => pick(FACES[event]) + pick(event === 'pyram' ? ['', "'"] : ['', "'", '2'])));
+  afterMoves(event, START[event], Array.from({ length: event === '444' ? 45 : 14 }, () => pick(FACES[event]) + pick(event === 'pyram' || event === 'skewb' ? ['', "'"] : ['', "'", '2'])));
 const setsOf = (event: Other) => LEVELS[event].at(-1)!.sets;
 const planFor = (event: Other, cube: Stickers, more: Partial<Question> = {}) => answer({ event, cube, colours: [3], sets: setsOf(event), unknown: [], ...more }).plans[0] as Plan | undefined;
 const holdOf = (event: Other, { hold }: Plan) => (event === 'pyram' ? PYRAMINX_HOLDS[hold].turns : split(HOLDS[hold].name));
 const movesOf = (event: Other, plan: Plan) => [...holdOf(event, plan), ...plan.steps.flatMap(({ moves }) => moves)];
 const goOver = (event: Other, cube: Stickers, moves: readonly string[]) => reviewStages({ event, cube, solve: { moves }, sets: setsOf(event), unknown: [] });
 
-test.each([['222', 12], ['pyram', 16]] as const)('finds nothing much wrong with the coach on %s', (event, times) => {
+test.each([['222', 12], ['pyram', 16], ['skewb', 16]] as const)('finds nothing much wrong with the coach on %s', (event, times) => {
   let sum = 0;
   for (let i = 0; i < times; i++) {
     const cube = scrambled(event);

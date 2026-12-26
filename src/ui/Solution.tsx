@@ -38,6 +38,11 @@ function awkward(plan: Plan, event: CoachEvent, hand: Hand): string {
     const parts = [...(turns > 0 ? [count(turns, 'turn') + ' of the whole puzzle'] : []), ...(backs > 0 ? [count(backs, 'B turn')] : [])];
     return parts.length > 0 ? listOfWords(parts) : 'Only R, U and L turns';
   }
+  if (event === 'skewb') {
+    const [turns, fronts] = [plan.rotations, of('FLfl')];
+    const parts = [...(turns > 0 ? [count(turns, 'turn') + ' of the whole puzzle'] : []), ...(fronts > 0 ? [count(fronts, 'turn') + ' about a front corner'] : [])];
+    return parts.length > 0 ? listOfWords(parts) : 'Only R, r, B and b turns';
+  }
   // With one hand, the side that lies in it is hard to turn.
   const inHand = event === '333oh' && (hand === 'left' ? 'L' : 'R');
   const parts = ([['cube rotation', plan.rotations], ...(inHand ? [[`${inHand} turn`, of(inHand)] as const] : []), ['F turn', of('Ff')], ['B turn', of('Bb')], ['slice', of('MES')]] as const).flatMap(([what, n]) => (n > 0 ? [count(n, what)] : []));

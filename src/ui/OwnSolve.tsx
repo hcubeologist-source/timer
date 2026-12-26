@@ -260,7 +260,7 @@ interface TypedProps {
 }
 
 const EXAMPLES: Record<CoachEvent, string> = {
-  '333': "x2 D' F R2 D  U R U' R' …", '333oh': "x2 D' F R2 D  U R U' R' …", '222': "y R U' R2 F  U R U2 R' …", '444': "Rw U2 Fw' R2  U 3Rw U' …", pyram: "R' L U' B  U R' L R …  r' b",
+  '333': "x2 D' F R2 D  U R U' R' …", '333oh': "x2 D' F R2 D  U R U' R' …", '222': "y R U' R2 F  U R U2 R' …", '444': "Rw U2 Fw' R2  U 3Rw U' …", pyram: "R' L U' B  U R' L R …  r' b", skewb: "z2 r' B R r'  y R' F R F' …",
 };
 
 /** For everybody without a smart cube. The puzzle on screen shows where the moves lead, so mistakes show at once. */
@@ -334,6 +334,11 @@ const ABOUT: Record<CoachEvent, AboutEvent> = {
     moves: <><b>R U' F2</b> for the sides, <b>Rw</b> or <b>r</b> for two layers, <b>3Rw</b> for three, <b>2R</b> for the second one alone.</>, whole: <><b>x y z</b> when you turn the whole cube, at the start too.</>,
   },
   pyram: { graded: 'the V, the edge after it and the last algorithm', moves: <><b>R U' L B'</b> for big turns, <b>r u' l b'</b> for the tips.</>, whole: <><b>y</b> when you turn the whole Pyraminx, or <b>[R]</b> to turn it about another corner.</> },
+  skewb: {
+    graded: 'the first side, OLL and PLL, or one look for all of it',
+    moves: <><b>R F L B</b> for the corners on top, <b>r f l b</b> for the ones underneath, <b>S</b> and <b>H</b> for the hammers. Or <b>R U L B</b> as in a scramble.</>,
+    whole: <><b>x y z</b> when you turn the whole Skewb, at the start too.</>,
+  },
 };
 
 const About = ({ event, usesCube }: { event: CoachEvent; usesCube: boolean }) => (

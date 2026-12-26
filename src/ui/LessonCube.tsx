@@ -8,7 +8,7 @@ import { CubeView, useCubeScreen, type Shape } from './CubeScreen';
 /** Slower than a real cube, so that the eye can follow. */
 const TEACHING_PACE = 0.38;
 
-const SHAPES: Record<CoachEvent, Shape> = { '333': 3, '333oh': 3, '222': 2, '444': 4, pyram: 'pyraminx' };
+const SHAPES: Record<CoachEvent, Shape> = { '333': 3, '333oh': 3, '222': 2, '444': 4, pyram: 'pyraminx', skewb: 'skewb' };
 
 interface Props {
   lesson: Course;

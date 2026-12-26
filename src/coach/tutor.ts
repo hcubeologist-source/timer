@@ -2,8 +2,9 @@ import { applyAlg, SOLVED, type Stickers } from '../core/cube3';
 import { applyAlg4, SOLVED4 } from '../core/cube4';
 import { LiveState } from '../core/liveState';
 import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
+import { scrambledSkewb } from '../core/skewb';
 import type { Choices } from './choices';
-import { fourCourse, pyraminxCourse, type Course } from './course';
+import { fourCourse, pyraminxCourse, skewbCourse, type Course } from './course';
 import { isRotation } from './cube';
 import { holdIndexOf, upright } from './guide';
 import { Lesson } from './lesson';
@@ -50,7 +51,7 @@ interface Options {
 const by3x3 = (scramble: string) => applyAlg(SOLVED, scramble);
 /** The puzzle after a scramble. A scramble somebody typed can leave it held another way than it began. */
 export const SCRAMBLED: Record<CoachEvent, (scramble: string) => Stickers> = {
-  '333': by3x3, '333oh': by3x3, '222': by3x3, '444': (scramble) => applyAlg4(SOLVED4, scramble), pyram: (scramble) => applyPyraminx(PYRAMINX, scramble),
+  '333': by3x3, '333oh': by3x3, '222': by3x3, '444': (scramble) => applyAlg4(SOLVED4, scramble), pyram: (scramble) => applyPyraminx(PYRAMINX, scramble), skewb: scrambledSkewb,
 };
 const isSame = (a: Stickers, b: Stickers) => a.every((colour, i) => colour === b[i]);
 
@@ -273,7 +274,7 @@ export class Tutor {
     const { covered, help } = this.options.choices();
     const { follows } = this.state.get();
     const { event, cube } = this;
-    const lesson = event === 'pyram' ? pyraminxCourse(plan, cube) : event === '444' ? fourCourse(plan, cube) : new Lesson(plan, cube, this.held, event);
+    const lesson = event === 'pyram' ? pyraminxCourse(plan, cube) : event === '444' ? fourCourse(plan, cube) : event === 'skewb' ? skewbCourse(plan, cube) : new Lesson(plan, cube, this.held, event);
     const isCovered = covered || (follows && help === 'hint');
     this.said = -1;
     this.state.set({ lesson, shown: lesson.steps.map(({ id }) => (isCovered && id !== 'hold' ? 0 : 2)) });

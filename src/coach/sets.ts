@@ -25,6 +25,9 @@ export const SETS = {
   'pyraminx-l4e': 'L4E',
   '4x4-oll-parity': 'OLL with parity',
   '4x4-pll-parity': 'PLL with parity',
+  'skewb-intermediate': "Sarah's Intermediate",
+  'skewb-advanced': "Sarah's Advanced",
+  'skewb-ns': 'NS',
 } as const;
 export type SetId = keyof typeof SETS;
 
@@ -34,7 +37,7 @@ export interface Level {
   sets: readonly SetId[];
 }
 
-export const COACH_EVENTS = ['333', '222', '444', 'pyram', '333oh'] as const;
+export const COACH_EVENTS = ['333', '222', '444', 'pyram', 'skewb', '333oh'] as const;
 export type CoachEvent = (typeof COACH_EVENTS)[number];
 export const isCoachEvent = (event: EventId): event is CoachEvent => (COACH_EVENTS as readonly EventId[]).includes(event);
 /** Solved like a 3x3 because it is one, whichever hands do it. */
@@ -73,6 +76,10 @@ export const LEVELS: Record<CoachEvent, readonly Level[]> = {
     { id: 'intuitive', sets: ['pyraminx-last-layer', 'pyraminx-l3e'] },
     { id: 'l4e', sets: ['pyraminx-last-layer', 'pyraminx-l3e', 'pyraminx-l4e'] },
   ],
+  skewb: [
+    { id: 'intermediate', sets: ['skewb-intermediate'] },
+    { id: 'advanced', sets: ['skewb-intermediate', 'skewb-advanced'] },
+  ],
 };
 
 const CFOP_EXTRAS: readonly SetId[] = ['full-oll', 'full-pll', 'keyhole', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'];
@@ -83,6 +90,7 @@ export const OPTIONAL: Record<CoachEvent, readonly SetId[]> = {
   '222': ['cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'],
   '444': ['full-oll', 'full-pll', '4x4-oll-parity', '4x4-pll-parity'],
   pyram: ['pyraminx-l3e', 'pyraminx-l4e'],
+  skewb: ['skewb-advanced', 'skewb-ns'],
 };
 export const basics = (event: CoachEvent): readonly SetId[] => LEVELS[event][0].sets;
 

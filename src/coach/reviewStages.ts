@@ -1,6 +1,7 @@
 import { applyTurn, HOLDS, opposite, SOLVED, type Stickers } from '../core/cube3';
 import { applyAlg4, asCube3, onCube4 } from '../core/cube4';
 import { applyPyraminx, goesTo, parsePyraminx, PYRAMINX, PYRAMINX_HOLDS, pyraminxSides, SIDE_COLOURS, turnPyraminx } from '../core/pyraminx';
+import { SKEWB_CORNERS } from '../core/skewb';
 import { countTurns, fromColours, isRotation, onceEach, split } from './cube';
 import { effort } from './fingers';
 import { mended, solveFour } from './fourByFour';
@@ -12,6 +13,7 @@ import { beatsOf, type Method } from './reduce';
 import { FORESEEN, gradeOf, review, stageOf, wasteOf, WORTH_SAYING, type Review, type ReviewQuestion, type ReviewStep } from './review';
 import { afterMoves, isSolvedAs, isUniform, takenFor } from './positions';
 import type { CoachEvent, SetId } from './sets';
+import { layersOf, planningSkewb, skewbEffort, SKEWB_LOOK, solveSkewb, uprightSkewb } from './skewb';
 import { solveTwo } from './twoByTwo';
 import { ALL, crossEdges, hasCentres, paritiesOf } from './whole4';
 import { COLOURS } from './words';
@@ -56,6 +58,8 @@ interface Game {
   real(state: Stickers): string;
   /** After so many turns of one layer nothing has happened. */
   cycle: 3 | 4;
+  /** Which moves go together because they are about the same axis, where the letters do not tell. -1 for none. */
+  axisOf?(move: string): number;
   courseOf(states: readonly Stickers[], moves: readonly string[], question: ReviewQuestion): Course | null;
   coach(state: Stickers, course: Course, question: ReviewQuestion): Plan | null;
   /** The turns before a plan begins, from how it is held. */
@@ -228,6 +232,49 @@ const pyraminx: Game = {
   look: ({ id, part, moves, set }) => (part < 0 ? 0 : id === 'v' ? planning(countTurns(moves)) : id === 'edge' ? PYRAMINX_LOOK.edge : set ? PYRAMINX_LOOK[set as 'pyraminx-l4e'] : 0),
 };
 
+/* Skewb */
+
+const isSolvedSkewb = (state: Stickers) => isSolvedAs('skewb', state);
+const layersNow = (state: Stickers) => layersOf(uprightSkewb(state)!.state);
+/** Whether the side across from a finished one has its colour all over as well. */
+const isTopDone = (state: Stickers, bottom: number) => {
+  const { state: upright } = uprightSkewb(state)!;
+  const top = opposite(bottom);
+  return layersOf(upright).includes(bottom) && [0, 1, 2, 3, 4].every((n) => Math.floor(upright[top * 5 + n] / 5) === top);
+};
+const ACROSS = [6, 7, 4, 5];
+
+const skewb: Game = {
+  real: (state) => uprightSkewb(state)!.state.join(),
+  cycle: 3,
+  axisOf(move) {
+    const corner = SKEWB_CORNERS.indexOf(move[0]);
+    return corner < 4 ? corner : ACROSS.indexOf(corner);
+  },
+  courseOf(states, moves) {
+    const sides = ALL.map((own) => ({ own, at: firstOf(states, 0, (state) => layersNow(state).includes(own)) })).filter(({ at }) => at < Infinity);
+    if (sides.length === 0) return null;
+    // Two can only come together. Then it is the one that is underneath.
+    const [{ own: bottom, at }] = sides.sort((a, b) => a.at - b.at || Number(states[b.at][15] === b.own) - Number(states[a.at][15] === a.own));
+    const solved = firstOf(states, at, isSolvedSkewb);
+    const isLayer = (state: Stickers) => layersNow(state).includes(bottom);
+    if (at === solved) return { bottom, marks: [{ title: 'Whole puzzle', part: 3, at, isDone: isSolvedSkewb, look: (own) => planningSkewb(countTurns(own)) }] };
+    const marks: Mark[] = [{ title: `${colour(bottom)} layer`, part: 0, at, isDone: isLayer, look: (own) => planningSkewb(countTurns(own)) }];
+    const flat = firstOf(states, at, (state) => isTopDone(state, bottom));
+    if (flat > at && flat < Infinity) marks.push({ title: 'OLL', part: 2, at: flat, isDone: (state) => isTopDone(state, bottom), look: () => SKEWB_LOOK.top });
+    if (solved > flat && solved < Infinity) marks.push({ title: 'PLL', part: 3, at: solved, isDone: isSolvedSkewb, look: () => SKEWB_LOOK.centres });
+    // All at once leaves nothing after the top, and so does luck.
+    const last = marks.at(-1)!;
+    if (last.title === 'OLL' && flat === solved && countTurns(moves.slice(at, solved)) > 4) Object.assign(last, { title: 'Top and centres', part: 3, look: () => SKEWB_LOOK.all });
+    return { bottom, marks };
+  },
+  coach: (state, { bottom }, { sets, unknown }) => solveSkewb({ event: 'skewb', cube: state, colours: [bottom], sets, unknown }).plans[0] ?? null,
+  foresight: Infinity,
+  takes: (_, { hold }) => split(HOLDS[hold].name),
+  toil: (moves) => skewbEffort(inside(moves)),
+  look: ({ id, moves }) => (id === 'layer' ? planningSkewb(countTurns(moves)) : id === 'oll' ? SKEWB_LOOK.top : id === 'pll' ? SKEWB_LOOK.centres : SKEWB_LOOK.all),
+};
+
 /* 4x4 */
 
 const isSolved4 = (state: Stickers) => isSolvedAs('444', state);
@@ -336,7 +383,7 @@ const four: Game = {
   look: () => 0,
 };
 
-const GAMES: Record<Exclude<CoachEvent, '333' | '333oh'>, Game> = { '222': two, '444': four, pyram: pyraminx };
+const GAMES: Record<Exclude<CoachEvent, '333' | '333oh'>, Game> = { '222': two, '444': four, pyram: pyraminx, skewb };
 /** Tips are counted on their own. */
 const turnsOf = (moves: readonly string[], isTips = moves.every((move) => isRotation(move) || isTip(move))) => moves.filter((move) => !isRotation(move) && (isTips || !isTip(move))).length;
 
@@ -363,7 +410,7 @@ export function reviewStages(question: ReviewQuestion): Review {
   const steps: ReviewStep[] = [];
   const reals = states.map((state) => ({ real: game.real(state) }));
   const marks = course?.marks ?? [];
-  const waste = wasteOf(moves, reals, marks.flatMap(({ at, own }) => [...(own ?? []).map(({ to }) => to), at]), game.cycle);
+  const waste = wasteOf(moves, reals, marks.flatMap(({ at, own }) => [...(own ?? []).map(({ to }) => to), at]), game.cycle, game.axisOf);
   if (!course) return { ...base, steps, waste, accuracy: 0 };
 
   const ways = new Map<number, Way | null>();

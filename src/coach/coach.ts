@@ -6,6 +6,7 @@ import { listsOf } from './lists';
 import type { Answer, Plan, Question } from './plan';
 import { solvePyraminx } from './pyraminx';
 import { nextSets, type SetId } from './sets';
+import { solveSkewb } from './skewb';
 import { solveTwo, type Wish } from './twoByTwo';
 
 /** How closely to look: at first only enough to tell which colour is worth it. */
@@ -33,6 +34,7 @@ export const answer = (question: Question): Answer => withHands(handsFor(questio
 
 function answerFor(question: Question): Answer {
   if (question.event === 'pyram') return solvePyraminx(question);
+  if (question.event === 'skewb') return solveSkewb(question);
   if (question.event === '444') return solveFour(question);
   const { event, cube: colours, colours: bottoms, sets, unknown, hold } = question;
   const cube = fromColours(colours);

@@ -3,6 +3,7 @@ import { applyAlg4, applyTurn4, parseAlg4, takes4, type BigTurn } from '../core/
 import { LiveState } from '../core/liveState';
 import { applyPyraminx, parsePyraminx, PYRAMINX_HOLDS, takesLayer, turnPyraminx, type PyraminxTurn } from '../core/pyraminx';
 import type { Pose } from '../core/replay';
+import { applySkewb, isWhole, parseSkewb, turnSkewb, type SkewbTurn } from '../core/skewb';
 import { TurnQueue, type AnyTurn, type Mechanism } from '../core/turnQueue';
 import { isRotation, split } from './cube';
 import type { Progress } from './guide';
@@ -98,6 +99,19 @@ export function pyraminxCourse(plan: Plan, cube: Stickers): Course {
   const steps: PlanStep[] = turns.length > 0 ? [{ id: 'hold', part: -1, name: 'Turn the whole puzzle', moves: turns, facts: {} }, ...plan.steps] : plan.steps;
   const cubes = steps.flatMap(({ moves }) => moves).reduce((cubes, move) => [...cubes, applyPyraminx(cubes.at(-1)!, move)], [cube]);
   return new Course('pyram', plan, steps, cubes, PYRAMINX_PUZZLE);
+}
+
+/** One half turns, which is the layer nearer to the corner, or everything. */
+export const SKEWB_PUZZLE: Puzzle<SkewbTurn> = {
+  layers: 2, angle: (2 * Math.PI) / 3, angleOf: (turn) => (isWhole(turn) ? Math.PI / 2 : (2 * Math.PI) / 3), takes: (turn, place) => isWhole(turn) || place === 1, apply: turnSkewb, parse: parseSkewb,
+};
+
+/** A solution for a Skewb held as it is after the scramble. */
+export function skewbCourse(plan: Plan, cube: Stickers): Course {
+  const turns = split(HOLDS[plan.hold].name);
+  const steps: PlanStep[] = turns.length > 0 ? [{ id: 'hold', part: -1, name: 'Turn the whole Skewb', moves: turns, facts: {} }, ...plan.steps] : plan.steps;
+  const cubes = steps.flatMap(({ moves }) => moves).reduce((cubes, move) => [...cubes, applySkewb(cubes.at(-1)!, move)], [cube]);
+  return new Course('skewb', plan, steps, cubes, SKEWB_PUZZLE);
 }
 
 const TURNED = HOLDS.map(({ name }) => applyAlg(SOLVED, name));

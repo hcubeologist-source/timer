@@ -5,7 +5,7 @@ import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
   event: CoachEvent;
-  /** The colours as they are now: faces in the order URFDLB, 96 of them for a 4x4, or the stickers of a Pyraminx. */
+  /** The colours as they are now: faces in the order URFDLB, 96 of them for a 4x4, or the stickers of a Pyraminx or a Skewb. */
   cube: Stickers;
   /** Colours to build on, as faces. */
   colours: readonly number[];
@@ -53,6 +53,8 @@ export interface Facts {
   round?: ReduceStep['round'];
   acts?: Act[];
   method?: Method;
+  /** Skewb: the algorithm by its hammers, S and H. */
+  hammers?: string;
   /** One look does what usually takes two. */
   skips?: 'oll' | 'edges';
 }

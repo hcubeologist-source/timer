@@ -127,7 +127,7 @@ export function ReviewView({ event, scramble, review, cube, ms, note, head, asid
 
   const isIdle = (move: number) => review.waste.some(({ from, to }) => move >= from && move < to);
   const worst = worstOf(review);
-  const titleOf = ({ own, step }: Line) => (own ? titleOfStep(own, bottom) : step.id === 'hold' ? `Turn the whole ${event === 'pyram' ? 'puzzle' : 'cube'}` : 'Your solve');
+  const titleOf = ({ own, step }: Line) => (own ? titleOfStep(own, bottom) : step.id === 'hold' ? `Turn the whole ${event === 'pyram' || event === 'skewb' ? 'puzzle' : 'cube'}` : 'Your solve');
   const about = line?.own;
   const instead = way === 'own' ? undefined : about?.[way];
   const options = about ? ([
@@ -137,7 +137,7 @@ export function ReviewView({ event, scramble, review, cube, ms, note, head, asid
   ] satisfies (readonly [Way, string])[]) : [];
   const reason = instead
     ? !instead.name ? 'From the same position, to where this step is done.' : [instead.caseName && instead.id !== 'pair' ? `${caseNameOf(instead)}.` : '', reasonOf(instead, { bottom })].filter(Boolean).join(' ')
-    : about ? notesOf(about, review).join(' ') : line?.step.id === 'hold' ? `This is how you took the ${event === 'pyram' ? 'puzzle' : 'cube'} before the first turn.` : '';
+    : about ? notesOf(about, review).join(' ') : line?.step.id === 'hold' ? `This is how you took the ${event === 'pyram' || event === 'skewb' ? 'puzzle' : 'cube'} before the first turn.` : '';
 
   const held = lesson.heldAt(done);
 

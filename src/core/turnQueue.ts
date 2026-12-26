@@ -7,6 +7,8 @@ export interface Mechanism<T> {
   layers: number;
   /** Radians of one turn. */
   angle: number;
+  /** The same where it depends on the turn. */
+  angleOf?(turn: T): number;
   /** Whether a layer, counted from the far end, moves along with a turn. */
   takes(turn: T, layer: number): boolean;
   apply(stickers: Stickers, turn: T): Stickers;
@@ -60,10 +62,11 @@ export class TurnQueue<T extends AnyTurn> {
   }
 
   add(turn: T) {
+    const far = turn.way * (this.how.angleOf?.(turn) ?? this.how.angle);
     let sweep = this.sweeps.at(-1);
     if (sweep?.axis !== turn.axis) this.sweeps.push((sweep = { axis: turn.axis, turns: [], goal: this.still() }));
     sweep!.turns.push(turn);
-    sweep!.goal = sweep!.goal.map((goal, i) => (this.how.takes(turn, i) ? goal + turn.way * this.how.angle : goal));
+    sweep!.goal = sweep!.goal.map((goal, i) => (this.how.takes(turn, i) ? goal + far : goal));
     while (this.sweeps.length > MOST_WAITING) this.finish();
   }
 

@@ -42,8 +42,10 @@ export function titleOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
 }
 
 /** The colours of the sides around a puzzle in the hands, as faces. */
-export function sidesOf(cube: Stickers, event: CoachEvent): { bottom: number; front: number; right: number } {
-  if (event !== 'pyram') return { bottom: cube[31], front: cube[22], right: cube[13] };
+export function sidesOf(cube: Stickers, event: CoachEvent): { bottom: number; front: number; right: number; top?: number } {
+  // On a Skewb the centres change places, so it goes by the ones that are there now.
+  if (event === 'skewb') return { bottom: cube[15], front: cube[10], right: cube[5], top: cube[0] };
+  if (event !== 'pyram') return { bottom: cube[31], front: cube[22], right: cube[13], top: opposite(cube[31]) };
   const [bottom, right, , front] = pyraminxSides(cube);
   return { bottom, front, right };
 }
@@ -155,6 +157,13 @@ function crossReason({ facts, moves }: PlanStep): string {
   return parts.join(' ');
 }
 
+/** An algorithm of a Skewb by the letters of its hammers. */
+const hammersIn = (hammers?: string) => {
+  if (!hammers) return '';
+  const own = [...(hammers.includes('S') ? ["S is the sledgehammer, R' F R F'"] : []), ...(hammers.includes('H') ? ["H is the hedgeslammer, F R' F' R"] : [])];
+  return ` In short ${hammers}. ${own.join(', and ')}.`;
+};
+
 /** Something to go on for somebody who wants to find the step themselves. */
 export const hintFor = (step: PlanStep, plan: Pick<Plan, 'bottom'>): string =>
   step.part === 0 ? `Starts with ${step.moves.find((move) => !isRotation(move)) ?? step.moves[0]}.` : reasonOf(step, plan);
@@ -163,6 +172,7 @@ export const hintFor = (step: PlanStep, plan: Pick<Plan, 'bottom'>): string =>
 export function reasonOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
   const top = COLOURS[opposite(plan.bottom)];
   if (step.id === 'hold') {
+    if (step.name === 'Turn the whole Skewb') return 'Everything from here on is turned holding it like this. The colours are those of the centres. Capital letters turn about the corners on top, small ones about those underneath.';
     if (step.name === 'Turn the whole cube') return 'Everything from here on is turned with the cube held like this.';
     return `Everything from here on is turned holding it like this. The corner on top is the one without ${COLOURS[plan.bottom]}.`;
   }
@@ -181,6 +191,15 @@ export function reasonOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
   if (step.id === 'centre' || step.id === 'cross-edge' || step.id === 'edges') return bigReason(step, plan);
   if (step.id === 'cross') return crossReason(step);
   if (step.id === 'pair') return pairReason(step);
+  if (step.set === 'skewb-intermediate') {
+    const { hammers } = step.facts;
+    return `${step.id === 'oll' ? `Makes the whole top ${top}. The centres round the side can wait.` : 'Only the four centres round the side are left.'}${hammersIn(hammers)}`;
+  }
+  if (step.name === 'Top and centres') return `One algorithm for the top and the centres round the side.${hammersIn(step.facts.hammers)}`;
+  if (step.id === 'layer' && step.facts.shortest) {
+    const { length } = step.moves;
+    return `All of ${COLOURS[plan.bottom]} on one side, with the colours round it matching. ${length <= step.facts.shortest ? `${length === 1 ? 'One turn' : `${length} turns`}, the fewest there are.` : `${length} turns. ${step.facts.shortest} would do, but are harder to turn or leave more to do.`}`;
+  }
   switch (step.name) {
     case 'Face':
       return `All of ${COLOURS[plan.bottom]} on one side. The colours round it need not match yet.`;
@@ -265,6 +284,10 @@ const PYRAMINX_SIDES: Record<string, [string, string]> = {
   '[L]': ['Turn everything about the left corner, the front goes down', 'Turn everything about the left corner, the front goes up'],
   '[B]': ['Roll the whole puzzle to the left', 'Roll the whole puzzle to the right'],
 };
+const SKEWB_CORNER: Record<string, string> = { F: 'Front right', R: 'Back right', B: 'Back left', L: 'Front left' };
+const describeSkewb = (move: string) =>
+  isRotation(move) ? (move[1] === '2' ? `${HALF[move[0]]}, half a turn` : SIDES[move[0]][move[1] === "'" ? 1 : 0]).replace('cube', 'puzzle')
+    : `${SKEWB_CORNER[move[0].toUpperCase()]} corner ${move[0] === move[0].toUpperCase() ? 'on top' : 'underneath'}, ${move[1] === "'" ? 'anticlockwise' : 'clockwise'}`;
 /** On a 4x4, the layer that turns alone when there is a number before the letter. */
 const BESIDE: Record<string, string> = {
   R: 'Only the layer beside the right side', L: 'Only the layer beside the left side', U: 'Only the layer under the top',
@@ -281,7 +304,7 @@ function describeBig(move: string): string {
 
 /** A move for somebody who does not read the letters yet. */
 export const describe = (move: string, event: CoachEvent = '333') =>
-  event === '444' ? describeBig(move) : event === 'pyram' ? PYRAMINX_SIDES[move.replace("'", '')][move.endsWith("'") ? 1 : 0] : move[1] === '2' ? `${HALF[move[0]]}, half a turn` : SIDES[move[0]][move[1] === "'" ? 1 : 0];
+  event === 'skewb' ? describeSkewb(move) : event === '444' ? describeBig(move) : event === 'pyram' ? PYRAMINX_SIDES[move.replace("'", '')][move.endsWith("'") ? 1 : 0] : move[1] === '2' ? `${HALF[move[0]]}, half a turn` : SIDES[move[0]][move[1] === "'" ? 1 : 0];
 
 /** Letters as they are said aloud. */
 export const spell = (moves: readonly string[], event: CoachEvent = '333') =>
@@ -291,6 +314,7 @@ export const spell = (moves: readonly string[], event: CoachEvent = '333') =>
       const isTip = 'ulrb'.includes(letter);
       return `${move[0] === '[' ? 'whole puzzle ' : ''}${letter.toUpperCase()}${isTip ? ' tip' : ''}${move.endsWith("'") ? ' prime' : ''}`;
     }
+    if (event === 'skewb') return `${isRotation(move) ? 'whole puzzle ' : move[0] === move[0].toUpperCase() ? '' : 'lower '}${move[0].toUpperCase()}${move[1] === '2' ? ' 2' : move[1] ? ' prime' : ''}`;
     if (event === '444') {
       const [count, letter, wide, way] = partsOf(move);
       return `${wide ? (count === '3' ? 'triple wide ' : 'wide ') : count ? 'inner ' : ''}${letter.toUpperCase()}${way === '2' ? ' 2' : way ? ' prime' : ''}`;

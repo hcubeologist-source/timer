@@ -45,7 +45,7 @@ test('names what is no move there', () => {
 });
 
 test('knows which events it can read', () => {
-  expect((['333', '222', '444', '333oh', '777', 'pyram', 'skewb', 'minx', '333mbf'] as const).map(kindOf)).toEqual([3, 2, 4, 3, 7, 'pyraminx', null, null, null]);
+  expect((['333', '222', '444', '333oh', '777', 'pyram', 'skewb', 'minx', '333mbf'] as const).map(kindOf)).toEqual([3, 2, 4, 3, 7, 'pyraminx', 'skewb', null, null]);
 });
 
 test('every move of a scramble can be drawn', () => {

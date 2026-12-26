@@ -3,8 +3,10 @@ import { still, type Pose } from '../core/replay';
 import { parseAlg, SOLVED, type Stickers } from '../core/cube3';
 import { parseAlg4, SOLVED4, takes4 } from '../core/cube4';
 import { parsePyraminx, PYRAMINX } from '../core/pyraminx';
+import { parseSkewb, SKEWB } from '../core/skewb';
 import { drawArrow, drawCube, FRONT_VIEW, FRONT_VIEW4, type Band, type CubeAngle, type CubeSize, type Ink } from './cubeCanvas';
 import { drawPyraminx, drawPyraminxArrow, PYRAMINX_VIEW } from './pyraminxCanvas';
+import { drawSkewb, drawSkewbArrow, SKEWB_VIEW } from './skewbCanvas';
 
 const RESET_MS = 380;
 /** Neither is the colour of a sticker, and the dark edge around them sets them apart from all of those. */
@@ -19,7 +21,7 @@ export interface Arrow {
   grown: number;
 }
 
-export type Shape = CubeSize | 'pyraminx';
+export type Shape = CubeSize | 'pyraminx' | 'skewb';
 
 /** How a puzzle is drawn. */
 interface Look {
@@ -67,6 +69,13 @@ const LOOKS: Record<Shape, Look> = {
     layers: 3,
     draw: drawPyraminx,
     point: (ctx, move, ...rest) => drawPyraminxArrow(ctx, parsePyraminx(move)[0], ...rest),
+  },
+  skewb: {
+    view: SKEWB_VIEW,
+    solved: SKEWB,
+    layers: 2,
+    draw: drawSkewb,
+    point: (ctx, move, ...rest) => drawSkewbArrow(ctx, parseSkewb(move)[0], move.endsWith('2'), ...rest),
   },
 };
 

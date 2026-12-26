@@ -1,7 +1,7 @@
 import { SIDES_SEEN } from '../coach/pictures';
 import type { CoachEvent } from '../coach/sets';
 import { COLOURS, sidesOf } from '../coach/words';
-import { opposite, type Stickers } from '../core/cube3';
+import type { Stickers } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
 
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -16,8 +16,8 @@ interface Props {
 
 /** How to hold a puzzle right now, as a picture and in words. */
 export function HoldCard({ cube, event = '333', goesBy }: Props) {
-  const { bottom, front, right } = sidesOf(cube, event);
-  const top = event === 'pyram' ? [] : [opposite(bottom)];
+  const { bottom, front, right, top: above } = sidesOf(cube, event);
+  const top = above === undefined ? [] : [above];
   const isTop = goesBy === 'top' && top.length > 0;
   const face = isTop ? top[0] : bottom;
   return (

@@ -10,6 +10,7 @@ const WANTED = {
   'ortega-oll': 0, pbl: 0, cll: 0, 'eg-1': 0, 'eg-2': 0, 'leg-1': 0, 'tcll-plus': 0, 'tcll-minus': 0,
   'pyraminx-last-layer': 0, 'pyraminx-l4e': 0,
   '4x4-oll-parity': 0, '4x4-pll-parity': 0,
+  'skewb-intermediate': 0, 'skewb-advanced': 0, 'skewb-ns': 0,
 };
 
 /** These break the V on the site, however they are read. What the names usually stand for keeps it. */
@@ -24,14 +25,20 @@ const { sets } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const tidy = (alg) => alg.replace(/[()]/g, ' ').replace(/2'/g, '2').trim().split(/\s+/).join(' ');
 /** A turn on a Pyraminx is a third, so twice one way is once the other way. */
 const tidyPyraminx = (alg) => alg.replace(/[()]/g, ' ').replace(/2'/g, '').replace(/2/g, "'").trim().split(/\s+/).join(' ');
+/** The site writes y and z the other way round for this one. The coach writes them as on every cube. */
+const tidySkewb = (id) => (alg) => {
+  // Twice one way about a corner is once the other way.
+  const own = alg.replace(/[()]/g, ' ').replace(/([xyz])2'/g, '$12').replace(/([RFLBrflb])2'/g, '$1').replace(/([RFLBrflb])2/g, "$1'").trim().split(/\s+/).join(' ');
+  return id === 'skewb-advanced' ? own.replace(/[yz]/g, (letter) => (letter === 'y' ? 'z' : 'y')) : own;
+};
 const lines = Object.entries(WANTED).map(([id, extra]) => {
   const set = sets.find((s) => s.id === id);
   if (!set) throw new Error(`The export has no set ${id}`);
   const cases = set.cases.map(({ name, group, main, alternatives }) => {
-    let algs = [INSTEAD[id]?.[name] ?? main, ...alternatives.slice(0, extra)].map(id.startsWith('pyraminx') ? tidyPyraminx : tidy);
+    let algs = [INSTEAD[id]?.[name] ?? main, ...alternatives.slice(0, extra)].map(id.startsWith('pyraminx') ? tidyPyraminx : id.startsWith('skewb') ? tidySkewb(id) : tidy);
     // On a 3x3 a small letter is shorter. A 4x4 has turns of three layers too, so there it is written as the WCA does.
     algs = algs.map((alg) =>
-      id.startsWith('4x4') ? alg.replace(/[urfdlb]/g, (layers) => `${layers.toUpperCase()}w`) : alg.replace(/([URFDLB])w/g, (_, face) => face.toLowerCase()));
+      id.startsWith('skewb') ? alg : id.startsWith('4x4') ? alg.replace(/[urfdlb]/g, (layers) => `${layers.toUpperCase()}w`) : alg.replace(/([URFDLB])w/g, (_, face) => face.toLowerCase()));
     return JSON.stringify([name, group, ...(LAST_PAIR.includes(id) ? algs.map((alg) => alg.replace(/^y[2']? /, '')) : algs)]);
   });
   return `${JSON.stringify(id)}: [\n${cases.join(',\n')}\n]`;

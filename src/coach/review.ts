@@ -225,22 +225,22 @@ function marksOf(moves: readonly string[], moments: readonly Moment[], bottom: n
  * Turns that lead back to where the cube was, and turns of one layer that could have been one. Only within a
  * step: that the end of one and the start of the next go together is something nobody has to see coming.
  */
-export function wasteOf(moves: readonly string[], moments: readonly { real: Stickers | string }[], starts: readonly number[] = [], cycle: 3 | 4 = 4): Waste[] {
+export function wasteOf(moves: readonly string[], moments: readonly { real: Stickers | string }[], starts: readonly number[] = [], cycle: 3 | 4 = 4, axisOf?: (move: string) => number): Waste[] {
   const ends = [...new Set([0, ...starts, moves.length])].sort((a, b) => a - b);
-  return ends.slice(1).flatMap((to, i) => wasteIn(moves.slice(ends[i], to), moments.slice(ends[i], to + 1), cycle).map((own) => ({ ...own, from: own.from + ends[i], to: own.to + ends[i] })));
+  return ends.slice(1).flatMap((to, i) => wasteIn(moves.slice(ends[i], to), moments.slice(ends[i], to + 1), cycle, axisOf).map((own) => ({ ...own, from: own.from + ends[i], to: own.to + ends[i] })));
 }
 
 /** A turn as the layers it takes and how far, such as 3Rw and 2. */
 const TURN = /^(\d?([URFDLB])w?|[urfdlb])(2|')?$/i;
 
-function wasteIn(moves: readonly string[], moments: readonly { real: Stickers | string }[], cycle: 3 | 4): Waste[] {
+function wasteIn(moves: readonly string[], moments: readonly { real: Stickers | string }[], cycle: 3 | 4, ownAxis?: (move: string) => number): Waste[] {
   const waste: Waste[] = [];
   const keys = moments.map(({ real }) => String(real));
   // Turns about opposite sides of a cube go together, and turns about one corner of a Pyraminx.
-  const axisOf = (move: string) => {
+  const axisOf = ownAxis ?? ((move: string) => {
     const letter = TURN.exec(move)?.[1].replace(/[\dw]/g, '').toUpperCase();
     return !letter ? -1 : cycle === 3 ? 'ULRB'.indexOf(letter) : FACES.indexOf(letter) % 3;
-  };
+  });
   const amountOf = (mark?: string) => (mark === '2' ? 2 : mark === "'" ? cycle - 1 : 1);
   for (let i = 0; i < moves.length; i++) {
     const back = keys.lastIndexOf(keys[i]);

@@ -42,7 +42,7 @@ const DEFAULTS: Choices = {
   colours: [0],
   // Few people begin on the same side every time.
   sides: [...SIDE_COLOURS],
-  sets: { '333': setsAt('333', 'full'), '333oh': setsAt('333oh', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'intuitive') },
+  sets: { '333': setsAt('333', 'full'), '333oh': setsAt('333oh', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'intuitive'), skewb: setsAt('skewb', 'intermediate') },
   unknown: [],
   hand: 'left',
   method: 'yau',
