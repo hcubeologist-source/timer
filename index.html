@@ -14,6 +14,22 @@
         if (theme === 'system') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = theme;
       } catch (e) {}
+      // While an update is being published, a file can be missing for a few seconds. Then this tries once more.
+      addEventListener(
+        'error',
+        function (event) {
+          var file = event.target && (event.target.src || event.target.href);
+          if (!file || file.indexOf('/assets/index-') < 0) return;
+          try {
+            if (Date.now() - sessionStorage.getItem('cube-timer:retried') < 60000) return;
+            sessionStorage.setItem('cube-timer:retried', Date.now());
+          } catch (e) {
+            return;
+          }
+          setTimeout(function () { location.reload(); }, 3000);
+        },
+        true,
+      );
     </script>
   </head>
   <body>

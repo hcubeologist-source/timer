@@ -62,6 +62,21 @@ describe('CubeTracker', () => {
     tracker.connect(null);
   });
 
+  it('only watches while the coach is open, and times again afterwards', () => {
+    tracker.setScramble("R U2 F'");
+    tracker.watchOnly(true);
+    play("R U U F'", 0);
+    expect(status.stage).toBe('scrambled');
+    play("F U' U' R'", 1000);
+    expect([started, solved]).toEqual([[], []]);
+    expect(changes.filter((change) => change.type !== 'sync')).toHaveLength(8);
+    tracker.watchOnly(false);
+    play("R U U F'", 3000);
+    play("F U' U' R'", 5000);
+    expect(started).toEqual([5000]);
+    expect(solved).toHaveLength(1);
+  });
+
   describe('when the connection is lost and found again', () => {
     beforeEach(() => {
       tracker.setScramble("R U2 F'");

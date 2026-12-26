@@ -5,7 +5,7 @@ import { choices, choose, type Choices } from '../coach/choices';
 import { compare } from '../coach/compare';
 import { countTurns } from '../coach/cube';
 import type { Lesson } from '../coach/lesson';
-import type { Plan, PlanStep, Style } from '../coach/plan';
+import type { Plan, PlanStep, Question, Style } from '../coach/plan';
 import { basics, isCoachEvent, LEVELS, levelOf, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
 import { FEW_WRONG, Tutor, type Shown } from '../coach/tutor';
 import { caseNameOf, COLOURS, describe, hintFor, reasonOf, titleOf } from '../coach/words';
@@ -53,7 +53,15 @@ export function CoachView({ app }: { app: App }) {
 function useTutor(app: App, event: CoachEvent) {
   const { scramble } = useAppState(app);
   const { colours, sets, unknown, covered, help } = useChoices();
-  const [tutor] = useState(() => new Tutor({ ask: askCoach, choices: choices.get, onSeen: () => app.sawSolution(), say: speak }));
+  const ask = async (question: Question) => {
+    try {
+      return await askCoach(question);
+    } catch (error) {
+      void app.checkVersion();
+      throw error;
+    }
+  };
+  const [tutor] = useState(() => new Tutor({ ask, choices: choices.get, onSeen: () => app.sawSolution(), say: speak }));
   const isHere = useCubePresence(app) === 'here';
 
   useEffect(() => {
@@ -108,7 +116,7 @@ function Coach({ app, event }: { app: App; event: CoachEvent }) {
           <LessonView app={app} tutor={tutor} lesson={lesson} event={event} key={isOnward ? 'onward' : 'whole'} />
         ) : (
           <p className="muted thinking" role="status">
-            {status === 'failed' ? 'The coach cannot read this scramble. Try the next one.' : status === 'thinking' ? 'Looking for solutions…' : 'This cube is solved already.'}
+            {status === 'failed' ? 'The coach could not work out this scramble. Try the next one.' : status === 'thinking' ? 'Looking for solutions…' : 'This cube is solved already.'}
           </p>
         )}
       </section>

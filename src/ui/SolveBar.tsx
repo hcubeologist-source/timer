@@ -172,7 +172,7 @@ export function SolveBar({ app, compact = false }: { app: App; compact?: boolean
 export function Notice({ app }: { app: App }) {
   const { notice } = useAppState(app);
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.isUpdate) return;
     const timer = setTimeout(() => app.dismissNotice(), 12_000);
     return () => clearTimeout(timer);
   }, [app, notice]);
@@ -181,6 +181,7 @@ export function Notice({ app }: { app: App }) {
     <div className="notice" role="status">
       <span>{notice.text}</span>
       {notice.undo && <button onClick={() => void app.undo()}>Undo</button>}
+      {notice.isUpdate && <button onClick={() => location.reload()}>Reload</button>}
       <IconButton icon="close" label="Dismiss" onClick={() => app.dismissNotice()} />
     </div>
   );

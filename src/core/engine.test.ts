@@ -160,3 +160,21 @@ describe('inspection', () => {
     expect(phase()).toBe('idle');
   });
 });
+
+it('times nothing while it is switched off, whatever keys and devices say', () => {
+  let isOff = true;
+  engine = new TimerEngine({ holdMs: () => 300, inspection: () => true, isOff: () => isOff, onFinish: (r) => results.push(r) });
+  engine.contact(1000, 'keyboard');
+  engine.release(2000, 'keyboard');
+  engine.startInspection(3000);
+  engine.devicePhase('ready', 'gan-timer');
+  engine.start(4000, 'smart-cube');
+  engine.deviceFinish(5000, 'smart-cube', 'R@0');
+  vi.advanceTimersByTime(20_000);
+  expect(phase()).toBe('idle');
+  expect(results).toEqual([]);
+  isOff = false;
+  engine.start(30_000, 'smart-cube');
+  engine.deviceFinish(5000, 'smart-cube', 'R@0');
+  expect(results).toHaveLength(1);
+});

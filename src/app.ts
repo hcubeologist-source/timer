@@ -13,6 +13,7 @@ import { summarize, type Summary } from './core/stats';
 import { SolveStore } from './core/store';
 import { parseResult, type TypedResult } from './core/typed';
 import type { Penalty, Session, Solve, Where } from './core/types';
+import { isReplaced } from './core/version';
 import { Devices } from './devices/manager';
 
 export type View = 'timer' | 'coach' | 'solves' | 'stats' | 'settings';
@@ -48,7 +49,7 @@ export interface AppState {
   solves: Solve[];
   loaded: boolean;
   /** The result of the last action, with a way back where there is one. */
-  notice: { text: string; undo?: () => Promise<void> } | null;
+  notice: { text: string; undo?: () => Promise<void>; isUpdate?: boolean } | null;
   problem: string | null;
   popOut: Window | null;
   keyTest: KeyTest | null;
@@ -89,7 +90,10 @@ export class App {
   private readonly scrambler = new Scrambler({
     // Not during a solve, which would then be saved with a scramble it did not use.
     onReady: () => this.state.get().scramble === null && this.engine.getSnapshot().phase !== 'running' && this.advance(),
-    onFail: () => this.state.get().scramble === null && this.state.set({ scrambleFailed: true }),
+    onFail: () => {
+      if (this.state.get().scramble === null) this.state.set({ scrambleFailed: true });
+      void this.checkVersion();
+    },
   });
   private readonly openSessions = recallSessions();
   /** Scrambles seen for the current event, so the previous one can be brought back. */
@@ -217,6 +221,11 @@ export class App {
         problem: 'This browser is blocking storage, so solves will be lost when the page closes.',
       });
     }
+  }
+
+  /** Something could not be loaded. If that is because the site was updated, only opening it again helps. */
+  async checkVersion() {
+    if (await isReplaced()) this.state.set({ notice: { text: 'The timer was updated since you opened it.', isUpdate: true } });
   }
 
   // Settings and navigation

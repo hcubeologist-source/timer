@@ -261,7 +261,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
         </div>
         <Segments label="Speed" options={SPEEDS} value={speed as (typeof SPEEDS)[number][0]} onChange={setSpeed} />
       </div>
-      <Export solve={solve} splits={splits} replay={replay} length={length} />
+      <Export app={app} solve={solve} splits={splits} replay={replay} length={length} />
     </div>
   );
 }
@@ -318,7 +318,7 @@ function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: Pla
   ].join('\n');
 }
 
-function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'autoPlay'> & { length: number }) {
+function Export({ app, solve, splits, replay, length }: Omit<PlayerProps, 'autoPlay'> & { length: number }) {
   const [shape, setShape] = useState<Shape>('square');
   /** In percent, while a video is being made. */
   const [progress, setProgress] = useState<number | null>(null);
@@ -343,6 +343,7 @@ function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'au
     } catch (error) {
       console.error(error);
       setFailed(true);
+      void app.checkVersion();
     } finally {
       setProgress(null);
     }
