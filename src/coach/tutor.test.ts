@@ -5,6 +5,7 @@ import { readChoices, type Choices } from './choices';
 import { answer } from './coach';
 import { Guide, reportsOf, upright } from './guide';
 import type { Question } from './plan';
+import { LEVELS } from './sets';
 import { Tutor } from './tutor';
 
 beforeEach(() => void vi.useFakeTimers());
@@ -32,9 +33,14 @@ function lessonOn(scramble: string, change: Partial<Choices> = {}) {
   /** Does the next move of the solution on the real cube, feeling for it where that is needed. */
   const doNext = () => {
     const { lesson } = tutor.state.get();
-    const { done } = lesson!.guide.progress;
+    let { done } = lesson!.guide.progress;
+    if (/^[xyz]/.test(lesson!.moves[done])) {
+      vi.advanceTimersByTime(1200);
+      // Without being guided, a turn of the whole cube counts once the turn after it is made.
+      if (lesson!.guide.progress.done > done) return;
+      done = lesson!.moves.findIndex((move, i) => i > done && !/^[xyz]/.test(move));
+    }
     for (const { face, amount } of reportsOf(lesson!.moves[done], lesson!.guide.cubes[done])) turn(face, amount);
-    if (/^[xyz]/.test(lesson!.moves[done])) vi.advanceTimersByTime(1200);
   };
   /** The cube on screen, once it has come to rest. */
   const shown = (): Stickers => {
@@ -75,6 +81,8 @@ test('one wrong turn is taken back, and a few lead to a new way from there', asy
   })!;
   l.turn(wrong, 1);
   expect(before.state.get().undo).toHaveLength(1);
+  l.tutor.onCube(l.real); // the same again is no news
+  expect(before.state.get().undo).toHaveLength(1);
   expect(upright(l.shown()).join()).toBe(l.real.join());
   l.turn(wrong, -1);
   expect(before.state.get()).toMatchObject({ done, undo: [] });
@@ -91,6 +99,43 @@ test('one wrong turn is taken back, and a few lead to a new way from there', asy
   expect(l.get().lesson!.plan.bottom).toBe(before.plan.bottom);
   for (let i = 0; i < 120 && !l.get().isSolved; i++) l.doNext();
   expect(l.get().isSolved).toBe(true);
+});
+
+/** Goes through the lesson up to its last step, and does something else there. */
+test.each(['guide', 'hint'] as const)('is never done before the cube is solved, with help: %s', async (help) => {
+  const sets = LEVELS['333'][4].sets.slice();
+  for (const scramble of SCRAMBLES) {
+    const l = lessonOn(scramble, { help, sets: { '333': sets, '222': [] } });
+    await l.tutor.start('333', scramble);
+    l.begin();
+    const { lesson } = l.get();
+    const last = lesson!.starts[lesson!.plan.steps.findIndex(({ part }) => part >= 2)];
+    while (lesson!.guide.progress.done < last) l.doNext();
+    // Any other algorithm in place of the one that was meant.
+    for (const { face, amount } of ['R', 'U', "R'", 'U', 'R', 'U', 'U', "R'"].map((move) => ({ face: 'URFDLB'.indexOf(move[0]), amount: move[1] ? -1 as const : 1 as const }))) l.turn(face, amount);
+    for (let i = 0; i < 200 && !l.get().isSolved; i++) {
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(l.get().status).toBe('ready');
+      expect(l.get().lesson).not.toBeNull();
+      if (l.real.join() !== SOLVED.join()) expect(l.get().isSolved).toBe(false);
+      l.doNext();
+    }
+    expect(l.real.join()).toBe(SOLVED.join());
+    expect(l.get().isSolved).toBe(true);
+  }
+});
+
+test('a cube that jumped somewhere else gets a new way from there', async () => {
+  const l = lessonOn(SCRAMBLES[0]);
+  await l.tutor.start('333', SCRAMBLES[0]);
+  l.begin();
+  l.doNext();
+  const elsewhere = applyAlg(SOLVED, SCRAMBLES[1]);
+  l.tutor.onCube(elsewhere);
+  expect(l.get().lesson!.state.get().isLost).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(l.get().lesson!.cube.join()).toBe(elsewhere.join());
+  expect(l.get()).toMatchObject({ status: 'ready', isSolved: false });
 });
 
 test('with hints only, it waits and follows somebody going their own way', async () => {

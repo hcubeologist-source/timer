@@ -135,7 +135,8 @@ const takeOuts = once(() =>
 
 /* The top layer */
 
-const TOP_PLACES = [...Array(9).keys(), ...[F, L, B, R].flatMap((face) => [0, 1, 2].map((i) => face * 9 + i))];
+const TOP_FACE = [...Array(9).keys()];
+const TOP_PLACES = [...TOP_FACE, ...[F, L, B, R].flatMap((face) => [0, 1, 2].map((i) => face * 9 + i))];
 const TOP_EDGES = [F, L, B, R].map((side) => onFace(pieceAt(U, side), U));
 const TOP_CORNERS = SLOT_FACES.map(([a, b]) => onFace(pieceAt(U, a, b), U));
 const isTop = (sticker: number) => sticker < 9;
@@ -153,7 +154,9 @@ const LOOKS = {
   done: (cube: Cube) => TOP_PLACES.map((place) => cube[place]).join(),
 };
 type Look = keyof typeof LOOKS;
-const isLook = (cube: Cube, look: 'edges' | 'flat') => !LOOKS[look](cube).includes('0');
+/** Whether there is nothing left to do for it. The sides say something about a face that is not flat yet, not here. */
+const isLook = (cube: Cube, look: 'edges' | 'flat') =>
+  (look === 'edges' ? TOP_EDGES : TOP_FACE).every((place) => isTop(cube[place]));
 
 function topWays(set: Exclude<SetId, 'xcross' | 'ortega' | 'tcll'>, look: Look, wanted: (name: string) => boolean = () => true) {
   const table = new Map<string, Way>();

@@ -56,7 +56,7 @@ export class Lesson {
     const now = guide.follow(real, turned);
     const isWaiting = now.half && isInside(this.moves[now.done]);
     if (!isWaiting) {
-      const isOnTheWay = !now.half && now.undo.length === 0;
+      const isOnTheWay = !now.half && !now.isLost && now.undo.length === 0;
       const wanted = isOnTheWay ? guide.cubes[now.done] : HOLDS[guide.hold].turns.reduce(applyTurn, real);
       const passed = this.moves.slice(before, now.done);
       const placed = (held: number[]) => (turned ? [faceTurn(held[turned.face], turned.amount)] : []);

@@ -232,9 +232,10 @@ export class Tutor {
     this.rest();
     const { lesson } = this.state.get();
     if (!lesson) return;
-    const { undo, half, done } = lesson.guide.progress;
+    const { undo, half, done, isLost } = lesson.guide.progress;
     const { help } = this.options.choices();
     const after = (ms: number, action: () => void) => this.timers.push(setTimeout(action, ms));
+    if (isLost) return after(LOST_MS, () => this.goOnFromHere());
     if (undo.length > 0) {
       if (help === 'hint') after(OWN_WAY_MS, () => this.goOnFromHere());
       else if (undo.length > FEW_WRONG) after(LOST_MS, () => this.goOnFromHere());

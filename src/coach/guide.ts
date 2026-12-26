@@ -53,6 +53,8 @@ export interface Progress {
   half: boolean;
   /** Turns that lead back to the solution, as they look in the hands. Empty on the way. */
   undo: string[];
+  /** The cube is somewhere else and nobody saw how it got there. */
+  isLost?: boolean;
 }
 
 export class Guide {
@@ -62,6 +64,7 @@ export class Guide {
   private readonly places = new Map<string, { done: number; half: boolean }[]>();
   private last: Progress = { done: 0, half: false, undo: [] };
   private astray: { face: number; amount: number }[] = [];
+  private seen = '';
 
   /** `cube` is upright, as the smart cube tells it. */
   constructor(readonly plan: Plan, cube: Stickers) {
@@ -98,7 +101,7 @@ export class Guide {
   }
 
   get isDone() {
-    return this.last.undo.length === 0 && !this.last.half && this.moves.slice(this.last.done).every(isRotation);
+    return this.last.undo.length === 0 && !this.last.half && !this.last.isLost && this.moves.slice(this.last.done).every(isRotation);
   }
 
   /** Goes on past a turn of the whole cube, which nobody can feel. */
@@ -113,7 +116,10 @@ export class Guide {
 
   /** The cube turned one of its own faces by a quarter, or two at once, and is now `cube`. */
   follow(cube: Stickers, turned?: { face: number; amount: 1 | -1 }): Progress {
-    const found = this.places.get(cube.join(''));
+    const key = cube.join('');
+    const isNews = key !== this.seen;
+    this.seen = key;
+    const found = this.places.get(key);
     if (found) {
       this.astray = [];
       const { done } = this.last;
@@ -121,7 +127,12 @@ export class Guide {
       const place = found.find((at) => at.done >= done) ?? found.at(-1)!;
       return (this.last = { ...place, undo: [] });
     }
-    if (turned) this.stray(turned.face, turned.amount === 1 ? 1 : 3);
+    if (!turned && !isNews) return this.last;
+    if (!turned || this.last.isLost) {
+      this.astray = [];
+      return (this.last = { ...this.last, undo: [], isLost: true });
+    }
+    this.stray(turned.face, turned.amount === 1 ? 1 : 3);
     const held = HOLDS[this.hold].faces;
     const undo = this.astray.map(({ face, amount }) => FACES[held[face]] + ['', "'", '2', ''][amount]).reverse();
     return (this.last = { ...this.last, undo });

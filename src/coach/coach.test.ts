@@ -4,6 +4,8 @@ import { QUICK } from '../core/quickSolvers';
 import { answer } from './coach';
 import { countTurns } from './cube';
 import { effort } from './fingers';
+import { upright } from './guide';
+import { casesOf } from './lists';
 import type { Plan, Question } from './plan';
 import { LEVELS, type CoachEvent } from './sets';
 
@@ -108,12 +110,12 @@ test('leaves out cases somebody does not know', () => {
   expect(left).toBeGreaterThan(0);
 });
 
-test('has nothing to say about a solved cube, or one that cannot be', () => {
+test('has nothing to do for a solved cube only', () => {
   const question: Question = { event: '333', cube: SOLVED, colours: [3], sets: LEVELS['333'][0].sets, unknown: [] };
   expect(answer(question).plans).toEqual([]);
   const twisted = SOLVED.slice();
   twisted[0] = 3;
-  expect(answer({ ...question, cube: twisted }).plans).toEqual([]);
+  expect(() => answer({ ...question, cube: twisted })).toThrow();
 });
 
 test('knows easy turning from awkward turning', () => {
@@ -122,4 +124,32 @@ test('knows easy turning from awkward turning', () => {
   expect(beats("R U R'")).toBeLessThan(beats("B U B'"));
   expect(beats("R U R' U R U2 R'")).toBeLessThan(beats("R U y R' U R U2 R'"));
   expect(beats("M2 U M2 U2 M2 U M2")).toBeLessThan(beats("R2 B2 L2 F2 R2 B2 L2"));
+});
+
+/** A cube on which only the given algorithm is left to do, with white underneath. */
+const leftWith = (alg: string, auf = '') => {
+  const back = alg.split(' ').reverse().map((move) => (move[1] === '2' ? move : move[1] === "'" ? move[0] : `${move}'`)).join(' ');
+  return upright(applyAlg(SOLVED, `x2 ${auf} ${back}`));
+};
+
+test.each(LEVELS['333'])('finds the way on from every last layer for $id', ({ sets }) => {
+  for (const list of ['full-pll', 'full-oll', 'coll'] as const) {
+    for (const { algs } of casesOf(list)) {
+      for (const [auf, hold] of [['', undefined], ['U', 12]] as const) {
+        const cube = leftWith(algs[0], auf);
+        const { plans } = answer({ event: '333', cube, colours: [0], sets, unknown: [], hold });
+        expect(plans.length).toBeGreaterThan(0);
+        for (const plan of plans) {
+          expect(isSolved(follow(cube, plan).at(-1)!, '333')).toBe(true);
+          expect(plan.steps.every(({ part }) => part >= 2)).toBe(true);
+        }
+      }
+    }
+  }
+});
+
+test('sees that the top is flat already', () => {
+  const [{ algs: [jPerm] }] = casesOf('full-pll').filter(({ name }) => name === 'Jb Perm');
+  const { plans: [plan] } = answer({ event: '333', cube: leftWith(jPerm), colours: [0], sets: LEVELS['333'][4].sets, unknown: [] });
+  expect(plan.steps.map(({ caseName }) => caseName)).toEqual(['Jb Perm']);
 });

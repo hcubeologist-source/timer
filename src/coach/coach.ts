@@ -22,10 +22,15 @@ const movesOf = (plan: Plan) => `${plan.hold} ${plan.steps.map(({ moves }) => mo
 const cheapest = (plans: (Plan | null)[]) =>
   plans.reduce((best, plan) => (plan && (!best || plan.price < best.price) ? plan : best), null);
 
-/** Up to three solutions: the easiest, the shortest, and one that uses what comes next for this person. */
-export function answer({ event, cube: colours, colours: bottoms, sets, unknown, hold }: Question): Answer {
+/**
+ * Up to three solutions: the easiest, the shortest, and one that uses what comes next for this person. There
+ * are none for a solved cube, and only for that.
+ */
+export function answer(question: Question): Answer {
+  const { event, cube: colours, colours: bottoms, sets, unknown, hold } = question;
   const cube = fromColours(colours);
-  if (!cube || cube.every((sticker, i) => Math.floor(sticker / 9) === Math.floor(i / 9))) return { plans: [] };
+  if (!cube) throw new Error('No cube looks like this');
+  if (cube.every((sticker, i) => Math.floor(sticker / 9) === Math.floor(i / 9))) return { plans: [] };
   const known = new Set(unknown);
   const own = new Set(sets);
   const wishes: Wish[] = [{ style: 'easy', sets: own }];
@@ -45,6 +50,12 @@ export function answer({ event, cube: colours, colours: bottoms, sets, unknown, 
     return wishes.map((wish) => cheapest(favourites.map((bottom) => search(bottom, wish, CLOSE))));
   })();
 
+  if (!plans[0]) {
+    // Better a way with something new in it, or on another colour, than none.
+    if (unknown.length > 0) return answer({ ...question, unknown: [] });
+    if (bottoms.length < 6) return answer({ ...question, colours: [0, 1, 2, 3, 4, 5], hold: undefined });
+    throw new Error('No solution was found for this cube');
+  }
   // Not every position is looked at, so now and then the easiest one is also the shortest found.
   if (plans[0] && plans[1] && plans[1].turns >= plans[0].turns) plans[1] = null;
   const next = plans[2];
