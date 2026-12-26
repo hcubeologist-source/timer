@@ -9,8 +9,8 @@ export interface CubeAngle {
 }
 export const FRONT_VIEW: CubeAngle = { x: -27, y: -33 };
 
+type Ink = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Point = [number, number, number];
-type Spot = [number, number];
 
 /** Colours for U, R, F, D, L and B. */
 const COLOURS: Point[] = [[246, 247, 249], [230, 38, 40], [14, 186, 92], [255, 211, 20], [255, 124, 8], [30, 98, 246]];
@@ -22,6 +22,8 @@ const INSIDE: Point = [47, 51, 60];
 const LIGHT: Point = [-0.42, -0.5, 0.76];
 /** How far away the eye is, in small cubes. */
 const DISTANCE = 11;
+/** How many small cubes fit across the drawing. */
+const WIDEST = 5.35;
 
 /** How far the tiles stand out from the core. */
 const RISE = 0.035;
@@ -47,22 +49,23 @@ const mix = (colour: Point, strength: number) =>
   `rgb(${colour.map((c) => Math.round(strength <= 1 ? c * strength : c + (255 - c) * (strength - 1))).join(' ')})`;
 
 /** Draws the cube around a point, `size` across at its widest. */
-export function drawCube(
-  ctx: CanvasRenderingContext2D,
+export function drawCube(ctx: Ink, pose: Pose, view: CubeAngle, cx: number, cy: number, size: number) {
+  drawShadow(ctx, view, cx, cy, size);
+  drawLayers(ctx, pose, view, cx, cy, size);
+}
+
+/** The cube without the shadow it stands in. */
+export function drawLayers(
+  ctx: Ink,
   { stickers, axis, angles }: Pose,
   view: CubeAngle,
   cx: number,
   cy: number,
   size: number,
 ) {
-  const scale = size / 5.35;
+  const scale = size / WIDEST;
   const [tip, spin] = [(view.x * Math.PI) / 180, (view.y * Math.PI) / 180];
   const seen = (p: Point) => turned(turned(p, 1, spin), 0, tip);
-  const onPaper = ([x, y, z]: Point): Spot => {
-    const near = (scale * DISTANCE) / (DISTANCE - z);
-    return [cx + x * near, cy + y * near];
-  };
-  if (view.x < -8) drawShadow(ctx, onPaper(seen([0, 1.62, 0])), scale, Math.sin(-tip));
 
   // Layers at the same angle move as one block. A block is a plain box, so drawing the blocks from the
   // far end of the axis to the near one puts everything in the right order.
@@ -187,12 +190,16 @@ export function drawCube(
   }
 }
 
-/** A soft shadow on the ground, so the cube does not hang in the air. */
-function drawShadow(ctx: CanvasRenderingContext2D, [x, y]: Spot, scale: number, flat: number) {
+/** A soft shadow on the ground, so the cube does not hang in the air. It is the same however the cube is turned. */
+export function drawShadow(ctx: Ink, view: CubeAngle, cx: number, cy: number, size: number) {
+  if (view.x >= -8) return;
+  const scale = size / WIDEST;
+  const tip = (view.x * Math.PI) / 180;
   const reach = 2.62 * scale;
+  const [, y, z] = turned([0, 1.62, 0], 0, tip);
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1, flat);
+  ctx.translate(cx, cy + (y * scale * DISTANCE) / (DISTANCE - z));
+  ctx.scale(1, Math.sin(-tip));
   const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
   for (let part = 0; part <= 1; part += 0.125) {
     fade.addColorStop(part, `rgb(0 0 0 / ${(0.4 * (0.5 + Math.cos(part * Math.PI) / 2)).toFixed(3)})`);

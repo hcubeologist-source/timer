@@ -427,5 +427,5 @@ export function replayOf(solve: Solve, splits: Splits | null) {
     turns, splits?.bottom ?? null, splits?.steps.map(({ start }) => start) ?? [], splits !== null && splits.method !== 'roux',
   );
   const start = hold.turns.reduce(applyTurn, positions(turns, endOf(solve))[0]);
-  return { hold: hold.name, moves, timeline: new Timeline(start, moves), end: moves.reduce(applyTurn, start) };
+  return { hold: hold.name, start, moves, timeline: new Timeline(start, moves), end: moves.reduce(applyTurn, start) };
 }

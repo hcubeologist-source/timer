@@ -13,7 +13,7 @@ import { Icon } from './Icon';
 import { StepBar } from './StepBar';
 import { formatDate } from './charts';
 import { useAppState, useCopy } from './useApp';
-import { canSaveVideo, recordVideo, type Shape } from './video';
+import { canSaveVideo, makeVideo, type Shape } from './video';
 
 const FACE_NAMES = ['white', 'red', 'green', 'yellow', 'orange', 'blue'];
 const SPEEDS = [[0.25, '¼×'], [0.5, '½×'], [1, '1×'], [2, '2×']] as const;
@@ -320,6 +320,7 @@ function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: Pla
 
 function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'autoPlay'> & { length: number }) {
   const [shape, setShape] = useState<Shape>('square');
+  /** In percent, while a video is being made. */
   const [progress, setProgress] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [copied, copy] = useCopy();
@@ -332,12 +333,12 @@ function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'au
     setFailed(false);
     setProgress(0);
     try {
-      const film = { timeline: replay.timeline, moves: replay.moves, splits, penalty: solve.penalty, ms: length, pickup: handsOf(solve)?.pickup ?? 0, result: formatSolve(solve), title };
-      const video = await recordVideo(film, shape, work.current.signal, setProgress);
+      const film = { start: replay.start, moves: replay.moves, splits, penalty: solve.penalty, ms: length, pickup: handsOf(solve)?.pickup ?? 0, result: formatSolve(solve), title };
+      const video = await makeVideo(film, shape, work.current.signal, (share) => setProgress(Math.floor(share * 100)));
       if (!video) return;
-      const url = URL.createObjectURL(video.blob);
+      const url = URL.createObjectURL(video);
       const name = `${eventInfo(solve.event).name} ${formatSolve(solve)}`.replace(/[^\w.]+/g, '-');
-      Object.assign(document.createElement('a'), { href: url, download: `${name}.${video.extension}` }).click();
+      Object.assign(document.createElement('a'), { href: url, download: `${name}.mp4` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
       console.error(error);
@@ -359,8 +360,8 @@ function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'au
           </>
         ) : (
           <>
-            <progress value={progress} aria-label="Making the video" />
-            <span role="status">Filming, {Math.ceil((1 - progress) * ((length + 2500) / 1000))} s left. Keep this tab open.</span>
+            <progress value={progress} max={100} aria-label="Making the video" />
+            <span role="status">Making the video, {progress}%</span>
             <button onClick={() => work.current?.abort()}>Cancel</button>
           </>
         ))}
