@@ -207,7 +207,7 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
         ) : scrambled ? (
           <Typed
             event={event} cube={scrambled.cube} held={scrambled.held} text={typed} moves={moves} wrong={wrong} review={typed === settled ? review : null}
-            isSettled={typed === settled} isReading={isRead && !isCurrent} hasFailed={isCurrent && !review}
+            isReading={isRead && !isCurrent} hasFailed={isCurrent && !review}
             onChange={(typed) => change({ typed, isRead: false })} onRead={() => change({ isRead: true })}
           >
             {hasCube && <button className="quiet" onClick={() => setTyping(false)}>Use my cube instead</button>}
@@ -251,8 +251,6 @@ interface TypedProps {
   wrong?: string;
   /** Not there yet for a puzzle that takes long. */
   review: Review | null;
-  /** `moves` are those of the text. */
-  isSettled: boolean;
   /** The coach is going over it. */
   isReading: boolean;
   hasFailed: boolean;
@@ -266,7 +264,7 @@ const EXAMPLES: Record<CoachEvent, string> = {
 };
 
 /** For everybody without a smart cube. The puzzle on screen shows where the moves lead, so mistakes show at once. */
-function Typed({ event, cube, held, text, moves, wrong, review, isSettled, isReading, hasFailed, onChange, onRead, children }: TypedProps) {
+function Typed({ event, cube, held, text, moves, wrong, review, isReading, hasFailed, onChange, onRead, children }: TypedProps) {
   const own = useMemo(() => {
     const written = [...held, ...moves];
     return [...(takenFor(event, cube, written) ?? []), ...written];
@@ -286,7 +284,8 @@ function Typed({ event, cube, held, text, moves, wrong, review, isSettled, isRea
     : review.steps.length === 0 ? whyNoSteps(review, event)
     : review.isSolved ? `Solved in ${count(review.turns, 'turn')}.`
     : summaryOf(review)[0];
-  const isReady = (review !== null || isSlow(event)) && isSettled && !isReading && !wrong && countTurns(moves) > 0;
+  // It can be pressed before the coach is through, and opens as soon as it is.
+  const isReady = !isReading && !wrong && countTurns(moves) > 0;
   const now = lesson.heldAt(all.length);
   return (
     <>
