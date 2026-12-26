@@ -67,6 +67,18 @@ const DISLIKED: Record<string, number> = { B: 1.3, b: 1.3, F: 0.3, f: 0.5, D: 0.
 export const dislike = (moves: readonly string[]) => moves.reduce((sum, name) => sum + (DISLIKED[name[0]] ?? 0), 0);
 
 /**
+ * What a pair costs on top of that. While adding pairs, a half turn in front or at the back is worse than
+ * anything else: the worst first, people avoid F2 and B2, then B, then turning the whole cube, then F.
+ */
+const HALF_AVOIDED = 5;
+const QUARTER_AVOIDED: Record<string, number> = { B: 0.6, b: 0.6 };
+export const avoided = (moves: readonly string[]) =>
+  moves.reduce((sum, name) => sum + (!/^[FBfb]/.test(name) ? 0 : name[1] === '2' ? HALF_AVOIDED : QUARTER_AVOIDED[name[0]] ?? 0), 0);
+
+/** Seeing that a piece is home already and which open slot the other can go in through. */
+export const LOOK_KEYHOLE = 0.6;
+
+/**
  * Nobody can see from the first pairs what the last layer will be, so an easy one is luck and not a
  * reason to turn worse pairs. It counts this much against the rest.
  */

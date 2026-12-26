@@ -20,7 +20,7 @@ export const casesOf = (list: ListId): Case[] => lists[list].map(([name, group, 
 
 /** The lists a set is made of. */
 export const listsOf = (set: SetId): ListId[] =>
-  set === 'ortega' ? ['ortega-oll', 'pbl'] : set === 'tcll' ? ['tcll-plus', 'tcll-minus'] : set === 'xcross' ? [] : [set];
+  set === 'ortega' ? ['ortega-oll', 'pbl'] : set === 'tcll' ? ['tcll-plus', 'tcll-minus'] : set === 'xcross' || set === 'keyhole' ? [] : [set];
 
 export const looksOf = (list: ListId): Looks =>
   ['2-look-oll', 'full-oll', 'ortega-oll'].includes(list) ? 'face' : ['wv', 'sv', 'vls', 'zbls', 'f2l'].includes(list) ? 'slot' : list === 'coll' ? 'corners' : 'layer';

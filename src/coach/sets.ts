@@ -13,6 +13,7 @@ export const SETS = {
   zbls: 'ZBLS',
   zbll: 'ZBLL',
   xcross: 'X-cross',
+  keyhole: 'Keyhole',
   ortega: 'Ortega',
   cll: 'CLL',
   'eg-1': 'EG-1',
@@ -33,7 +34,7 @@ export const isCoachEvent = (event: EventId): event is CoachEvent => event === '
 
 const TWO_LOOK: SetId[] = ['2-look-oll', '2-look-pll'];
 const FULL: SetId[] = [...TWO_LOOK, 'full-oll', 'full-pll'];
-const ADVANCED: SetId[] = [...FULL, 'coll', 'wv', 'sv', 'xcross'];
+const ADVANCED: SetId[] = [...FULL, 'coll', 'wv', 'sv', 'xcross', 'keyhole'];
 
 export const LEVELS: Record<CoachEvent, readonly Level[]> = {
   '333': [
@@ -53,7 +54,7 @@ export const LEVELS: Record<CoachEvent, readonly Level[]> = {
 
 /** Sets that can be switched off. The others are what everything else falls back on. */
 export const OPTIONAL: Record<CoachEvent, readonly SetId[]> = {
-  '333': ['full-oll', 'full-pll', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'],
+  '333': ['full-oll', 'full-pll', 'keyhole', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'],
   '222': ['cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'],
 };
 export const basics = (event: CoachEvent): readonly SetId[] => LEVELS[event][0].sets;

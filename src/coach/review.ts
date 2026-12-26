@@ -7,7 +7,7 @@ import { crossLook, hasCross, HOLD_MOVES, isLook, openSlots, pairsFrom, SLOT_FAC
 import { CLOSE, tidy } from './coach';
 import { countTurns, fromColours, heldAs, isRotation, undone, type Cube } from './cube';
 import { holdIndexOf, reportsOf, rotationBetween, upright } from './guide';
-import { LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
+import { avoided, LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
 import { casesOf } from './lists';
 import type { Plan, PlanStep } from './plan';
 import type { SetId } from './sets';
@@ -236,6 +236,8 @@ const spinCost = (lead: readonly string[], isGuessed: boolean) =>
   (isGuessed ? GUESSED : 1) * lead.reduce((sum, move) => sum + (move[0] === 'y' ? SPIN_BEATS + (move[1] === '2' ? 0.6 : 0) : 2.5 + LOST_SIGHT), 0);
 /** Turning it, and finding things again after turning the whole cube halfway. */
 const doing = (rest: readonly string[]) => toil(rest) + rest.filter(isRotation).length * LOST_SIGHT;
+/** Turns avoided while adding pairs. In a recording, the whole cube may have been turned instead, which cannot be seen. */
+const avoiding = (rest: readonly string[], isGuessed: boolean) => (isGuessed ? Math.min(avoided(rest), GUESSED * SPIN_BEATS) : avoided(rest));
 
 const withoutAuf = (moves: readonly string[]) => {
   const from = moves.findIndex((move) => !isTop(move));
@@ -351,7 +353,7 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
     const to = reached(5)!;
     const plan = planAt(at)!;
     const { taken, cost: bestCost } = upTo(plan, 4, count);
-    const cost = segments(moves, moments, at, to, bottom, 1).reduce((sum, { rest, lead }) => sum + LOOK_PAIR + spinCost(lead, isGuessed) + doing(rest), 0);
+    const cost = segments(moves, moments, at, to, bottom, 1).reduce((sum, { rest, lead }) => sum + LOOK_PAIR + spinCost(lead, isGuessed) + doing(rest) + avoiding(rest, isGuessed), 0);
     const outlook = FORESEEN * (worth(to) - (plan.price - bestCost));
     push({ id: 'f2l', part: 1, pairs: [], from: at, to, lost: cost + outlook - bestCost, outlook, weight: 4 - count, mostly: 'inaccuracy', coachTurns: countTurns(taken.flatMap((step) => step.moves)), best: from(moments[at], plan, taken[0]) }, bestCost);
     [at, count] = [to, 4];
@@ -374,17 +376,15 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
         const isStuck = [corner, edge].some((place) => SLOTS.some((other, i) => i !== slot && (SAME_PIECE[other.corner].includes(place) || SAME_PIECE[other.edge].includes(place))));
         return LOOK_PAIR + SEARCH[corner] + SEARCH[edge] + (isStuck ? STUCK : 0);
       });
-      const cost = looks.reduce((sum, look) => sum + look, 0) + spinCost(lead, isGuessed) + doing(rest);
+      // Making the top flat with the last pair is seen beforehand by whoever knows how, and it is an algorithm then.
+      const top = now.length === 4 ? heldOn(moments[to].cube, bottom) : null;
+      const saves = !top ? 0 : isLook(top, 'flat') && ['wv', 'sv', 'vls'].some((set) => own.has(set as SetId)) ? SAVES.flat : own.has('zbls') && isLook(top, 'edges') ? SAVES.edges : 0;
+      const cost = looks.reduce((sum, look) => sum + look, 0) + spinCost(lead, isGuessed) + doing(rest) + (saves > 0 ? 0 : avoiding(rest, isGuessed));
       const { taken, cost: bestCost } = upTo(plan, now.length, count);
       const best = bestCost + FORESEEN * (plan.price - bestCost);
       const later = worth(to);
       let lost = cost + FORESEEN * later - best;
-      // Making the top flat with the last pair is seen beforehand by whoever knows how.
-      if (now.length === 4) {
-        const top = heldOn(moments[to].cube, bottom);
-        const saves = isLook(top, 'flat') && ['wv', 'sv', 'vls'].some((set) => own.has(set as SetId)) ? SAVES.flat : own.has('zbls') && isLook(top, 'edges') ? SAVES.edges : 0;
-        lost = Math.min(lost, cost - bestCost - saves);
-      }
+      if (top) lost = Math.min(lost, cost - bestCost - saves);
       const key = fresh.length === 1 ? keyOf(fresh[0]) : '';
       const [first] = taken;
       const easier = key ? pairsFrom({ ...search(moments[at]), hold: HOLDS[moments[at].hold].faces[bottom] === 3 ? moments[at].hold : holdOn(bottom) }).find(({ colours }) => keyOf(colours!) === key) : undefined;

@@ -16,6 +16,7 @@ export const listOfWords = (words: readonly string[]) => (words.length < 2 ? wor
 
 /** What each set that can be added is good for. */
 const ABOUT: Partial<Record<SetId, string>> = {
+  keyhole: 'A corner or edge goes in alone, through a slot that is still open',
   xcross: 'The cross and a pair, planned together',
   coll: 'All corners on top at once, when the edges are right',
   wv: 'A last pair that is joined goes in and makes the top flat',

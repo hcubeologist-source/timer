@@ -27,6 +27,8 @@ export interface Facts {
   slot?: string;
   /** A piece was stuck in a slot and is taken out first. */
   stuck?: boolean;
+  /** The piece that is home already, when only the other one goes in, and the open slot that makes room for it. */
+  keyhole?: { home: 'corner' | 'edge'; through: string };
   /** One look does what usually takes two. */
   skips?: 'oll' | 'edges';
 }

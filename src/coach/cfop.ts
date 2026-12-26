@@ -6,7 +6,7 @@ import {
 } from './cube';
 import { effort } from './fingers';
 import {
-  dislike, FROM_BEHIND, isHidden, LOOK, LOOK_PAIR, LOOK_SKIP, LOST_SIGHT, LUCK, PLAN_PAIR, PLAN_TURN, priceOf, SAME_LAYER, SAME_PIECE, SEARCH, STUCK,
+  avoided, dislike, FROM_BEHIND, isHidden, LOOK, LOOK_KEYHOLE, LOOK_PAIR, LOOK_SKIP, LOST_SIGHT, LUCK, PLAN_PAIR, PLAN_TURN, priceOf, SAME_LAYER, SAME_PIECE, SEARCH, STUCK,
 } from './judge';
 import { caseId, casesOf } from './lists';
 import type { Facts, Plan, PlanStep, Spot, Style } from './plan';
@@ -55,10 +55,24 @@ interface Way {
   slot: number;
   set?: SetId;
   name?: string;
+  /** The part of the beats that is for turns avoided while adding pairs. */
+  awkward?: number;
+  /** For a keyhole: the slot that has to be open, and the piece that is home already. */
+  through?: number;
+  home?: 'corner' | 'edge';
 }
 export const toil = (moves: readonly string[]) => effort(moves) + dislike(moves);
 const wayOf = (moves: string[], slot = -1, does = movesOf(moves)): Way =>
   ({ moves, does, slot, beats: toil(moves), turns: countTurns(moves) });
+
+/** The same for adding a pair, where some turns are avoided more. */
+export const pairToil = (moves: readonly string[]) => toil(moves) + avoided(moves);
+const SHORT_AVOIDS = 8;
+const pairWayOf = (...given: Parameters<typeof wayOf>): Way => {
+  const way = wayOf(...given);
+  const awkward = avoided(way.moves);
+  return { ...way, beats: way.beats + awkward, awkward };
+};
 
 function push<K, T>(map: Map<K, T[]>, key: K, value: T) {
   const list = map.get(key);
@@ -97,7 +111,7 @@ const pairWays = once(() => {
         if (does[4] !== 4 || does[22] !== 22 || !hasCross(does)) continue;
         const [slot, ...others] = openSlots(does);
         if (slot === undefined || others.length > 0) continue;
-        push(table[slot], pairKeyOf(undone(does), slot), wayOf(moves, slot, does));
+        push(table[slot], pairKeyOf(undone(does), slot), pairWayOf(moves, slot, does));
       }
     }
   }
@@ -129,9 +143,51 @@ const pairNames = once(() => {
 /** For each slot, ways to bring what is in it up to the top. */
 const takeOuts = once(() =>
   ALL.map((spin) =>
-    ["R U R'", "R U' R'", "R U2 R'", "F' U F", "F' U' F", "F' U2 F"].map((alg) => wayOf(seen(split(alg), spin), spin)),
+    ["R U R'", "R U' R'", "R U2 R'", "F' U F", "F' U' F", "F' U2 F"].map((alg) => pairWayOf(seen(split(alg), spin), spin)),
   ),
 );
+
+/** Short ways to put in a single piece at the front right. The last ones are for a corner with its bottom colour on top. */
+const INSERTS = [
+  "R U R'", "R U' R'", "R U2 R'", "F' U F", "F' U' F", "F' U2 F", "R' F R F'", "F R' F' R",
+  "R U2 R' U' R U R'", "F' U2 F U F' U' F", "R U R' U' R U R'", "F' U' F U F' U' F",
+];
+const KEYHOLES_KEPT = 2;
+
+/**
+ * For each slot with one of its pieces home, the ways to put in the other alone. The bottom brings another
+ * open slot along, so that nothing solved is in the way, and turns back afterwards.
+ */
+const keyholeWays = once(() => {
+  const table = ALL.map(() => new Map<number, Way[]>());
+  for (const insert of INSERTS) {
+    for (const spin of ALL) {
+      const moves = seen(split(insert), spin);
+      for (const [there, back] of [['D', "D'"], ['D2', 'D2'], ["D'", 'D']]) {
+        for (const auf of ALL) {
+          const starts = auf ? [[AUF[auf], there], [there, AUF[auf]]] : [[there]];
+          const [way] = starts.map((start) => pairWayOf([...start, ...moves, back])).sort((a, b) => a.beats - b.beats);
+          const slots = openSlots(way.does);
+          if (!hasCross(way.does) || slots.length !== 2) continue;
+          for (const slot of slots) {
+            const from = undone(way.does);
+            const [corner, edge] = [from.indexOf(SLOTS[slot].corner), from.indexOf(SLOTS[slot].edge)];
+            const home = corner === SLOTS[slot].corner ? 'corner' : edge === SLOTS[slot].edge ? 'edge' : null;
+            if (!home) continue;
+            push(table[slot], pairKey(corner, edge), { ...way, slot, home, through: slots.find((other) => other !== slot)!, set: 'keyhole', name: 'Keyhole' });
+          }
+        }
+      }
+    }
+  }
+  for (const places of table) {
+    for (const [key, ways] of places) {
+      ways.sort((a, b) => a.beats - b.beats);
+      places.set(key, ways.filter((way, i) => ways.slice(0, i).filter((other) => other.through === way.through).length < KEYHOLES_KEPT));
+    }
+  }
+  return table;
+});
 
 /* The top layer */
 
@@ -158,7 +214,7 @@ type Look = keyof typeof LOOKS;
 export const isLook = (cube: Cube, look: 'edges' | 'flat') =>
   (look === 'edges' ? TOP_EDGES : TOP_FACE).every((place) => isTop(cube[place]));
 
-function topWays(set: Exclude<SetId, 'xcross' | 'ortega' | 'tcll'>, look: Look, wanted: (name: string) => boolean = () => true) {
+function topWays(set: Exclude<SetId, 'xcross' | 'keyhole' | 'ortega' | 'tcll'>, look: Look, wanted: (name: string) => boolean = () => true) {
   const table = new Map<string, Way>();
   const keyOf = LOOKS[look];
   const add = (moves: string[], name?: string) => {
@@ -460,12 +516,19 @@ function searcher(search: Search) {
         const look = LOOK_PAIR + SEARCH[cornerBefore] + SEARCH[edgeBefore] + spinBeats;
         const add = (way: Way, extra = look, out?: Way) => {
           const isSame = (out ?? way).moves[0][0] === layer;
-          const beats = from.beats + extra + way.beats + (out ? out.beats + STUCK : 0) + (isSame ? SAME_LAYER : 0);
+          // Two quarter turns that meet become a half turn.
+          const meets = out && out.moves.at(-1)![0] === way.moves[0][0] ? avoided(joined(out.moves, way.moves)) - avoided(out.moves) - avoided(way.moves) : 0;
+          // The shortest way hardly looks at beats, but one turn less is no reason for these either.
+          const awkward = style === 'short' ? SHORT_AVOIDS * ((way.awkward ?? 0) + (out?.awkward ?? 0) + Math.max(0, meets)) : 0;
+          const beats = from.beats + extra + way.beats + (out ? out.beats + STUCK + Math.max(0, meets) : 0) + awkward + (isSame ? SAME_LAYER : 0);
           const turns = from.turns + way.turns + (out?.turns ?? 0);
           options.push({ from, spin, way, out, beats, turns, price: priceOf(style, beats, turns), corner: cornerBefore, edge: edgeBefore });
         };
         const ways = pairWays()[slot].get(pairKey(corner, edge));
         ways?.forEach((way) => add(way));
+        if (sets.has('keyhole')) {
+          for (const way of keyholeWays()[slot].get(pairKey(corner, edge)) ?? []) if (slots.includes(way.through!)) add(way, look + LOOK_KEYHOLE);
+        }
         if (open === 1) {
           // Some of these fill a slot at the back. The case is still known in front, before the cube is turned.
           const isBehind = slot > 1 && (slot + 4 - spin) % 4 > 1;
@@ -501,10 +564,11 @@ function searcher(search: Search) {
       cube, spin: total, beats, turns, before: from,
       step: {
         id: 'pair', part: 1, name: 'Pair', moves, set: way.set, caseName: name,
-        caseId: name && caseId((way.set as 'wv') ?? 'f2l', name),
+        caseId: name && !way.home ? caseId((way.set as 'wv') ?? 'f2l', name) : undefined,
         colours: slotColours(way.slot, total), cost: beats - from.beats,
         facts: {
           corner: spotOf(corner), edge: spotOf(edge), slot: SLOT_NAMES[way.slot],
+          keyhole: way.home && { home: way.home, through: SLOT_NAMES[way.through!] },
           stuck: out !== undefined || from.lead !== undefined, skips: way.set && isLook(cube, 'flat') ? 'oll' : undefined,
         },
       },

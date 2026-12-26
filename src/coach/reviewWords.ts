@@ -87,6 +87,9 @@ export function notesOf(step: ReviewStep, review: Review): string[] {
     : id === 'f2l' ? [`Corners first and then edges took ${count(turns, 'turn')}. Putting them in as pairs takes about ${coachTurns}.`]
     : id === 'rest' ? [turns > 0 ? 'These turns did not finish a step.' : 'This is as far as it goes.', 'The coach shows what comes next.']
     : topNotes(step);
+  if ((id === 'pair' || id === 'f2l') && !isWell(step) && review.moves.slice(from, to).some((move) => /^[FBfb]2/.test(move))) {
+    notes.push('Half turns in front or at the back are awkward. Turning the whole cube first is easier.');
+  }
   const idle = id === 'rest' ? 0 : wasted(review, from, to);
   if (idle > 0) notes.push(`${count(idle, 'turn')} in it did nothing.`);
   if (pause >= LONG_PAUSE) notes.push(`${pause.toFixed(1)} seconds went by before it.`);

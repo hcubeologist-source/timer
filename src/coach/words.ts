@@ -34,8 +34,16 @@ export const caseNameOf = (step: PlanStep) =>
     .replace(/^OLL (\d+) - /, 'OLL $1, ');
 
 function pairReason({ facts, moves, set }: PlanStep): string {
-  const { corner, edge, slot, stuck, skips } = facts;
+  const { corner, edge, slot, stuck, skips, keyhole } = facts;
   const place = (what: string, spot = corner) => `${what} ${spot!.where}${spot!.hidden ? ', out of sight' : ''}`;
+  if (keyhole) {
+    const isEdge = keyhole.home === 'corner';
+    const spin = moves[0][0] === 'y' ? 'Turn the whole cube first. ' : '';
+    const how = isEdge
+      ? `The bottom turns to bring the open slot at the ${keyhole.through} under the ${slot}, where the edge goes in.`
+      : `The bottom turns to bring its place under the open slot at the ${keyhole.through}, where the corner goes in.`;
+    return `The ${keyhole.home} is home already. ${isEdge ? place('Edge', edge) : place('Corner')}. ${spin}${how} Then the bottom turns back.`;
+  }
   const parts = [`${place('Corner')}. ${place('Edge', edge)}.`];
   if (stuck) parts.push('One of them is stuck in another slot, which is opened first.');
   const turnsBack = moves.some((move) => /^[Bb]/.test(move));
