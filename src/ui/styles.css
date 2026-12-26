@@ -2366,6 +2366,15 @@ kbd {
     display: none;
   }
 }
+@media (max-width: 380px) {
+  .hold-card svg {
+    width: 40px;
+  }
+  .hold-card .swatch {
+    gap: 6px;
+    font-size: 0.92rem;
+  }
+}
 /* As tall as its fullest, so nothing jumps while the moves go by. */
 .now {
   display: grid;

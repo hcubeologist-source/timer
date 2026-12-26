@@ -45,6 +45,19 @@ test.each([...LEVELS['333'].map((level) => ['333', level] as const), ...LEVELS['
   },
 );
 
+test('with a corner twisted on a 2x2, the layer has the colour it is said to have', () => {
+  let count = 0;
+  for (let i = 0; i < 400 && count < 12; i++) {
+    const { cube, plans } = ask('222', { sets: LEVELS['222'].at(-1)!.sets });
+    const plan = plans.find(({ steps }) => steps[0].name === 'Layer but one');
+    if (!plan) continue;
+    count++;
+    const end = follow(cube, plan).at(-1)!;
+    expect([end[27], end[0]]).toContain(plan.bottom);
+  }
+  expect(count).toBeGreaterThan(4);
+}, 60_000);
+
 test('each step of a 3x3 does what it is called', () => {
   const below = (cube: Stickers, places: number[]) => places.every((place) => cube[place] === cube[Math.floor(place / 9) * 9 + 4]);
   const cross = [28, 30, 32, 34, 25, 16, 52, 43];

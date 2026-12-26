@@ -10,7 +10,7 @@ import { holdIndexOf, reportsOf, rotationBetween, upright } from './guide';
 import { avoided, LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
 import { casesOf, type ListId } from './lists';
 import type { Plan, PlanStep } from './plan';
-import type { SetId } from './sets';
+import type { CoachEvent, SetId } from './sets';
 
 /*
  * Goes over a solve somebody did, the way chess programs go over a game. The worth of a position is what the
@@ -21,14 +21,14 @@ import type { SetId } from './sets';
 export type Grade = 'brilliant' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
 /** Beats a step may lose for each grade. Better than the coach by the first one is brilliant. */
 const GRADES: readonly [Grade, number][] = [['brilliant', -3], ['best', 1.5], ['good', 4], ['inaccuracy', 7.5], ['mistake', 12], ['blunder', Infinity]];
-const gradeOf = (lost: number): Grade => GRADES.find(([, most]) => lost <= most)![0];
+export const gradeOf = (lost: number): Grade => GRADES.find(([, most]) => lost <= most)![0];
 const worse = (a: Grade, b: Grade) => GRADES.findIndex(([grade]) => grade === a) > GRADES.findIndex(([grade]) => grade === b);
 /** How much of what a step leaves for later somebody could have seen. */
-const FORESEEN = 0.6;
+export const FORESEEN = 0.6;
 /** The cross is long and there are thousands of ways to it, so more is forgiven. */
 const CROSS_WEIGHT = 1.6;
 /** An easier way that saves less than this is no news. */
-const WORTH_SAYING = 1.6;
+export const WORTH_SAYING = 1.6;
 /** What a last pair saves that makes the top flat on purpose, and one that only turns the edges. */
 const SAVES = { flat: 11, edges: 2.5 };
 /** A smart cube cannot feel being turned as a whole, so in a recording that is a guess and counts for less. */
@@ -40,12 +40,16 @@ const HARDLY_MORE = 2;
 const LOOKED = { crosses: 40, beam: 90 };
 
 export interface ReviewQuestion {
+  /** A 3x3, unless told otherwise. */
+  event?: CoachEvent;
   /** The scrambled cube, white on top and green in front. */
   cube: Stickers;
   /** What a smart cube recorded, or the moves as somebody typed them. */
   solve: { turns: readonly Turn[] } | { moves: readonly string[] };
   sets: readonly SetId[];
   unknown: readonly string[];
+  /** 4x4: whether the coach pairs the last eight edges as three, two and three. */
+  inRounds?: boolean;
 }
 
 /** Moves that did nothing, or that fewer would have done. */
@@ -66,7 +70,9 @@ export interface Slip {
 }
 
 export interface ReviewStep {
-  id: 'cross' | 'pair' | 'f2l' | 'oll' | 'pll' | 'rest';
+  /** `stage` is a part of a solve of another puzzle than the 3x3, which has its own title. */
+  id: 'cross' | 'pair' | 'f2l' | 'oll' | 'pll' | 'rest' | 'stage';
+  title?: string;
   part: number;
   /** Which of the pairs it is, counting from one. */
   pair?: number;
@@ -179,7 +185,7 @@ const pairsOf = (held: Cube, bottom: number) => {
 const keyOf = (colours: readonly number[]) => colours.toSorted().join();
 
 /** How far a cube is: 0 without a cross, then one more for it, for each pair, the top and the end. */
-function stageOf(cube: Cube, bottom: number): number {
+export function stageOf(cube: Cube, bottom: number): number {
   const held = heldOn(cube, bottom);
   if (!hasCross(held)) return 0;
   const pairs = 4 - openSlots(held).length;
@@ -208,14 +214,23 @@ function marksOf(moves: readonly string[], moments: readonly Moment[], bottom: n
  * Turns that lead back to where the cube was, and turns of one layer that could have been one. Only within a
  * step: that the end of one and the start of the next go together is something nobody has to see coming.
  */
-export function wasteOf(moves: readonly string[], moments: readonly Pick<Moment, 'real'>[], starts: readonly number[] = []): Waste[] {
+export function wasteOf(moves: readonly string[], moments: readonly { real: Stickers | string }[], starts: readonly number[] = [], cycle: 3 | 4 = 4): Waste[] {
   const ends = [...new Set([0, ...starts, moves.length])].sort((a, b) => a - b);
-  return ends.slice(1).flatMap((to, i) => wasteIn(moves.slice(ends[i], to), moments.slice(ends[i], to + 1)).map((own) => ({ ...own, from: own.from + ends[i], to: own.to + ends[i] })));
+  return ends.slice(1).flatMap((to, i) => wasteIn(moves.slice(ends[i], to), moments.slice(ends[i], to + 1), cycle).map((own) => ({ ...own, from: own.from + ends[i], to: own.to + ends[i] })));
 }
 
-function wasteIn(moves: readonly string[], moments: readonly Pick<Moment, 'real'>[]): Waste[] {
+/** A turn as the layers it takes and how far, such as 3Rw and 2. */
+const TURN = /^(\d?([URFDLB])w?|[urfdlb])(2|')?$/i;
+
+function wasteIn(moves: readonly string[], moments: readonly { real: Stickers | string }[], cycle: 3 | 4): Waste[] {
   const waste: Waste[] = [];
-  const keys = moments.map(({ real }) => real.join(''));
+  const keys = moments.map(({ real }) => String(real));
+  // Turns about opposite sides of a cube go together, and turns about one corner of a Pyraminx.
+  const axisOf = (move: string) => {
+    const letter = TURN.exec(move)?.[1].replace(/[\dw]/g, '').toUpperCase();
+    return !letter ? -1 : cycle === 3 ? 'ULRB'.indexOf(letter) : FACES.indexOf(letter) % 3;
+  };
+  const amountOf = (mark?: string) => (mark === '2' ? 2 : mark === "'" ? cycle - 1 : 1);
   for (let i = 0; i < moves.length; i++) {
     const back = keys.lastIndexOf(keys[i]);
     if (back > i && countTurns(moves.slice(i, back)) > 0) {
@@ -227,14 +242,17 @@ function wasteIn(moves: readonly string[], moments: readonly Pick<Moment, 'real'
       continue;
     }
     // A run of turns about one axis, in which two of one side come together.
-    if (!'URFDLB'.includes(moves[i][0])) continue;
-    const axis = FACES.indexOf(moves[i][0]) % 3;
+    const axis = axisOf(moves[i]);
+    if (axis < 0) continue;
     let to = i;
-    while (to < moves.length && 'URFDLB'.includes(moves[to][0]) && FACES.indexOf(moves[to][0]) % 3 === axis) to++;
+    while (to < moves.length && axisOf(moves[to]) === axis) to++;
     const run = moves.slice(i, to);
     const amounts = new Map<string, number>();
-    for (const move of run) amounts.set(move[0], ((amounts.get(move[0]) ?? 0) + (move[1] === '2' ? 2 : move[1] === "'" ? 3 : 1)) % 4);
-    const instead = [...amounts].flatMap(([face, amount]) => (amount === 0 ? [] : [face + ['', '', '2', "'"][amount]]));
+    for (const move of run) {
+      const [, layers, , mark] = TURN.exec(move)!;
+      amounts.set(layers, ((amounts.get(layers) ?? 0) + amountOf(mark)) % cycle);
+    }
+    const instead = [...amounts].flatMap(([layers, amount]) => (amount === 0 ? [] : [layers + (amount === 1 ? '' : amount === cycle - 1 ? "'" : '2')]));
     if (instead.length < run.length) waste.push({ from: i, to, instead });
     i = to - 1;
   }

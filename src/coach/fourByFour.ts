@@ -41,9 +41,8 @@ export function paritiesOf(cube: Stickers): { flipped: boolean; swapped: boolean
 }
 
 /** A cube a 3x3 could be: with one edge of the last layer turned over, or two of them swapped. */
-function mended(cube: Stickers, { flipped, swapped }: { flipped: boolean; swapped: boolean }): Stickers {
+export function mended(cube: Stickers, { flipped, swapped }: { flipped: boolean; swapped: boolean }, top = opposite(cube[31])): Stickers {
   const result = cube.slice();
-  const top = opposite(cube[31]);
   const own = EDGES.map((places) => places.toSorted((a, b) => Number(cube[b] === top) - Number(cube[a] === top))).filter(([place]) => cube[place] === top);
   if (flipped) [result[own[0][0]], result[own[0][1]]] = [result[own[0][1]], result[own[0][0]]];
   if (swapped) [result[own[1][1]], result[own[2][1]]] = [result[own[2][1]], result[own[1][1]]];

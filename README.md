@@ -18,6 +18,8 @@ Solves are stored only in your browser. Trainers and algorithm sheets are still 
 
 For a 4x4, `reduce.ts` makes a 3x3 of it, pairing the edges in 3-2-3 rounds unless that is switched off, and `fourByFour.ts` hands that to the 3x3 solver, with the two parities a 3x3 never has.
 
+`typed.ts` reads moves somebody typed, a scramble or a solve, and names the first one that is no move of that puzzle. `review.ts` goes over a 3x3 solve step by step, and `reviewStages.ts` does the same for 2x2, 4x4 and Pyraminx: each part is held against what the coach would have done from the same position. `reviewWords.ts` puts it into words.
+
 `course.ts` goes through a solution on any puzzle, and `lesson.ts` adds the smart cube for 3x3. `tutor.ts` runs a lesson: it keeps up with a smart cube through `guide.ts`, and asks for a new way when the cube has left the old one. The screen is `src/ui/Coach.tsx`, with the lesson in `LessonView.tsx` and what somebody knows in `Know.tsx`. While it is open nothing is timed.
 
 `review.ts` goes over somebody's own 3x3 solve, recorded by a smart cube or typed in (`typed.ts` reads the moves). It splits the solve into steps, compares each one with the best way on from that very place, and grades it from brilliant to blunder. It also finds turns that did nothing, algorithms for the wrong case with the case they left, and pairs that went in wrong first. `reviewWords.ts` says it in words, and the screens are `OwnSolve.tsx` and `ReviewView.tsx`.

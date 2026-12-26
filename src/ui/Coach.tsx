@@ -116,7 +116,6 @@ function Coach({ app, event }: { app: App; event: CoachEvent }) {
   const { scramble, goingOver, solves } = useAppState(app);
   const isAsked = event === '333' && solves.some(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
   const [tab, setTab] = useState<Tab>(isAsked ? 'own' : 'learn');
-  if (event !== '333') return <Learn app={app} event={event} tabs={null} />;
   const tabs = (
     <div className="coach-tabs" role="group" aria-label="What the coach does">
       {TABS.map(([id, label]) => <button key={id} aria-pressed={id === tab} onClick={() => setTab(id)}>{label}</button>)}
@@ -126,7 +125,7 @@ function Coach({ app, event }: { app: App; event: CoachEvent }) {
   return (
     <div className="coach-view">
       {tabs}
-      <OwnSolve key={scramble} app={app} scramble={scramble} line={<CubeLine app={app} event={event} follows={false} isOwn />} onSeeCoach={() => setTab('learn')} />
+      <OwnSolve key={scramble} app={app} event={event} scramble={scramble} line={<CubeLine app={app} event={event} follows={false} isOwn />} onSeeCoach={() => setTab('learn')} />
     </div>
   );
 }

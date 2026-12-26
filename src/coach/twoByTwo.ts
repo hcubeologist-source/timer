@@ -106,6 +106,9 @@ const waysOf = onceEach((list: ListId) => {
             const moves = joined(start, end);
             const does = then(own, cornersOf(movesOf(end)));
             const before = backwards(does);
+            // The corner that never moves tells the colour underneath, so it cannot be the one that is twisted.
+            // The same is found from another side.
+            if (list.startsWith('tcll') && faceOf(before[FIXED]) !== D) continue;
             const key = isFlat ? flatKey(before) : keyOf(before);
             const way: Way = { moves, does, beats: cost + (last ? 1 + 2 * back.length : 0), turns: countTurns(moves), set, list, name };
             const old = table.get(key);

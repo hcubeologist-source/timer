@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { countTurns } from '../coach/cube';
-import { holdIndexOf, upright } from '../coach/guide';
-import { Lesson } from '../coach/lesson';
-import type { Plan, PlanStep } from '../coach/plan';
+import type { PlanStep } from '../coach/plan';
 import type { Grade, Review, ReviewStep } from '../coach/review';
 import { GRADE_NAMES, GRADE_SIGNS, notesOf, summaryOf, titleOfStep, verdictOf, wastedTurns, whyNoSteps, worstOf } from '../coach/reviewWords';
+import type { CoachEvent } from '../coach/sets';
+import { walkOf } from '../coach/walk';
 import { caseNameOf, holdOf, reasonOf } from '../coach/words';
 import { count } from '../core/count';
 import type { Stickers } from '../core/cube3';
@@ -39,19 +39,18 @@ function linesOf({ steps, moves }: Review): Line[] {
     ...steps.map((own) => line(own.id === 'cross' || own.id === 'pair' ? own.id : 'll', own.part, own.from, own.to, own)),
   ];
 }
-const lessonOf = (steps: PlanStep[], cube: Stickers, hold: number, bottom: number) =>
-  new Lesson({ style: 'easy', hold, bottom, steps, turns: 0, rotations: 0, beats: 0, price: 0, fresh: [] } satisfies Plan, cube, hold);
 
 export const Badge = ({ grade }: { grade: Grade }) => (
   <span className="grade" data-grade={grade} role="img" aria-label={GRADE_NAMES[grade]} title={GRADE_NAMES[grade]}>{GRADE_SIGNS[grade]}</span>
 );
 
 const nameOfBest = (own: ReviewStep) =>
-  own.id === 'pair' ? (own.best!.id === 'pair' ? 'Another pair' : 'Another way') : own.id === 'rest' ? 'What comes next' : own.id === 'f2l' ? 'With a pair' : own.id === 'cross' ? 'Easier cross' : 'Easier';
+  own.id === 'pair' ? (own.best!.id === 'pair' ? 'Another pair' : 'Another way') : own.id === 'rest' ? 'What comes next' : own.id === 'f2l' ? 'With a pair' : own.id === 'cross' ? 'Easier cross' : own.id === 'stage' ? 'Easier way' : 'Easier';
 
 interface Props {
+  event: CoachEvent;
   review: Review;
-  /** The scrambled cube, white on top and green in front. */
+  /** The puzzle after the scramble, as it is held then. */
   cube: Stickers;
   /** How long it took, if a smart cube was there. */
   ms?: number;
@@ -67,12 +66,12 @@ interface Props {
 }
 
 /** Goes over a solve somebody did, step by step, with what was good and what was not. */
-export function ReviewView({ review, cube, ms, note, head, aside, children, onSeeCoach }: Props) {
+export function ReviewView({ event, review, cube, ms, note, head, aside, children, onSeeCoach }: Props) {
   const { bottom, steps } = review;
   const lines = useMemo(() => linesOf(review), [review]);
   /** Lines with something to go through. A step that was skipped has nothing. */
   const walked = useMemo(() => lines.filter(({ step, own }) => step.moves.length > 0 || own?.best), [lines]);
-  const own = useMemo(() => lessonOf(walked.map(({ step }) => step), cube, 0, bottom), [walked, cube, bottom]);
+  const own = useMemo(() => walkOf(event, walked.map(({ step }) => step), cube, bottom), [event, walked, cube, bottom]);
   const [isOpen, setOpen] = useState(false);
   const [way, setWay] = useState<Way>('own');
   const { step: at } = useSyncExternalStore(own.state.subscribe, own.state.get);
@@ -81,10 +80,8 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
 
   const lesson = useMemo(() => {
     const instead = way === 'own' ? undefined : line?.own?.[way];
-    if (!instead) return own;
-    const held = own.guide.cubes[own.starts[at]];
-    return lessonOf([instead], upright(held), holdIndexOf(held), bottom);
-  }, [own, at, way, line, bottom]);
+    return instead ? walkOf(event, [instead], own.cubes[own.starts[at]], bottom) : own;
+  }, [event, own, at, way, line, bottom]);
   const { done } = useSyncExternalStore(lesson.state.subscribe, lesson.state.get);
 
   const top = useRef<HTMLElement>(null);
@@ -121,12 +118,13 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
   const isStepDone = done === (lesson.starts[now + 1] ?? lesson.moves.length);
 
   // With more colours to choose from, the coach may take another one.
-  const { colours } = useChoices();
+  const choices = useChoices();
+  const colours = event === 'pyram' ? choices.sides : choices.colours;
   const whole = colours.length === 1 && colours[0] === bottom ? review.whole : undefined;
 
   const isIdle = (move: number) => review.waste.some(({ from, to }) => move >= from && move < to);
   const worst = worstOf(review);
-  const titleOf = ({ own, step }: Line) => (own ? titleOfStep(own, bottom) : step.id === 'hold' ? 'Turn the whole cube' : 'Your solve');
+  const titleOf = ({ own, step }: Line) => (own ? titleOfStep(own, bottom) : step.id === 'hold' ? `Turn the whole ${event === 'pyram' ? 'puzzle' : 'cube'}` : 'Your solve');
   const about = line?.own;
   const instead = way === 'own' ? undefined : about?.[way];
   const options = about ? ([
@@ -135,15 +133,17 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
     ...(about.best ? [['best', `${nameOfBest(about)}, ${countTurns(about.best.moves)}`] as const] : []),
   ] satisfies (readonly [Way, string])[]) : [];
   const reason = instead
-    ? [instead.caseName && instead.id !== 'pair' ? `${caseNameOf(instead)}.` : '', reasonOf(instead, { bottom })].filter(Boolean).join(' ')
-    : about ? notesOf(about, review).join(' ') : line?.step.id === 'hold' ? 'This is how you took the cube before the first turn.' : '';
+    ? !instead.name ? 'From the same position, to where this step is done.' : [instead.caseName && instead.id !== 'pair' ? `${caseNameOf(instead)}.` : '', reasonOf(instead, { bottom })].filter(Boolean).join(' ')
+    : about ? notesOf(about, review).join(' ') : line?.step.id === 'hold' ? `This is how you took the ${event === 'pyram' ? 'puzzle' : 'cube'} before the first turn.` : '';
+
+  const held = lesson.heldAt(done);
 
   return (
     <>
       <section className="lesson" aria-label="Your solve" ref={top}>
         {head}
         <div className="stage-cube">
-          <HoldCard cube={lesson.guide.cubes[done]} goesBy={isSummary || line?.step.id === 'hold' ? 'top' : 'bottom'} />
+          {held && <HoldCard cube={held} event={event} goesBy={isSummary || line?.step.id === 'hold' ? 'top' : 'bottom'} />}
           <LessonCube lesson={lesson} hasArrow={!isSummary && !isStepDone} isLive={false} />
         </div>
         {isSummary ? (
@@ -151,7 +151,7 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
             <h2>{steps.length > 0 ? verdictOf(review.accuracy) : 'No steps to go over'}</h2>
             <div className="summary">
               {note && <p className="muted">{note}</p>}
-              {steps.length > 0 ? summaryOf(review).map((text) => <p key={text}>{text}</p>) : <p>{whyNoSteps(review)}</p>}
+              {steps.length > 0 ? summaryOf(review).map((text) => <p key={text}>{text}</p>) : <p>{whyNoSteps(review, event)}</p>}
             </div>
             <div className="row">
               {worst && <button onClick={() => open(walked.findIndex(({ own }) => own === worst))}><Badge grade={worst.grade!} /> Show me that</button>}
@@ -176,7 +176,7 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
                   lesson.goTo(to, now);
                 }} isIdle={instead ? undefined : isIdle}
               />
-              <Described next={isStepDone ? undefined : lesson.moves[done]} isStart={done === start} onGo={go} />
+              <Described event={event} next={isStepDone ? undefined : lesson.moves[done]} isStart={done === start} onGo={go} />
             </div>
             <p className="reason">{reason}</p>
           </div>
@@ -203,7 +203,8 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
             const { own: about, step, from } = line;
             const place = walked.indexOf(line);
             const isNow = !isSummary && place === at;
-            const small = about?.isSkipped ? 'Skipped' : about?.caseName ?? (step.id === 'hold' ? holdOf(own.guide.cubes[step.moves.length]) : undefined);
+            const heldFirst = own.heldAt(step.moves.length);
+            const small = about?.isSkipped ? 'Skipped' : about?.caseName ?? (step.id === 'hold' && heldFirst ? holdOf(heldFirst, event) : undefined);
             return (
               <li key={i} data-part={step.part} data-now={isNow}>
                 <button disabled={place < 0} aria-current={isNow ? 'step' : undefined} onClick={() => open(place)}>

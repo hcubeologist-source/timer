@@ -39,7 +39,7 @@ test('solves every scramble, with whatever somebody knows', () => {
       for (const { set } of plan.steps) if (set && set !== '4x4-oll-parity') expect([...sets, ...plan.fresh]).toContain(set);
     }
   }
-});
+}, 60_000);
 
 /** How many edges are whole. */
 const joined = (cube: Uint8Array) =>

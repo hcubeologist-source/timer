@@ -1,7 +1,10 @@
 import { count } from '../core/count';
+import { opposite, SOLVED, type Stickers } from '../core/cube3';
 import { countTurns, isRotation } from './cube';
+import { afterMoves } from './positions';
 import type { Grade, Review, ReviewStep, Slip } from './review';
-import { COLOURS } from './words';
+import type { CoachEvent } from './sets';
+import { COLOURS, sidesOf } from './words';
 
 /* What the coach says about a solve somebody did themselves. */
 
@@ -32,6 +35,8 @@ export function titleOfStep(step: ReviewStep, bottom: number): string {
       return 'First two layers';
     case 'rest':
       return 'Not finished';
+    case 'stage':
+      return step.title!;
     default:
       return `${step.id.toUpperCase()}${step.again ? ' again' : ''}`;
   }
@@ -39,6 +44,8 @@ export function titleOfStep(step: ReviewStep, bottom: number): string {
 /** The same in the middle of a sentence. */
 const named = (step: ReviewStep, bottom: number) => {
   const title = titleOfStep(step, bottom);
+  // Names in capitals and such as "The other centres" stand as they are.
+  if (step.id === 'stage') return /^[A-Z]{3}/.test(title) ? title : `${/^(The|Three|Both) /.test(title) ? '' : 'the '}${title[0].toLowerCase()}${title.slice(1)}`;
   return step.id === 'oll' || step.id === 'pll' ? (step.again ? `the ${['second', 'third'][step.again - 1] ?? 'last'} ${step.id.toUpperCase()}` : title) : `the ${title[0].toLowerCase()}${title.slice(1)}`;
 };
 
@@ -72,6 +79,23 @@ function pairNotes({ turns, same, best, rotations, outlook, grade, misplaced, lo
   if (outlook > NOTABLE) notes.push('It left the next pieces in worse places.');
   else if (outlook < -NOTABLE) notes.push('It set up what comes next well.');
   if (notes.length === 0) notes.push(grade === 'brilliant' ? 'Better than what the coach had found.' : grade === 'best' ? 'There was nothing easier.' : 'Close to the best there was.');
+  return notes;
+}
+
+/** A part of a solve of another puzzle than the 3x3. */
+function stageNotes({ turns, coachTurns = turns, outlook, grade, best, title = '', part }: ReviewStep): string[] {
+  if (!grade) return title === 'Tips' ? ['The tips are the same for everybody.'] : [];
+  if (title === 'Line up') return [`${count(turns, 'turn')} to finish.`];
+  const isTop = part === 2 || part === 3;
+  const notes = [
+    coachTurns < turns && best ? `${count(turns, 'turn')}, and ${coachTurns} would do.`
+    : best ? `${count(turns, 'turn')}, but there is an easier way.`
+    : grade === 'brilliant' ? `${count(turns, 'turn')}, better than what the coach had found.`
+    : coachTurns < turns ? `${count(turns, 'turn')}, close to the best there was.`
+    : `${count(turns, 'turn')}, and ${isTop ? 'there is no easier algorithm' : 'there was nothing easier'}.`,
+  ];
+  if (outlook > NOTABLE) notes.push('It left what comes next in worse places.');
+  else if (outlook < -NOTABLE) notes.push('It set up what comes next well.');
   return notes;
 }
 
@@ -110,6 +134,7 @@ export function notesOf(step: ReviewStep, review: Review): string[] {
     id === 'cross' ? crossNotes(step)
     : id === 'pair' ? pairNotes(step, review.moves)
     : id === 'f2l' ? [`Corners first and then edges took ${count(turns, 'turn')}. Putting them in as pairs takes about ${coachTurns}.`]
+    : id === 'stage' ? stageNotes(step)
     : id === 'rest' ? [turns > 0 ? 'These turns did not finish a step.' : 'This is as far as it goes.', 'The coach shows what comes next.']
     : step.slip ? slipNotes(step, step.slip, laterTurns(step, review))
     : topNotes(step);
@@ -129,6 +154,9 @@ export const verdictOf = (accuracy: number) => VERDICTS.find(([least]) => accura
 export const worstOf = ({ steps }: Pick<Review, 'steps'>): ReviewStep | undefined =>
   steps.filter((step) => step.grade && !isWell(step)).sort((a, b) => b.lost - a.lost)[0];
 
+/** With more good steps than this, it is quicker to name the others. */
+const MANY = 6;
+
 /** The whole solve in a few sentences: what was good first. */
 export function summaryOf(review: Review): string[] {
   const { steps, bottom, isSolved, lacks } = review;
@@ -137,7 +165,8 @@ export function summaryOf(review: Review): string[] {
   const lines: string[] = [];
   if (!isSolved && lacks) lines.push(`One turn is missing at the end: ${lacks}.`);
   else if (!isSolved) lines.push(done.length > 0 ? `It is good up to ${named(done.at(-1)!, bottom)}, and not solved yet.` : 'It is not solved yet.');
-  if (well.length > 0) lines.push(well.length === done.length ? 'Every step was good.' : `Done well: ${list(well.map((step) => named(step, bottom)))}.`);
+  const others = done.filter((step) => !isWell(step));
+  if (well.length > 0) lines.push(others.length === 0 ? 'Every step was good.' : well.length > MANY && others.length < 4 ? `Done well: all but ${list(others.map((step) => named(step, bottom)))}.` : `Done well: ${list(well.map((step) => named(step, bottom)))}.`);
   const worst = worstOf(review);
   if (worst) lines.push(`Work on ${named(worst, bottom)} first. ${notesOf(worst, review)[0]}`);
   const idle = wastedTurns(review);
@@ -145,13 +174,23 @@ export function summaryOf(review: Review): string[] {
   return lines;
 }
 
+const FIRST_PART: Partial<Record<CoachEvent, string>> = { '222': 'finished side', '444': 'pair of centres', pyram: 'V' };
+
 /** Why there are no steps to go through. */
-export function whyNoSteps({ method, isSolved, moves }: Review): string {
+export function whyNoSteps({ method, isSolved, moves }: Review, event: CoachEvent = '333'): string {
+  const firstPart = FIRST_PART[event];
   if (method === 'roux' || method === 'zz') return `This was solved with ${method === 'roux' ? 'Roux' : 'ZZ'}. The coach only goes over cross, pairs and last layer so far, but it can tell which turns did nothing.`;
+  if (moves.every(isRotation)) return 'There are no turns in it.';
+  if (firstPart) return isSolved ? 'It is solved, but not in steps the coach knows.' : `There is no ${firstPart} in it yet, so there is nothing to go over. Look at the scramble and the way you held it.`;
   if (isSolved) return 'It is solved, but not by a cross, pairs and the last layer, so there are no steps to go over.';
-  return moves.every(isRotation) ? 'There are no turns in it.' : 'There is no cross in it yet, so there is nothing to go over. Look at the scramble and the way you held the cube.';
+  return 'There is no cross in it yet, so there is nothing to go over. Look at the scramble and the way you held the cube.';
 }
 
-/** How the cube was taken for a solve typed without saying so. */
-export const takenAs = (taken: readonly string[], cube: ArrayLike<number>) =>
-  `Your moves fit a cube held with ${COLOURS[cube[4]]} on top and ${COLOURS[cube[22]]} in front, so ${taken.join(' ')} comes first.`;
+/** How the puzzle was taken for a solve typed without saying so. `cube` is how it lay after the scramble. */
+export function takenAs(taken: readonly string[], cube: Stickers, event: CoachEvent = '333'): string {
+  const isPyraminx = event === 'pyram';
+  // How a cube is held is the same for every size, and told by the centres of a 3x3.
+  const { bottom, front } = sidesOf(afterMoves(isPyraminx ? event : '333', isPyraminx ? cube : SOLVED, taken), event);
+  const where = isPyraminx ? `${COLOURS[bottom]} underneath` : `${COLOURS[opposite(bottom)]} on top`;
+  return `Your moves fit a ${isPyraminx ? 'Pyraminx' : 'cube'} held with ${where} and ${COLOURS[front]} in front, so ${taken.join(' ')} comes first.`;
+}

@@ -105,9 +105,9 @@ export function pyraminxEffort(moves: readonly string[]): number {
 }
 
 /** Seeing what there is to do, in beats. */
-const LOOK = { edge: 2.2, 'pyraminx-last-layer': 2, 'pyraminx-l4e': 3.6 } as const;
+export const PYRAMINX_LOOK = { edge: 2.2, 'pyraminx-last-layer': 2, 'pyraminx-l4e': 3.6 } as const;
 /** The start is planned before the clock starts, and each turn more is harder to hold in mind than the one before. */
-const planning = (turns: number) => 0.35 * (turns * (turns + 1)) / 2;
+export const planning = (turns: number) => 0.35 * (turns * (turns + 1)) / 2;
 
 const amountOf = (move: string) => (move.endsWith("'") ? 2 : 1);
 /** Two lists of moves in a row, with turns of the same corner where they meet made one. */
@@ -196,6 +196,22 @@ interface Start {
 
 const edgesUnder = [U, L, R, B].map((top) => EDGES.filter(([a, b]) => ![a, b].some((place) => PYRAMINX_SPOTS[place].near[top] > 1)));
 
+/**
+ * How far a Pyraminx is for each corner that could be on top: 1 with a V underneath, 2 with all of that side and
+ * 3 once only tips are left. `missing` has the edges that are not in yet, by their colours. It has to be held
+ * with yellow underneath and green in front.
+ */
+export function pyraminxProgress(colours: Stickers): { stage: number; missing: number[][] }[] {
+  const state = fromColours(colours);
+  return [U, L, R, B].map((top) => {
+    if (!state) return { stage: 0, missing: [] };
+    const missing = edgesUnder[top].filter(([place]) => state[place] !== place);
+    const isRight = CENTRES.every(([place], corner) => corner === top || state[place] === place);
+    const stage = !isRight || missing.length > 1 ? 0 : missing.length === 1 ? 1 : TELLING.every((place) => state[place] === place) ? 3 : 2;
+    return { stage, missing: missing.map((places) => places.map(colourOf).sort((a) => (a === SIDE_COLOURS[top] ? -1 : 1))) };
+  });
+}
+
 function startsFrom(state: State, tops: readonly number[], longest: number): Start[] {
   const starts: Start[] = [];
   const path: Start['path'] = [];
@@ -261,7 +277,7 @@ const algorithms = (list: Way['list'], state: State, unknown: readonly string[])
   SPINS.flatMap((spin) => {
     const way = waysOf(list).get(keyOf(spin ? spun(state, spin) : state));
     if (!way || unknown.includes(caseId(list, way.name))) return [];
-    return [{ spin: spin ? [spin] : [], way, beats: (spin ? SPIN_BEATS : 0) + LOOK[list] + way.beats, turns: way.moves.length }];
+    return [{ spin: spin ? [spin] : [], way, beats: (spin ? SPIN_BEATS : 0) + PYRAMINX_LOOK[list] + way.beats, turns: way.moves.length }];
   });
 const lastFour = (state: State, unknown: readonly string[]) => algorithms('pyraminx-l4e', state, unknown);
 
@@ -270,7 +286,7 @@ function edgeFirst(state: State, unknown: readonly string[]): Ending[] {
   const from = undone(state)[SLOTS[slot][0]];
   return (inserts().get(`${slot} ${from}`) ?? []).flatMap(({ moves, does, beats }) =>
     endings(after(state, does), unknown).map((rest) =>
-      ({ ...rest, insert: { moves, slot, from, beats }, beats: LOOK.edge + beats + rest.beats, turns: moves.length + rest.turns })));
+      ({ ...rest, insert: { moves, slot, from, beats }, beats: PYRAMINX_LOOK.edge + beats + rest.beats, turns: moves.length + rest.turns })));
 }
 
 /** What somebody would do: the last edge goes in the easy way, whatever that leaves on top. */
