@@ -32,9 +32,9 @@ test.each([...LEVELS['333'].map((level) => ['333', level] as const), ...LEVELS['
       expect(plans[0].style).toBe('easy');
       for (const plan of plans) {
         expect(isSolved(follow(cube, plan).at(-1)!, event)).toBe(true);
-        // A 2x2 has no centres, so there it is the colour of the finished side.
+        // A 2x2 has no centres, so there it is the colour of the finished side. If that was there already, an algorithm comes first and may turn it over.
         if (event === '333') expect(HOLDS[plan.hold].faces[plan.bottom]).toBe(3);
-        else if (plan.steps[0].name !== 'Layer but one') expect(follow(cube, plan)[0][27]).toBe(plan.bottom);
+        else if (['Face', 'Layer'].includes(plan.steps[0].name)) expect(follow(cube, plan)[0][27]).toBe(plan.bottom);
         expect(plan.turns).toBe(countTurns(plan.steps.flatMap(({ moves }) => moves)));
         const allowed = [...level.sets, ...plan.fresh];
         for (const { set } of plan.steps) if (set) expect(allowed).toContain(set);

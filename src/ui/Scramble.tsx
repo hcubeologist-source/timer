@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from '../app';
 import { isCoachEvent } from '../coach/sets';
+import { kindOf, movesFor, readMoves, WrongMove, type Kind } from '../coach/typed';
+import { count } from '../core/count';
 import { cubeNet, FACES } from '../core/cubeNet';
 import { eventInfo, type EventId } from '../core/events';
+import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
 import type { Step } from '../devices/cubeState';
 import type { CubeStage } from '../devices/cubeTracker';
 import { IconButton } from './Controls';
@@ -12,6 +15,9 @@ import { useAppState, useCopy, useCubeGuide } from './useApp';
 /** `plain` leaves out where a smart cube is in it. */
 export function Scramble({ app, plain = false }: { app: App; plain?: boolean }) {
   const { event, scramble, scrambleFailed, hasPrevious, settings, view } = useAppState(app);
+  /** The event somebody types their own scramble for. */
+  const [typingFor, setTypingFor] = useState<EventId | null>(null);
+  const canType = kindOf(event);
   const guide = useCubeGuide(app);
   const [copied, copy] = useCopy();
   const box = useRef<HTMLElement>(null);
@@ -21,7 +27,9 @@ export function Scramble({ app, plain = false }: { app: App; plain?: boolean }) 
 
   return (
     <section className="scramble" data-size={settings.scrambleSize} data-length={length} data-event={event} aria-label="Scramble" ref={box}>
-      {scrambleFailed ? (
+      {typingFor === event && canType !== null ? (
+        <OwnScramble app={app} kind={canType} onClose={() => setTypingFor(null)} />
+      ) : scrambleFailed ? (
         <p>
           No scramble could be made.{' '}
           <button className="link" onClick={() => app.nextScramble()}>
@@ -69,10 +77,75 @@ export function Scramble({ app, plain = false }: { app: App; plain?: boolean }) 
           disabled={!scramble}
           onClick={() => scramble && copy(scramble, box.current?.ownerDocument.defaultView ?? window)}
         />
+        {canType !== null && (
+          <IconButton icon="edit" label="Type your own scramble" pressed={typingFor === event} onClick={() => setTypingFor(typingFor === event ? null : event)} />
+        )}
         <IconButton icon="next" label="Next scramble" onClick={() => app.nextScramble()} />
         {view === 'timer' && isCoachEvent(event) && <IconButton icon="coach" label="Coach" text className="ask-coach" onClick={() => app.coach()} />}
       </div>
     </section>
+  );
+}
+
+/** Whether every side is one colour, however it is held. */
+const isSolvedAfter = (kind: Kind, scramble: string) => {
+  const colours = kind === 'pyraminx' ? [...applyPyraminx(PYRAMINX, scramble)] : [...cubeNet(kind, scramble)];
+  const side = colours.length / (kind === 'pyraminx' ? 4 : 6);
+  return colours.every((colour, i) => colour === colours[i - (i % side)]);
+};
+
+/** Somebody types a scramble of their own, and what is wrong with it shows while they do. */
+function OwnScramble({ app, kind, onClose }: { app: App; kind: Kind; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => field.current?.focus(), []);
+  const { moves, wrong } = useMemo(() => {
+    try {
+      return { moves: readMoves(text, kind, { isScramble: true }), wrong: undefined };
+    } catch (error) {
+      if (!(error instanceof WrongMove)) throw error;
+      return { moves: [], wrong: error.message };
+    }
+  }, [text, kind]);
+  const scramble = moves.join(' ');
+  const isPointless = useMemo(() => moves.length > 0 && isSolvedAfter(kind, scramble), [kind, moves, scramble]);
+  const isReady = moves.length > 0 && !isPointless;
+  const use = () => {
+    if (!isReady) return field.current?.focus();
+    app.takeScramble(scramble);
+    onClose();
+  };
+  return (
+    <form
+      className="own-scramble"
+      onSubmit={(event) => {
+        event.preventDefault();
+        use();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <textarea
+        ref={field} rows={2} value={text} aria-label="Your own scramble" placeholder="Type or paste a scramble" aria-invalid={wrong !== undefined} aria-describedby="own-scramble-says"
+        spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" enterKeyHint="done"
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.shiftKey) return;
+          event.preventDefault();
+          use();
+        }}
+      />
+      <div className="row">
+        <p id="own-scramble-says" className={wrong || isPointless ? 'error' : 'muted'} role="status">
+          {wrong ?? (isPointless ? 'These moves leave it solved.' : moves.length > 0 ? count(moves.length, 'move') : movesFor(kind))}
+        </p>
+        <button type="button" className="quiet" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={!isReady}>Use it</button>
+      </div>
+    </form>
   );
 }
 

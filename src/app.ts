@@ -396,14 +396,24 @@ export class App {
     this.showScramble(this.trail.length - 1);
   }
 
+  /** Somebody's own scramble comes after the one on screen. What came next stays after it. */
+  takeScramble(scramble: string) {
+    if (this.engine.getSnapshot().phase === 'inspecting') this.engine.cancel();
+    this.insert(scramble);
+  }
+
+  private insert(scramble: string) {
+    const before = this.trail.slice(0, this.trailAt + 1);
+    const all = [...before, scramble, ...this.trail.slice(this.trailAt + 1)];
+    this.trail = all.slice(-100);
+    this.showScramble(before.length - (all.length - this.trail.length));
+  }
+
   /** Opens the coach, on an earlier scramble if one is given. That scramble can then be solved again too. */
   coach(solve?: Solve) {
     if (solve) {
       this.setEvent(solve.event);
-      if (solve.scramble !== this.state.get().scramble) {
-        this.trail = [...this.trail.slice(0, this.trailAt + 1), solve.scramble, ...this.trail.slice(this.trailAt + 1)].slice(-100);
-        this.showScramble(this.trail.indexOf(solve.scramble, Math.min(this.trailAt, this.trail.length - 1)));
-      }
+      if (solve.scramble !== this.state.get().scramble) this.insert(solve.scramble);
       this.state.set({ dialog: null, goingOver: solve.id });
     }
     this.go('coach');

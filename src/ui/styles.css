@@ -609,7 +609,7 @@ nav,
 }
 .scramble {
   display: grid;
-  grid-template-columns: minmax(108px, 1fr) minmax(0, 760px) minmax(108px, 1fr);
+  grid-template-columns: minmax(146px, 1fr) minmax(0, 760px) minmax(146px, 1fr);
   padding: 16px 12px 0;
 }
 .scramble > :first-child {
@@ -632,6 +632,31 @@ nav,
 }
 .scramble[data-length='huge'] {
   --fit: 1.02rem;
+}
+.own-scramble {
+  display: grid;
+  gap: 8px;
+}
+.own-scramble textarea {
+  width: 100%;
+  min-height: 3.2em;
+  padding: 10px 12px;
+  resize: vertical;
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+.own-scramble .row {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+.own-scramble .row p {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+  text-align: left;
+}
+.own-scramble .row button {
+  flex: none;
 }
 /* Megaminx is read in fixed rows of eleven moves, so a row never wraps. */
 .scramble[data-event='minx'] .moves {
@@ -2258,8 +2283,9 @@ kbd {
     grid-column: 1;
   }
   .lesson .scramble-tools {
+    display: grid;
     grid-column: 2;
-    flex-direction: column;
+    grid-template-columns: auto auto;
   }
 }
 .stage-cube {
@@ -3459,7 +3485,7 @@ kbd {
     padding-inline: 10px;
   }
   .lesson .scramble-tools {
-    flex-direction: row;
+    display: flex;
   }
   .solve-bar .ask-coach {
     display: none;

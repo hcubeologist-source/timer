@@ -45,10 +45,21 @@ function quarterTurn(size: number, face: number, layers: number): number[] {
   return from;
 }
 
+/** What the layers in the middle do, as turns of the whole cube and of the sides that stay. */
+const INSIDE: Record<string, string> = { M: "x' R L'", E: "y' U D'", S: "z F' B" };
+const TIMES: Record<string, number> = { '': 1, 2: 2, "'": 3 };
+/** Moves with a layer inside turned alone, by the ones that begin at a side. */
+const byOuter = (move: string): string[] => {
+  const [, count, letter, turns] = /^(\d?)([URFDLBMES])(['2]?)$/.exec(move) ?? [];
+  if (!letter) return [move];
+  const same = letter in INSIDE ? INSIDE[letter] : Number(count) > 1 ? `${count}${letter}w ${Number(count) > 2 ? `${Number(count) - 1}${letter}w'` : `${letter}'`}` : null;
+  return same ? Array.from({ length: TIMES[turns] }).flatMap(() => same.split(' ')) : [move];
+};
+
 /** The face letter on every sticker after a scramble: faces in the order URFDLB, each read row by row. */
 export function cubeNet(size: number, scramble: string): string {
   let stickers = [...FACES].flatMap((face) => Array<string>(size * size).fill(face));
-  for (const move of scramble.split(/\s+/).filter(Boolean)) {
+  for (const move of scramble.split(/\s+/).filter(Boolean).flatMap(byOuter)) {
     const [, count, letter, wide, turns] = /^(\d?)([URFDLBxyz])(w?)(['2]?)$/.exec(move) ?? [];
     if (!letter) throw new Error(`Not a cube move: ${move}`);
     const layers = letter in ROTATIONS ? size : wide ? Number(count || 2) : 1;

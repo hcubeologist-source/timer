@@ -262,6 +262,6 @@ describe('cubeNet', () => {
     expect(cubeNet(3, 'R').slice(18, 27)).toBe('FFDFFDFFD');
   });
   it('refuses moves it does not know', () => {
-    expect(() => cubeNet(3, 'R M U')).toThrow('M');
+    expect(() => cubeNet(3, 'R K U')).toThrow('K');
   });
 });

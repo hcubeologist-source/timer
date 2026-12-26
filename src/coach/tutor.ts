@@ -5,6 +5,7 @@ import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
 import type { Choices } from './choices';
 import { fourCourse, pyraminxCourse, type Course } from './course';
 import { isRotation } from './cube';
+import { holdIndexOf, upright } from './guide';
 import { Lesson } from './lesson';
 import type { Answer, Plan, Question, Style } from './plan';
 import type { CoachEvent } from './sets';
@@ -47,7 +48,8 @@ interface Options {
 }
 
 const by3x3 = (scramble: string) => applyAlg(SOLVED, scramble);
-const SCRAMBLED: Record<CoachEvent, (scramble: string) => Stickers> = {
+/** The puzzle after a scramble. A scramble somebody typed can leave it held another way than it began. */
+export const SCRAMBLED: Record<CoachEvent, (scramble: string) => Stickers> = {
   '333': by3x3, '222': by3x3, '444': (scramble) => applyAlg4(SOLVED4, scramble), pyram: (scramble) => applyPyraminx(PYRAMINX, scramble),
 };
 const isSame = (a: Stickers, b: Stickers) => a.every((colour, i) => colour === b[i]);
@@ -62,6 +64,8 @@ export class Tutor {
   private cube: Stickers = SOLVED;
   /** The cube after the scramble, held the same. */
   private scrambled: Stickers = SOLVED;
+  /** How it is held then. */
+  private scrambledHeld = 0;
   private real: Stickers | null = null;
   private isReady = false;
   /** How the real cube was held when it was scrambled, as a place in HOLDS. */
@@ -91,11 +95,13 @@ export class Tutor {
       return this.dispose();
     }
     try {
-      this.cube = this.scrambled = SCRAMBLED[event](scramble);
+      const cube = SCRAMBLED[event](scramble);
+      const isSmall = event === '333' || event === '222';
+      this.cube = this.scrambled = isSmall ? upright(cube) : cube;
+      this.held = this.scrambledHeld = isSmall ? holdIndexOf(cube) : 0;
     } catch {
       return this.state.set({ status: 'failed', plans: [], lesson: null }); // an imported scramble can be in another notation
     }
-    this.held = 0;
     if (this.isUsed && this.real && (this.isReady || isSame(this.real, this.cube))) {
       this.cube = this.real;
       this.held = this.realHeld;
@@ -110,7 +116,7 @@ export class Tutor {
     if (isSolved) {
       // Nothing is left on the real cube, so it is about the scramble again.
       this.cube = this.scrambled;
-      this.held = 0;
+      this.held = this.scrambledHeld;
       this.state.set({ follows: false, isSolved: false, isOnward: false });
     } else if (follows && lesson instanceof Lesson && this.real) return this.goOn(lesson);
     await this.think({});

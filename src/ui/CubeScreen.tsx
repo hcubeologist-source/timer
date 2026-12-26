@@ -46,7 +46,7 @@ function bandOf4(move: string): Band {
   const { axis, way } = turn;
   const own = [0, 1, 2, 3].filter((layer) => takes4(turn, layer));
   if (own.length === 4) return { axis, way, place: 0, wide: 0.56 };
-  return { axis, way, place: (own[0] + own.at(-1)!) / 2 - 1.5, wide: own.length / 2 - 0.27 };
+  return { axis, way, place: (own[0] + own.at(-1)!) / 2 - 1.5, wide: [0.23, 0.5, 0.86][own.length - 1] };
 }
 const cubeLook = (size: CubeSize): Look => ({
   view: size === 4 ? FRONT_VIEW4 : FRONT_VIEW,
