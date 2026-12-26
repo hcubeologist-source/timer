@@ -216,7 +216,7 @@ const SOURCES: Record<Solve['source'], string> = {
   'four-key': 'timed with four keys',
   'smart-cube': 'timed by smart cube',
   'gan-timer': 'timed by GAN timer',
-  'qiyi-timer': 'timed by QiYi timer',
+  'qiyi-timer': 'timed by Bluetooth timer',
   typed: 'typed in',
   csTimer: 'from csTimer',
 };

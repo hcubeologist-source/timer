@@ -106,6 +106,53 @@ describe('a MoYu cube', () => {
   });
 });
 
+describe('a GoCube, whose driver works out a position after every turn', () => {
+  it('is still asked where it is when the turning stops, so a lost last turn ends the solve', async () => {
+    const [AXES, PLACES, OFFSETS] = [[5, 2, 0, 3, 1, 4], [0, 1, 2, 5, 8, 7, 6, 3], [0, 0, 6, 2, 0, 0]];
+    let made = '';
+    const frame = (type: number, data: number[]) => {
+      const bytes = [0x2a, data.length + 4, type, ...data];
+      read.send([...bytes, bytes.reduce((sum, byte) => sum + byte, 0) & 255, 13, 10]);
+    };
+    const read = new Characteristic('6e400003-b5a3-f393-e0a9-e50e24dcca9e');
+    const write = new Characteristic('6e400002-b5a3-f393-e0a9-e50e24dcca9e', ([command]) => {
+      if (command !== 51) return;
+      const position = faceletsAfter(made);
+      const colour = (place: number) => 'BFUDRL'.indexOf(position[place]);
+      const faces = AXES.flatMap((axis, i) => [
+        colour(axis * 9 + 4), ...PLACES.map((_, k) => colour(axis * 9 + PLACES[(k + OFFSETS[i]) % 8])),
+      ]);
+      setTimeout(() => frame(2, faces), 5);
+    });
+    const cube = new Cube('GoCube_1', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', [write, read]);
+    const turn = (move: string, heard = true) => {
+      made += ` ${move}`;
+      if (heard) frame(1, [(AXES.indexOf('URFDLB'.indexOf(move[0])) << 1) | (move[1] === "'" ? 1 : 0), 0]);
+    };
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => cube } });
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    const results: Finished[] = [];
+    const engine = new TimerEngine({ onFinish: (result) => results.push(result) });
+    const devices = new Devices(engine, { onScrambled: () => {}, onReset: () => {}, resetInspects: () => true, onNotice: () => {} });
+    void devices.connect('smart-cube');
+    await later(6000);
+    devices.tracker.setScramble("R U F' L D B'");
+    for (const move of ['R', 'U', "F'", 'L', 'D', "B'"]) {
+      turn(move);
+      await later(300);
+    }
+    const solve = ['B', "D'", "L'", 'F', "U'", "R'"];
+    for (const [i, move] of solve.entries()) {
+      turn(move, i < 5);
+      await later(100);
+    }
+    await later(500);
+    expect(results).toHaveLength(1);
+    expect(Math.abs(results[0].ms - 500)).toBeLessThan(60);
+    expect(results[0].turns!.split(' ')).toHaveLength(6);
+  });
+});
+
 describe('losing the connection to a cube', () => {
   let results: Finished[], notices: string[], engine: TimerEngine, devices: Devices, fake: ReturnType<typeof qiyiCube>;
   const state = () => devices.state.get()['smart-cube'];

@@ -11,7 +11,7 @@ export interface Settings {
   inspectionPenalty: boolean;
   /** Start inspection as soon as a smart cube is scrambled. */
   cubeInspection: boolean;
-  /** Start and stop inspection with the reset button of a GAN or QiYi timer. */
+  /** Start and stop inspection with the reset button of a GAN timer. */
   resetInspection: boolean;
   /** How smart cube solves are split into steps. */
   method: 'auto' | Method;

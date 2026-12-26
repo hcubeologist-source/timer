@@ -1,13 +1,16 @@
 import { connectSmartCube, listenToWire, type SmartCubeConnection, type SmartCubeEvent } from 'smartcube-web-bluetooth';
+import { count } from '../core/count';
 import type { TimerEngine } from '../core/engine';
 import { LiveState } from '../core/liveState';
-import { recall, remember } from '../core/settings';
+import { forget, recall, remember } from '../core/settings';
+import { connectBluetoothTimer } from './bluetoothTimer';
 import { CubeTracker, type CubeChange, type CubeStatus } from './cubeTracker';
 import { addToLog, type LogEntry } from './deviceLog';
 import { connectGanTimer } from './ganTimer';
-import { connectQiyiTimer, type AskAddress } from './qiyiTimer';
+import type { AskAddress } from './qiyiTimer';
 import { TimerSession, type TimerEvent } from './timerSession';
 
+/** 'qiyi-timer' is any timer connected as "Bluetooth timer". Solves are saved with this name, so it stays. */
 export type DeviceKind = 'smart-cube' | 'gan-timer' | 'qiyi-timer';
 
 export interface DeviceStatus {
@@ -30,6 +33,14 @@ export interface DevicesState extends Record<DeviceKind, DeviceStatus> {
 /** How long to keep trying to get a cube back. It may have to be woken with a turn first. */
 const RECONNECT_FOR_MS = 60_000;
 const RETRY_AFTER_MS = 500;
+/** How long the cube must be still before it is asked where it is. Sooner in a solve, which may be over. */
+const STILL_MS = 700;
+const STILL_IN_SOLVE_MS = 250;
+/** The question or its answer can get lost, so it is asked again. */
+const ANSWER_WITHIN_MS = 350;
+const ASK_TIMES = 3;
+/** How long to wait before taking it that the cube missed two turns. For one turn it is sure at once. */
+const STILL_FOR_TWO_MS = 2000;
 /** How long the clock keeps running for a cube that is out of reach. */
 const SOLVE_WAITS_MS = 15_000;
 
@@ -65,6 +76,10 @@ export class Devices {
   /** When the cube last sent anything, motion included. */
   private cubeHeardAt = 0;
   private stateCheck: ReturnType<typeof setTimeout> | undefined;
+  /** The cube has said where it is since it was last asked. */
+  private hasAnswered = false;
+  /** Null for a cube that cannot be asked. */
+  private askPosition: (() => void) | null = null;
   /** Ends everything still under way for the cube once the user disconnects it. */
   private cubeWork = new AbortController();
 
@@ -95,7 +110,20 @@ export class Devices {
       },
       onScrambled: options.onScrambled,
       onStatus: (cube) => this.state.set({ cube }),
-      onCube: (change) => this.cubeWatchers.forEach((watcher) => watcher(change)),
+      onCube: (change) => {
+        // Also for a turn that only its position told of: then more may have got lost after it.
+        if (change.type === 'turn') this.checkPositionSoon();
+        this.cubeWatchers.forEach((watcher) => watcher(change));
+      },
+      onClaim: (claim) => {
+        if (!this.cubeKey) return;
+        if (claim) remember(this.cubeKey, claim);
+        else forget(this.cubeKey);
+      },
+      onRepaired: (turns) => {
+        this.note('smart-cube', `missed ${count(turns, 'turn')} of the solve itself`);
+        options.onNotice(`Your cube missed ${count(turns, 'turn')} in that solve. The app put ${turns === 1 ? 'it' : 'them'} back in.`);
+      },
     });
     // When a solve is cancelled, the cube should stop thinking it is being timed.
     engine.subscribe(() => {
@@ -111,18 +139,20 @@ export class Devices {
 
   /** The user says the cube in their hands is solved. Remembered, so it only has to be said once. */
   markCubeSolved() {
-    const claim = this.tracker.markSolved();
-    if (this.cubeKey) remember(this.cubeKey, claim);
+    this.tracker.markSolved();
+    // Its last turns may not have come through, and then it is their position that belongs to a solved cube.
+    this.askPosition?.();
   }
 
-  async connect(kind: DeviceKind) {
+  /** `showAll` offers every device nearby, for a timer the browser does not recognise. */
+  async connect(kind: DeviceKind, showAll = false) {
     if (this.state.get()[kind].state !== 'off') return;
     this.set(kind, { state: 'connecting' });
     try {
       if (kind === 'smart-cube') {
         this.cubeWork = new AbortController();
         await this.connectCube(this.cubeWork.signal);
-      } else await this.connectTimer(kind);
+      } else await this.connectTimer(kind, showAll);
     } catch (error) {
       delete this.closers[kind];
       this.set(kind, { state: 'off', error: explain(error) });
@@ -168,12 +198,15 @@ export class Devices {
     }
     this.set(kind, { state: 'on', name });
     this.closers[kind] = () => connection.disconnect();
+    this.askPosition = connection.capabilities.facelets
+      ? () => void connection.sendCommand({ type: 'REQUEST_FACELETS' }).catch(() => {})
+      : null;
     this.cubeHeardAt = performance.now();
     // Listening comes last: what the cube has said so far is handed over at once.
     connection.events$.subscribe({
       next: (event) => {
         if (event.type !== 'DISCONNECT') this.cubeHeardAt = performance.now();
-        if (!signal.aborted) this.onCubeEvent(event, connection);
+        if (!signal.aborted) this.onCubeEvent(event);
       },
       // The events end when the connection does.
       complete: () => {
@@ -182,7 +215,7 @@ export class Devices {
     });
   }
 
-  private onCubeEvent(event: SmartCubeEvent, connection: SmartCubeConnection) {
+  private onCubeEvent(event: SmartCubeEvent) {
     const kind = 'smart-cube';
     if (event.type === 'BATTERY') {
       this.note(kind, `battery ${event.batteryLevel}%`);
@@ -193,8 +226,8 @@ export class Devices {
     } else if (event.type === 'MOVE') {
       this.note(kind, event.move);
       this.tracker.handle(event);
-      this.checkPositionSoon(connection);
     } else {
+      if (event.type === 'FACELETS') this.hasAnswered = true;
       this.tracker.handle(event);
     }
   }
@@ -228,20 +261,36 @@ export class Devices {
     this.set(kind, { state: 'off', error: 'Lost the connection to the cube. Turn a face to wake it, then connect again.' });
   }
 
-  /** Asks the cube where it is once the turning pauses, so a turn lost on the way does not matter. */
-  private checkPositionSoon(connection: SmartCubeConnection) {
-    if (!connection.capabilities.facelets) return;
-    clearTimeout(this.stateCheck);
-    this.stateCheck = setTimeout(() => {
-      connection.sendCommand({ type: 'REQUEST_FACELETS' }).catch(() => {});
-    }, 700);
+  /**
+   * Once the turning pauses, asks the cube where it is until it answers, so a turn lost on the way does not
+   * matter. If a solve is not over then, turns the cube missed itself are looked for.
+   */
+  private checkPositionSoon() {
+    const isSolving = () => this.tracker.status.stage === 'solving';
+    const after = (ms: number, step: () => void) => {
+      clearTimeout(this.stateCheck);
+      this.stateCheck = setTimeout(step, ms);
+    };
+    const check = (asked: number) => {
+      // Some drivers follow each turn with a position they worked out themselves, so only an answer counts.
+      if (this.askPosition && asked < ASK_TIMES && (asked === 0 || !this.hasAnswered)) {
+        this.hasAnswered = false;
+        this.askPosition();
+        after(ANSWER_WITHIN_MS, () => check(asked + 1));
+      } else if (isSolving()) {
+        this.tracker.repair(1);
+        if (isSolving()) after(STILL_FOR_TWO_MS, () => this.tracker.repair(2));
+      }
+    };
+    after(isSolving() ? STILL_IN_SOLVE_MS : STILL_MS, () => check(0));
   }
 
-  private async connectTimer(kind: 'gan-timer' | 'qiyi-timer') {
+  private async connectTimer(kind: 'gan-timer' | 'qiyi-timer', showAll: boolean) {
+    let idleIsReset = false;
     const session = new TimerSession(this.engine, kind, {
       onReset: this.options.onReset,
       resetInspects: this.options.resetInspects,
-      idleMeans: kind === 'gan-timer' ? 'reset' : 'unsure',
+      idleIsReset: () => idleIsReset,
     });
     const onEvent = (event: TimerEvent) => {
       const time = event.ms === undefined ? '' : ` ${(event.ms / 1000).toFixed(3)}`;
@@ -252,8 +301,9 @@ export class Devices {
     };
     const connection =
       kind === 'gan-timer'
-        ? await connectGanTimer(onEvent)
-        : await connectQiyiTimer(onEvent, this.askAddress, (text) => this.note(kind, text));
+        ? { ...(await connectGanTimer(onEvent)), idleIsReset: true }
+        : await connectBluetoothTimer(onEvent, this.askAddress, (text) => this.note(kind, text), showAll);
+    idleIsReset = connection.idleIsReset;
     this.closers[kind] = connection.disconnect;
     if (connection.display !== undefined) session.setDisplay(connection.display);
     this.note(kind, `connected to ${connection.name}`);

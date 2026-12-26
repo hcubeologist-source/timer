@@ -13,8 +13,12 @@ const STATES: Record<GanTimerState, TimerState> = {
   [GanTimerState.FINISHED]: 'finished',
 };
 
-export async function connectGanTimer(onEvent: (event: TimerEvent) => void): Promise<TimerConnection> {
-  const connection = await connect();
+export const GAN_TIMER_SERVICE = '0000fff0-0000-1000-8000-00805f9b34fb';
+export const isGanTimer = (services: readonly string[]) => services.includes(GAN_TIMER_SERVICE);
+
+/** Asks the user to pick a timer, unless there is one already. */
+export async function connectGanTimer(onEvent: (event: TimerEvent) => void, device?: BluetoothDevice): Promise<TimerConnection> {
+  const connection = await connect(device);
   const subscription = connection.events$.subscribe(({ state, recordedTime }) =>
     onEvent({ state: STATES[state], ms: recordedTime?.asTimestamp }),
   );
@@ -24,7 +28,7 @@ export async function connectGanTimer(onEvent: (event: TimerEvent) => void): Pro
     .then((times) => times.displayTime.asTimestamp)
     .catch(() => undefined);
   return {
-    name: 'GAN timer',
+    name: device?.name || 'GAN timer',
     display,
     async disconnect() {
       subscription.unsubscribe();

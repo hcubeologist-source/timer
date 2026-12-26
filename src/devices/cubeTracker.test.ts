@@ -31,7 +31,7 @@ describe('cube positions', () => {
 });
 
 describe('CubeTracker', () => {
-  let started: number[], solved: number[], recorded: (string | undefined)[], unseen: number, startedUnseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[];
+  let started: number[], solved: number[], recorded: (string | undefined)[], unseen: number, startedUnseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[], claims: (string | null)[], repaired: number[];
   let tracker: CubeTracker;
   const play = (names: string, from: number, step = 100) =>
     names.split(' ').forEach((n, i) => tracker.handle(move(n, from + i * step)));
@@ -41,11 +41,14 @@ describe('CubeTracker', () => {
     recorded = [];
     unseen = startedUnseen = 0;
     changes = [];
+    claims = [];
+    repaired = [];
     scrambled = 0;
     tracker = new CubeTracker({
       onStart: (t) => started.push(t), onSolved: (ms, turns) => (solved.push(ms), recorded.push(turns)), onScrambled: () => scrambled++,
       onSolvedUnseen: () => unseen++, onStartedUnseen: () => startedUnseen++,
       onStatus: (s) => (status = s), onCube: (c) => changes.push(c),
+      onClaim: (claim) => claims.push(claim), onRepaired: (turns) => repaired.push(turns),
     });
     tracker.connect(null);
   });
@@ -163,7 +166,8 @@ describe('CubeTracker', () => {
     tracker.handle(report(faceletsAfter(wrong)));
     tracker.setScramble('R U');
     expect(status).toMatchObject({ stage: 'unsolved', solved: false });
-    const claim = tracker.markSolved();
+    tracker.markSolved();
+    const claim = claims.at(-1)!;
     expect(status).toMatchObject({ stage: 'scrambling', solved: true });
     ['R', 'U'].forEach((m, i) => turnAndReport(m, i * 100));
     expect(status.stage).toBe('scrambled');
@@ -217,6 +221,80 @@ describe('CubeTracker', () => {
     expect(solved).toEqual([500]);
   });
 
+  describe('when turns go missing', () => {
+    const SCRAMBLE = "R U2 F' L D2 B' R2 U F L2 D' B U2 R' F2 L";
+    const SOLVE = "L' F F R U U B' D L L F' U' R R B D D L' F U U R'".split(' ');
+    const play = (names: string[], from: number, step: number, heard = (_: number) => true) =>
+      names.forEach((name, i) => heard(i) && tracker.handle(move(name, from + i * step, serialOf(from, i))));
+    const serialOf = (from: number, i: number) => ((from === 0 ? 0 : 22) + i + 1) & 0xff;
+    const made = (n: number) => faceletsAfter(`${SCRAMBLE} ${SOLVE.slice(0, n).join(' ')}`);
+    beforeEach(() => {
+      tracker.setScramble(SCRAMBLE);
+      play(SCRAMBLE.split(' ').flatMap((m) => (m[1] === '2' ? [m[0], m[0]] : [m])), 0, 100);
+      expect(status.stage).toBe('scrambled');
+    });
+
+    it('reads a turn that got lost from the position, and finishes with it', () => {
+      play(SOLVE, 5000, 100, (i) => i < 21);
+      expect(solved).toEqual([]);
+      tracker.handle({ ...report(made(22), 44), timestamp: 7300 });
+      expect(solved).toEqual([2100]);
+      expect(recorded[0]!.split(' ')).toHaveLength(22);
+      expect(recorded[0]).toMatch(/U@2000 R'@2100$/);
+    });
+    it('starts the clock for a first turn that only shows in the position', () => {
+      tracker.handle({ ...report(made(1), 23), timestamp: 5100 });
+      expect([started, status.stage]).toEqual([[5100], 'solving']);
+      play(SOLVE, 5000, 100, (i) => i > 0);
+      expect(solved).toEqual([2100]);
+    });
+    it('counts a turn once when it arrives after the position that includes it', () => {
+      play(SOLVE, 5000, 100, (i) => i < 10);
+      tracker.handle({ ...report(made(11), 33), timestamp: 6010 });
+      play(SOLVE, 5000, 100, (i) => i >= 10);
+      expect(solved).toEqual([2100]);
+      expect(recorded[0]!.split(' ')).toHaveLength(22);
+      expect(recorded[0]).toMatch(/F'@1000 U'@1100/);
+    });
+    it('puts back a turn the cube itself missed, and knows from then on that it is solved', () => {
+      play(SOLVE.filter((_, i) => i !== 9), 5000, 100);
+      expect(solved).toEqual([]);
+      tracker.repair(1);
+      expect([solved, repaired, status.solved]).toEqual([[2000], [1], true]);
+      expect(recorded[0]!.split(' ')).toHaveLength(22);
+      expect(claims.at(-1)).toBe(faceletsAfter(`${SCRAMBLE} ${SOLVE.filter((_, i) => i !== 9).join(' ')}`));
+    });
+    it('needs to be told to look for two missed turns', () => {
+      play(SOLVE.filter((_, i) => i !== 5 && i !== 14), 5000, 100);
+      tracker.repair(1);
+      expect(solved).toEqual([]);
+      tracker.repair(2);
+      expect([solved, repaired]).toEqual([[1900], [2]]);
+    });
+    it('does not take a cube for solved that is one or two turns from it', () => {
+      play(SOLVE, 5000, 100, (i) => i < 21);
+      tracker.repair(2);
+      expect(solved).toEqual([]);
+      play(SOLVE, 5000, 100, (i) => i >= 21);
+      expect(solved).toEqual([2100]);
+    });
+    it('asks again what a solved cube looks like if turns were still on their way when told it was solved', () => {
+      play(SOLVE, 5000, 100, (i) => i < 17);
+      tracker.markSolved();
+      expect(claims).toEqual([made(17)]);
+      tracker.handle({ ...report(made(22), 44), timestamp: 7600 });
+      expect([status.solved, claims.at(-1)]).toEqual([true, null]);
+    });
+    it('goes by the turn number after 255 too, even if the cube says 0 too early', () => {
+      tracker.connect(null);
+      tracker.handle(report(SOLVED_FACELET, 254));
+      tracker.handle(move('R', 0, 255));
+      tracker.handle(report(faceletsAfter('R'), 0));
+      tracker.handle(move('U', 100, 0));
+      expect(tracker.facelets).toBe(faceletsAfter('R U'));
+    });
+  });
+
   it('shows but does not follow the cube when there is no scramble for it', () => {
     tracker.setScramble(null);
     play("R U U' R'", 0);
@@ -241,7 +319,9 @@ describe('turnTimes', () => {
     const times = turnTimes([at(0, 0), at(200, 200), at(null, null), at(600, 600), at(800, 800)]);
     expect(times[2]).toBeGreaterThanOrEqual(times[1]);
     expect(times[2]).toBeLessThanOrEqual(times[3]);
-    expect(turnTimes([at(100, null), at(null, null), at(1600, null)])).toEqual([0, 0, 1500]);
+    expect(turnTimes([at(100, null), at(null, null), at(1600, null)])).toEqual([0, 750, 1500]);
+    // One that was lost at either end is taken to have come at the usual pace.
+    expect(turnTimes([at(null, null), at(1000, 1000), at(1100, 1100), at(1200, 1200), at(null, null)])).toEqual([0, 100, 200, 300, 400]);
   });
   it('falls back to the computer when the cube has no usable clock', () => {
     expect(solveDuration([at(100, null), at(null, null), at(1600, null)])).toBe(1500);

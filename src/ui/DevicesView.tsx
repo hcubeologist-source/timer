@@ -9,7 +9,7 @@ import { LiveCube } from './LiveCube';
 const DEVICES: [DeviceKind, string, string][] = [
   ['smart-cube', 'Smart cube', 'Turn a face to wake it, then connect. GAN, MoYu, QiYi, Giiker and GoCube.'],
   ['gan-timer', 'GAN timer', 'Turn on Bluetooth on the timer first.'],
-  ['qiyi-timer', 'QiYi timer or adapter', 'Turn it on first.'],
+  ['qiyi-timer', 'Bluetooth timer', 'QiYi timers and adapters, and others that work like a QiYi or GAN timer. Turn it on first.'],
 ];
 const NAMES = Object.fromEntries(DEVICES.map(([kind, name]) => [kind, name])) as Record<DeviceKind, string>;
 
@@ -58,9 +58,16 @@ export function DevicesView({ app }: { app: App }) {
                   {device.state === 'on' ? 'Disconnect' : 'Stop trying'}
                 </button>
               ) : (
-                <button className="primary" disabled={device.state === 'connecting'} onClick={() => void app.devices.connect(kind)}>
-                  {device.state === 'connecting' ? 'Connecting…' : 'Connect'}
-                </button>
+                <>
+                  {kind === 'qiyi-timer' && device.state === 'off' && (
+                    <button className="quiet" onClick={() => void app.devices.connect(kind, true)}>
+                      Not listed?
+                    </button>
+                  )}
+                  <button className="primary" disabled={device.state === 'connecting'} onClick={() => void app.devices.connect(kind)}>
+                    {device.state === 'connecting' ? 'Connecting…' : 'Connect'}
+                  </button>
+                </>
               )}
             </li>
           );
@@ -91,13 +98,8 @@ export function DevicesView({ app }: { app: App }) {
             clock, and solving the cube stops it.
           </li>
           <li>
-            <b>Timers:</b> press reset at zero to start inspection, and again to stop it. Solves are saved by
-            themselves, even while you use another app.
-          </li>
-          <li>
-            <b>QiYi:</b> some of these report a reset every second by themselves. The app learns that beat in a few
-            seconds and takes an extra report in between as your press. If that goes wrong, use Space, or turn this
-            off in Settings.
+            <b>Timers:</b> solves are saved by themselves, even while you use another app. On a GAN timer, press reset
+            at zero to start inspection, and again to stop it. With other timers, start it with Space.
           </li>
         </ul>
       </section>

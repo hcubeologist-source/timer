@@ -103,3 +103,67 @@ export function addTurn(turns: readonly [number, number][], face: number, amount
   else list[i] = [face, total];
   return list;
 }
+
+const key = (cube: CubieCube) => String.fromCharCode(...cube.ca, ...cube.ea);
+const SOLVED = key(new CubieCube());
+const EVERY_TURN = [0, 1, 2, 3, 4, 5].flatMap((face) => [1, 2, 3].map((amount): [number, number] => [face, amount]));
+
+/** At most three quarter turns that lead from one position to another, for turns lost on the way. */
+export function turnsBetween(from: CubieCube, to: CubieCube): [number, 1 | 3][] | null {
+  const goal = key(to);
+  let reached: { cube: CubieCube; turns: [number, 1 | 3][] }[] = [{ cube: from, turns: [] }];
+  for (let depth = 0; depth <= 3; depth++) {
+    const found = reached.find(({ cube }) => key(cube) === goal);
+    if (found) return found.turns;
+    if (depth < 3) {
+      reached = reached.flatMap(({ cube, turns }) =>
+        [0, 1, 2, 3, 4, 5].flatMap((face) =>
+          ([1, 3] as const).map((amount) => ({ cube: turn(cube, face, amount), turns: [...turns, [face, amount] as [number, 1 | 3]] })),
+        ),
+      );
+    }
+  }
+  return null;
+}
+
+export interface MissedTurn {
+  /** The number of turns made before it. */
+  after: number;
+  face: number;
+  amount: number;
+}
+
+/**
+ * A very fast turn can slip past the cube's own sensors, and then it does not know it is solved. Finds one
+ * or two turns that solve the cube when put back in somewhere between `turns`, oldest first. In realistic
+ * solves, one turn never fitted by accident in 1800 positions, and two turns once.
+ *
+ * A cube that is only one or two turns away from solved is taken at its word: those are still to come.
+ */
+export function missedTurns(start: CubieCube, turns: readonly [number, number][], most: 1 | 2): MissedTurn[] | null {
+  const passed = [start];
+  turns.forEach(([face, amount], i) => passed.push(turn(passed[i], face, amount)));
+  const end = passed.pop()!;
+  for (const first of EVERY_TURN) {
+    const next = turn(end, ...first);
+    if (key(next) === SOLVED || EVERY_TURN.some((second) => key(turn(next, ...second)) === SOLVED)) return null;
+  }
+  // Putting a turn in earlier does to the end what the turn, seen from there, does to a solved cube.
+  const effects = passed.flatMap((cube, after) => {
+    const back = invert(cube);
+    return EVERY_TURN.map(([face, amount]) => ({ effect: combine(turn(cube, face, amount), back), after, face, amount }));
+  });
+  const place = ({ after, face, amount }: MissedTurn) => ({ after, face, amount });
+  const undoes = new Map<string, MissedTurn>();
+  for (const missed of effects) {
+    if (key(combine(missed.effect, end)) === SOLVED) return [place(missed)];
+    const undone = key(invert(missed.effect));
+    if (!undoes.has(undone)) undoes.set(undone, missed);
+  }
+  if (most === 1) return null;
+  for (const later of effects) {
+    const earlier = undoes.get(key(combine(later.effect, end)));
+    if (earlier && earlier.after <= later.after) return [place(earlier), place(later)];
+  }
+  return null;
+}

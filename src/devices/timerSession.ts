@@ -1,6 +1,5 @@
 import type { TimerEngine } from '../core/engine';
 import type { Source } from '../core/types';
-import { Heartbeat } from './heartbeat';
 
 export type TimerState =
   | 'idle'
@@ -25,13 +24,13 @@ interface Options {
   now?: () => number;
   /** The display was cleared after a solve. */
   onReset?: () => void;
-  /** Whether the reset button may start inspection. Read each time, since it is a setting. */
+  /** Whether the timer may start inspection. Read each time, since it is a setting. */
   resetInspects?: () => boolean;
   /**
-   * How the device uses "idle". A GAN timer sends it when reset is pressed and at no other time. A QiYi
-   * timer or adapter may also send it unasked: see `Heartbeat`.
+   * Whether "idle" can only mean that reset was pressed, as on a GAN timer. A QiYi timer or adapter sends
+   * it every second by itself, and a press looks no different, so there it means nothing.
    */
-  idleMeans?: 'reset' | 'unsure';
+  idleIsReset?: () => boolean;
 }
 
 /** After hands lift too early, a timer goes back to idle by itself. That is not the reset button. */
@@ -42,14 +41,13 @@ const SAME_PRESS_MS = 600;
 /**
  * Turns reports from a physical timer into engine calls, counting each solve exactly once.
  *
- * The reset button does three jobs. After a solve it clears the display. Pressed again at zero, it
+ * The reset button of a GAN timer does three jobs. After a solve it clears the display. Pressed again at zero, it
  * starts inspection. Pressed during inspection, it stops it.
  */
 export class TimerSession {
   private countedMs: number | null = null;
   private previous: { state: TimerState; time: number } | null = null;
   private atZero = false;
-  private readonly heartbeat: Heartbeat | null;
   private readonly now: () => number;
 
   constructor(
@@ -58,7 +56,6 @@ export class TimerSession {
     private readonly options: Options = {},
   ) {
     this.now = options.now ?? (() => performance.now());
-    this.heartbeat = options.idleMeans === 'unsure' ? new Heartbeat() : null;
   }
 
   /** For timers that can say, on connecting, what their display shows. */
@@ -70,7 +67,6 @@ export class TimerSession {
     const time = this.now();
     const previous = this.previous;
     this.previous = { state, time };
-    if (state !== 'idle') this.heartbeat?.interrupt();
 
     if (state === 'stopped') {
       // Some timers report the same finished solve twice, as a status and as a record.
@@ -101,13 +97,12 @@ export class TimerSession {
   private onIdle(time: number, previous: { state: TimerState; time: number } | null) {
     const settling = previous?.state === 'hands off' && time - previous.time < SETTLE_MS;
     const wasTouched = previous?.state === 'hands on' || previous?.state === 'ready';
-    const isPress = this.heartbeat
-      ? this.heartbeat.isPress(time)
-      : previous?.state !== 'idle' || time - previous.time >= SAME_PRESS_MS;
+    const isPress = previous?.state !== 'idle' || time - previous.time >= SAME_PRESS_MS;
     if (settling || wasTouched) {
       this.engine.devicePhase('idle', this.source);
       return;
     }
+    if (!(this.options.idleIsReset?.() ?? true)) return;
     if (!this.atZero) {
       this.atZero = true;
       if (this.engine.getSnapshot().phase !== 'inspecting') this.engine.devicePhase('idle', this.source);

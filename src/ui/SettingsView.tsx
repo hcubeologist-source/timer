@@ -51,8 +51,8 @@ export function SettingsView({ app }: { app: App }) {
           {toggle('inspection', 'Inspection')}
         </Row>
         <Row label="Start when a smart cube is scrambled">{toggle('cubeInspection', 'Start inspection when a smart cube is scrambled')}</Row>
-        <Row label="Start with a timer's reset button" help="Press reset at zero to start, and again to stop.">
-          {toggle('resetInspection', "Start inspection with a timer's reset button")}
+        <Row label="Start with a GAN timer's reset button" help="Press reset at zero to start, and again to stop.">
+          {toggle('resetInspection', "Start inspection with a GAN timer's reset button")}
         </Row>
         <Row label="Call out 8 and 12 seconds">
           {choice('calls', 'Call out 8 and 12 seconds', [['voice', 'Voice'], ['beep', 'Beep'], ['off', 'Off']])}

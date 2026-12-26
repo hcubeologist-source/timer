@@ -9,7 +9,7 @@ means cloning and compiling it on every install and every Cloudflare build.
 ## Local changes
 
 - `src/gan-smart-timer.ts`: a corrupted packet is ignored instead of ending the
-  event stream.
+  event stream, and a timer that was already picked can be passed in.
 - `src/trace.ts` is new: the app can list what a cube sent and was sent. The
   GAN, MoYu and QiYi drivers and `src/gatt-characteristic-write.ts` report to it.
 - `src/smartcube/connect.ts`: a cube can be opened again without the browser's
@@ -19,8 +19,10 @@ means cloning and compiling it on every install and every Cloudflare build.
   answers are kept until the app listens.
 - `src/gan-cube-protocol.ts`: the connection is no longer closed when the cube
   says it is ending it (as in csTimer), nor when missed turns cannot be fetched:
-  the cube is asked for its position instead. Fetching missed turns no longer
-  holds up later ones.
+  the cube is asked for its position instead.
+- `src/gan-turn-line.ts` is new and replaces the move buffers of generations 3
+  and 4: lost turns are asked for until they arrive, also across number 255 and
+  when the question or the answer was lost, and positions wait for their turns.
 - `src/gan-gen234-packet-validate.ts`: a second-generation GAN cube that was just
   switched on may leave the places of older turns empty.
 - `src/gan-gen1.ts`: one read at a time, positions carry the number of the turn

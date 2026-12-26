@@ -4,7 +4,7 @@ A free, open source timer for speedcubing. The name is a placeholder.
 
 - Scrambles and pictures for all 18 WCA events of 2027, FTO included. Each is made on your device in the format of the WCA's own scramble program, with the next few kept ready.
 - Smart cubes: do the scramble, inspection starts, the first turn starts the clock and solving the cube stops it. A cube on screen copies every turn.
-- GAN and QiYi timers, which also start inspection from their reset button, plus keyboard, touch, typed results and the four-key start from the 2027 WCA rules.
+- GAN timers, which also start inspection from their reset button, and other Bluetooth timers and adapters such as QiYi's, plus keyboard, touch, typed results and the four-key start from the 2027 WCA rules.
 - An always-on-top pop-out for timing over other apps.
 - Sessions, averages, graphs and practice days.
 - Import of csTimer exports and CSV files, and backups of its own.

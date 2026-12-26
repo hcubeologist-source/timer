@@ -10,13 +10,12 @@
  * This file is licensed under the GNU GPL version 3. See LICENSE.
  */
 import { ModeOfOperation } from 'aes-js';
-import { waitForManufacturerData } from '../../vendor/smartcube-web-bluetooth/src/smartcube/attachment/address-hints';
 import type { TimerEvent, TimerState } from './timerSession';
 
-const SERVICE = '0000fd50-0000-1000-8000-00805f9b34fb';
+export const QIYI_SERVICE = '0000fd50-0000-1000-8000-00805f9b34fb';
 const WRITE = '00000001-0000-1001-8001-00805f9b07d0';
 const READ = '00000002-0000-1001-8001-00805f9b07d0';
-const MANUFACTURER_ID = 0x0504;
+export const QIYI_MANUFACTURER = 0x0504;
 const KEY = Array<number>(16).fill(0x77);
 
 const STATES: readonly TimerState[] = [
@@ -145,7 +144,7 @@ export function helloData(name: string, address: string): number[] {
 }
 
 function addressFrom(advertised: BluetoothManufacturerData | null): string | null {
-  const bytes = advertised?.get(MANUFACTURER_ID);
+  const bytes = advertised?.get(QIYI_MANUFACTURER);
   if (!bytes || bytes.byteLength < 6) return null;
   return [5, 4, 3, 2, 1, 0]
     .map((i) => bytes.getUint8(i).toString(16).padStart(2, '0'))
@@ -180,26 +179,26 @@ export type AskAddress = (deviceName: string, guess: string | null) => Promise<s
 
 const hex = (bytes: readonly number[]) => bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
+export const isQiyiTimer = (services: readonly string[]) => services.includes(QIYI_SERVICE);
+
 export async function connectQiyiTimer(
+  device: BluetoothDevice,
+  /** What it sent out before it was connected, which holds its address. */
+  advertised: BluetoothManufacturerData | null,
   onEvent: (event: TimerEvent) => void,
   askAddress: AskAddress,
   /** Hears about messages that change nothing, for the log. */
   onOther: (text: string) => void = () => {},
 ): Promise<TimerConnection> {
-  const device = await navigator.bluetooth.requestDevice({
-    filters: [{ namePrefix: 'QY-Timer' }, { namePrefix: 'QY-Adapter' }],
-    optionalServices: [SERVICE],
-    optionalManufacturerData: [MANUFACTURER_ID],
-  });
   const name = (device.name ?? '').trim();
   const address =
-    addressFrom(await waitForManufacturerData(device, 5000)) ??
+    addressFrom(advertised) ??
     guessAddress(name) ??
     (await askAddress(name, null));
   if (!address) throw new Error('This timer needs its Bluetooth address before it can connect.');
 
   const server = await device.gatt!.connect();
-  const service = await server.getPrimaryService(SERVICE);
+  const service = await server.getPrimaryService(QIYI_SERVICE);
   const [write, read] = await Promise.all([
     service.getCharacteristic(WRITE),
     service.getCharacteristic(READ),

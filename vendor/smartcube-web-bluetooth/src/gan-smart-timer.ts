@@ -148,12 +148,13 @@ function buildTimerEvent(data: DataView): GanTimerEvent {
 
 /**
  * Initiate new connection with the GAN Smart Timer device
+ * @param chosen Local addition: a device the user already picked
  * @returns Connection connection object representing connection API and state
  */
-async function connectGanTimer(): Promise<GanTimerConnection> {
+async function connectGanTimer(chosen?: BluetoothDevice): Promise<GanTimerConnection> {
 
     // Request user for the bluetooth device (popup selection dialog)
-    var device = await navigator.bluetooth.requestDevice(
+    var device = chosen ?? await navigator.bluetooth.requestDevice(
         {
             filters: [
                 { namePrefix: "GAN" },
