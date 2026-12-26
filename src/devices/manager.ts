@@ -34,6 +34,13 @@ export interface DevicesState extends Record<DeviceKind, DeviceStatus> {
   askingAddress: { deviceName: string; guess: string; answer: (address: string | null) => void } | null;
 }
 
+/** Hears of a solve on the smart cube that nobody times or saves. */
+export interface Practice {
+  onStart: () => void;
+  /** `turns` is missing if any turn of it was. */
+  onSolved: (ms: number, turns?: string) => void;
+}
+
 /** How long to keep trying to get a cube back. It may have to be woken with a turn first. */
 const RECONNECT_FOR_MS = 60_000;
 const RETRY_AFTER_MS = 500;
@@ -108,6 +115,11 @@ export class Devices {
   private search: AbortController | null = null;
   private mode: Mode | null = null;
   private leads = true;
+  private practice: Practice | null = null;
+  /** The coach is open, so no solve begins unless it is for practice. */
+  private isWatching = false;
+  /** Who has the clock when nobody is practising. */
+  private clock: { who: 'cube' | 'timer'; isBlind: boolean } = { who: 'cube', isBlind: false };
   private wayTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -122,13 +134,15 @@ export class Devices {
   ) {
     listenToWire((line) => this.note('smart-cube', line));
     this.tracker = new CubeTracker({
-      onStart: (time) => engine.start(time, 'smart-cube'),
-      onSolved: (ms, turns) => engine.deviceFinish(ms, 'smart-cube', turns),
+      onStart: (time) => (this.practice ? this.practice.onStart() : engine.start(time, 'smart-cube')),
+      onSolved: (ms, turns) => (this.practice ? this.practice.onSolved(ms, turns) : engine.deviceFinish(ms, 'smart-cube', turns)),
       onSolvedUnseen: () => {
+        if (this.practice) return this.practice.onSolved(0);
         engine.cancel('smart-cube');
         options.onNotice('The cube was solved while its connection was down, so that solve has no time.');
       },
       onStartedUnseen: () => {
+        if (this.practice) return;
         if (engine.getSnapshot().phase === 'inspecting') engine.cancel();
         options.onNotice('The connection to the cube dropped just as this solve began, so it is not timed.');
       },
@@ -156,6 +170,7 @@ export class Devices {
     let inspectedFrom: number | null = null;
     engine.subscribe(() => {
       const { phase, owner, startedAt, inspectionAt } = engine.getSnapshot();
+      if (this.practice) return;
       if (inspectionAt !== null && inspectionAt !== inspectedFrom) this.tracker.startOver();
       inspectedFrom = inspectionAt;
       if (phase === 'running' && owner !== SMART_CUBE && this.state.get()[SMART_CUBE].state === 'on') this.tracker.begin(startedAt!);
@@ -169,7 +184,8 @@ export class Devices {
    * `used` is what the event on screen can do with it.
    */
   follow(chosen: Mode, used: Mode, isBlind: boolean) {
-    this.tracker.timeBy(MODES[used].cube && MODES[used].timer ? 'timer' : 'cube', isBlind);
+    this.clock = { who: MODES[used].cube && MODES[used].timer ? 'timer' : 'cube', isBlind };
+    this.setClock();
     if (chosen === this.mode) return;
     const hadCube = this.mode !== null && MODES[this.mode].cube;
     this.mode = chosen;
@@ -192,6 +208,25 @@ export class Devices {
   watchCube(watcher: (change: CubeChange) => void) {
     this.cubeWatchers.add(watcher);
     return () => void this.cubeWatchers.delete(watcher);
+  }
+
+  /** Follows the cube without a solve ever starting, for as long as the coach is open. */
+  watchOnly(on: boolean) {
+    this.isWatching = on;
+    this.setClock();
+  }
+
+  /** From now on solves on the cube are for `practice`, and not for the timer. Null ends that. */
+  practise(practice: Practice | null) {
+    this.practice = practice;
+    this.setClock();
+    this.findWaySoon();
+  }
+
+  private setClock() {
+    const { who, isBlind } = this.clock;
+    this.tracker.timeBy(this.practice ? 'cube' : who, isBlind && !this.practice);
+    this.tracker.watchOnly(this.isWatching && !this.practice);
   }
 
   /** Whether somebody wants to scramble the cube, rather than solve it with the coach. */

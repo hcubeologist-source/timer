@@ -50,6 +50,8 @@ export interface PlanStep {
   moves: string[];
   /** Colours of the pair, as faces. */
   colours?: number[];
+  /** What it takes in beats, looking included. See judge.ts. */
+  cost?: number;
   facts: Facts;
 }
 

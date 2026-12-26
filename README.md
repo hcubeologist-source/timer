@@ -18,6 +18,8 @@ Solves are stored only in your browser. Trainers and algorithm sheets are still 
 
 `tutor.ts` runs a lesson: it keeps up with a smart cube through `guide.ts`, and asks for a new way when the cube has left the old one. The screen is `src/ui/Coach.tsx`, with the lesson in `LessonView.tsx` and what somebody knows in `Know.tsx`. While it is open nothing is timed.
 
+`review.ts` goes over somebody's own 3x3 solve, recorded by a smart cube or typed in (`typed.ts` reads the moves). It splits the solve into steps, compares each one with the best way on from that very place, and grades it from brilliant to blunder. It also finds turns that did nothing. `reviewWords.ts` says it in words, and the screens are `OwnSolve.tsx` and `ReviewView.tsx`.
+
 ## Run it
 
 ```

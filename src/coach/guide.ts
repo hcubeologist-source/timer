@@ -171,9 +171,9 @@ export class Guide {
 /** The quarter turns a smart cube reports for a move, held as it is now. Both sides of a slice go together. */
 export function reportsOf(move: string, held: Stickers): { face: number; amount: 1 | -1 }[] {
   const sides = felt(held, move);
+  // The two sides of a slice go round opposite ways, also when it is half a turn.
+  const way = (amount: number, side: number) => (amount === 3 || (amount === 2 && side === 1) ? (-1 as const) : (1 as const));
   return [1, 2].flatMap((quarter) =>
-    sides.flatMap(({ face, amount }) =>
-      quarter === 1 ? [{ face, amount: amount === 3 ? (-1 as const) : (1 as const) }] : amount === 2 ? [{ face, amount: 1 as const }] : [],
-    ),
+    sides.flatMap(({ face, amount }, side) => (quarter === 1 || amount === 2 ? [{ face, amount: way(amount, side) }] : [])),
   );
 }

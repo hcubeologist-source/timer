@@ -10,6 +10,7 @@
   --on-accent: #ffffff;
   --good: #0c7a3d;
   --warn: #9a5b00;
+  --mistake: #b3470a;
   --bad: #c4281c;
   --series-1: #257de0;
   --series-2: #f47230;
@@ -36,6 +37,7 @@
   --on-accent: #07132b;
   --good: #35d07a;
   --warn: #ffb84d;
+  --mistake: #ff9154;
   --bad: #ff6b5e;
   --series-1: #338ced;
   --series-2: #e76624;
@@ -2190,10 +2192,41 @@ kbd {
 
 .coach-view {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(380px, 31vw, 500px);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(380px, 31vw, 500px);
   height: 100%;
 }
+/* Above what the coach says, with the cube beside both. First on a phone. */
+.coach-tabs {
+  grid-area: 1 / 2;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.coach-tabs button {
+  position: relative;
+  min-height: 46px;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+.coach-tabs button[aria-pressed='true'],
+[data-theme='contrast'] .coach-tabs button[aria-pressed='true'] {
+  background: none;
+  color: var(--text);
+}
+.coach-tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 18px 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+}
 .lesson {
+  grid-area: 1 / 1 / -1 / 2;
   container: lesson / inline-size;
   display: flex;
   flex-direction: column;
@@ -2411,12 +2444,22 @@ kbd {
 .lesson-player > :last-child {
   justify-self: start;
 }
+@container lesson (max-width: 560px) {
+  .lesson-player button {
+    min-width: 0;
+  }
+  .lesson-player > :is(:first-child, :last-child) {
+    justify-self: stretch;
+  }
+}
 .way-note {
   color: var(--muted);
   font-size: 0.95rem;
   font-weight: 420;
 }
 .solution {
+  grid-column: 2;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2721,6 +2764,169 @@ kbd {
   opacity: 0.6;
   transition: opacity 0.1s 0.25s;
 }
+/* Somebody's own solve, gone over */
+
+.grade {
+  --grade: var(--good);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--grade);
+  color: var(--bg);
+  font-size: 0.8rem;
+  font-weight: 760;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+[data-grade='brilliant'] {
+  --grade: var(--accent);
+}
+[data-grade='good'] {
+  --grade: color-mix(in srgb, var(--good), var(--muted) 45%);
+}
+[data-grade='inaccuracy'] {
+  --grade: var(--warn);
+}
+[data-grade='mistake'] {
+  --grade: var(--mistake);
+}
+[data-grade='blunder'] {
+  --grade: var(--bad);
+}
+.graded {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  color: var(--grade, var(--good));
+  font-weight: 600;
+}
+.review-now {
+  align-content: center;
+  min-height: 226px;
+}
+.review-now[data-part] {
+  align-content: start;
+}
+.summary {
+  display: grid;
+  gap: 3px;
+  max-width: 64ch;
+  margin-bottom: 8px;
+  text-wrap: balance;
+}
+.review-now:not([data-part]) h2 {
+  font-size: 1.5rem;
+}
+.ways-row {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+}
+.move[data-idle] {
+  color: var(--bad);
+  text-decoration: line-through 2px;
+}
+.now-moves .move[data-idle][data-state='next'] {
+  color: var(--bg);
+  background: var(--bad);
+}
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 12px 18px;
+}
+.accuracy b {
+  font-size: 1.7rem;
+  font-weight: 640;
+  line-height: 1.1;
+}
+.verdict ul {
+  display: flex;
+  gap: 12px;
+  font-weight: 600;
+}
+.verdict li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.facts {
+  flex-basis: 100%;
+}
+.own-steps .words span[data-idle] {
+  color: var(--bad);
+  text-decoration: line-through;
+}
+.own-steps button {
+  grid-template-columns: 180px minmax(0, 1fr) 22px;
+}
+.own-steps button:disabled {
+  opacity: 1;
+}
+.coach-way .icon {
+  width: 26px;
+  color: var(--muted);
+}
+.after {
+  padding: 14px 18px;
+}
+.typed label,
+.typed textarea {
+  width: min(100%, 620px);
+}
+.typed textarea {
+  min-height: 84px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 520;
+  line-height: 1.45;
+  word-spacing: 0.18em;
+  resize: vertical;
+}
+.typed [role='status'] {
+  max-width: 62ch;
+  min-height: 1.45em;
+  text-wrap: balance;
+}
+.about-review {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+}
+.about-review h2:not(:first-child) {
+  margin-top: 10px;
+}
+.about-review li {
+  position: relative;
+  padding: 4px 0 4px 16px;
+  color: var(--muted);
+}
+.about-review li b {
+  color: var(--text);
+}
+.about-review li::before {
+  content: '';
+  position: absolute;
+  top: 0.95em;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.problem {
+  padding: 6px 20px 12px;
+  text-align: center;
+}
+
 .coach-empty {
   display: grid;
   justify-items: center;
@@ -2893,6 +3099,9 @@ kbd {
 @media (max-width: 1180px) {
   .coach-view {
     grid-template-columns: minmax(0, 1fr) minmax(330px, 38vw);
+  }
+  .own-steps button {
+    grid-template-columns: 124px minmax(0, 1fr) 22px;
   }
   .coach-steps button {
     grid-template-columns: 124px minmax(0, 1fr) 1.6em;
@@ -3107,6 +3316,9 @@ kbd {
     display: block;
     height: auto;
   }
+  .coach-tabs {
+    border-left: 0;
+  }
   .lesson {
     min-height: 100%;
   }
@@ -3150,7 +3362,7 @@ kbd {
     display: none;
   }
   /* It is done, and the cube needs the room. */
-  .coach-view[data-follows='true'] .scramble {
+  .coach-view:is([data-follows='true'], :has(.review-now)) .scramble {
     display: none;
   }
   .cube-line {

@@ -16,6 +16,7 @@ import { EventIcon } from './Icon';
 import { KnowButton, useChoices } from './Know';
 import { LessonView, ScramblePhase } from './LessonView';
 import { ConnectButton } from './Mode';
+import { OwnSolve } from './OwnSolve';
 import { Scramble } from './Scramble';
 import { Steps, Ways } from './Solution';
 import { useAppState, useCubePresence, useDevicePart } from './useApp';
@@ -108,7 +109,30 @@ function useIsScrambling(app: App, event: CoachEvent, tutor: Tutor) {
   return isUsed && !isTaught && (!isSolved || isMoved);
 }
 
+const TABS = [['learn', 'Show me how'], ['own', 'Check my solve']] as const;
+type Tab = (typeof TABS)[number][0];
+
 function Coach({ app, event }: { app: App; event: CoachEvent }) {
+  const { scramble, goingOver, solves } = useAppState(app);
+  const isAsked = event === '333' && solves.some(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
+  const [tab, setTab] = useState<Tab>(isAsked ? 'own' : 'learn');
+  if (event !== '333') return <Learn app={app} event={event} tabs={null} />;
+  const tabs = (
+    <div className="coach-tabs" role="group" aria-label="What the coach does">
+      {TABS.map(([id, label]) => <button key={id} aria-pressed={id === tab} onClick={() => setTab(id)}>{label}</button>)}
+    </div>
+  );
+  if (tab === 'learn' || !scramble) return <Learn app={app} event={event} tabs={tabs} />;
+  return (
+    <div className="coach-view">
+      {tabs}
+      <OwnSolve key={scramble} app={app} scramble={scramble} line={<CubeLine app={app} event={event} follows={false} isOwn />} onSeeCoach={() => setTab('learn')} />
+    </div>
+  );
+}
+
+/** The coach shows how the scramble is solved. */
+function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactNode }) {
   const tutor = useTutor(app, event);
   const { status, plans, lesson, follows, isOnward, isSolved } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
   /** Somebody goes through the solution although their cube is not scrambled. */
@@ -123,11 +147,14 @@ function Coach({ app, event }: { app: App; event: CoachEvent }) {
   }, [follows]);
   return (
     <div className="coach-view" data-thinking={status === 'thinking'} data-follows={follows}>
+      {tabs}
       <section className="lesson" aria-label="Lesson" ref={top}>
         <Scramble app={app} plain={!isScrambling || help === 'off'} />
         {lesson ? (
           isScrambling ? (
-            <ScramblePhase app={app} tutor={tutor} onLook={() => setLooking(true)} />
+            <ScramblePhase app={app} then="The lesson starts by itself once it is scrambled." fromHere="Teach me from here instead" onFromHere={() => void tutor.startFromCube()}>
+              <button className="quiet" onClick={() => setLooking(true)}>Only look at the solution</button>
+            </ScramblePhase>
           ) : (
             <LessonView app={app} tutor={tutor} lesson={lesson} event={event} key={isOnward ? 'onward' : 'whole'} />
           )
@@ -158,7 +185,7 @@ function Coach({ app, event }: { app: App; event: CoachEvent }) {
 const HELP = [['guide', 'Guide every turn'], ['hint', 'Help when I am stuck'], ['off', 'Leave my cube alone']] as const;
 
 /** What the smart cube has to do with it. */
-function CubeLine({ app, event, follows }: { app: App; event: CoachEvent; follows: boolean }) {
+function CubeLine({ app, event, follows, isOwn = false }: { app: App; event: CoachEvent; follows: boolean; isOwn?: boolean }) {
   const presence = useCubePresence(app);
   const device = useDevicePart(app, (devices) => devices['smart-cube']);
   const { help, spoken } = useChoices();
@@ -174,7 +201,7 @@ function CubeLine({ app, event, follows }: { app: App; event: CoachEvent; follow
           void app.devices.connect('smart-cube');
         }}
       >
-        Connect a smart cube to be guided turn by turn
+        {isOwn ? 'Connect a smart cube, and it writes your moves down' : 'Connect a smart cube to be guided turn by turn'}
       </button>
     );
   } else if (presence === 'missing') {
@@ -182,22 +209,24 @@ function CubeLine({ app, event, follows }: { app: App; event: CoachEvent; follow
       <>
         <ConnectButton app={app} kind="smart-cube">Connect cube</ConnectButton>
         <span className={device.error ? 'error' : 'muted'} role="status">
-          {device.error ?? (device.state === 'connecting' ? device.progress ?? 'Choose it in the browser window' : 'and it is guided turn by turn')}
+          {device.error ?? (device.state === 'connecting' ? device.progress ?? 'Choose it in the browser window' : (isOwn ? 'and it writes your moves down' : 'and it is guided turn by turn'))}
         </span>
       </>
     );
   } else {
-    const words = help === 'off' ? 'Your cube is left alone' : follows ? 'Following your cube' : 'Your cube is connected';
+    const words = isOwn ? 'Your cube is connected' : help === 'off' ? 'Your cube is left alone' : follows ? 'Following your cube' : 'Your cube is connected';
     what = (
       <>
         <span className="dot" data-state={device.state} />
         <span role="status">{device.state === 'reconnecting' ? 'Lost the cube. Turn a face to wake it.' : words}</span>
-        <label className="help-choice">
-          <span className="hidden">When to help</span>
-          <select value={help} onChange={(e) => choose({ help: e.target.value as Choices['help'] })}>
-            {HELP.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-        </label>
+        {!isOwn && (
+          <label className="help-choice">
+            <span className="hidden">When to help</span>
+            <select value={help} onChange={(e) => choose({ help: e.target.value as Choices['help'] })}>
+              {HELP.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+        )}
       </>
     );
   }
@@ -205,7 +234,7 @@ function CubeLine({ app, event, follows }: { app: App; event: CoachEvent; follow
     <div className="cube-line">
       {what}
       <span className="spacer" />
-      <IconButton icon={spoken ? 'sound' : 'silent'} label={spoken ? 'Stop reading the steps out' : 'Read the steps out'} onClick={() => choose({ spoken: !spoken })} />
+      {!isOwn && <IconButton icon={spoken ? 'sound' : 'silent'} label={spoken ? 'Stop reading the steps out' : 'Read the steps out'} onClick={() => choose({ spoken: !spoken })} />}
     </div>
   );
 }

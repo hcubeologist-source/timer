@@ -7,15 +7,15 @@ import { solveTwo, type Wish } from './twoByTwo';
 
 /** How closely to look: at first only enough to tell which colour is worth it. */
 const GLANCE = { crosses: 14, beam: 36 };
-const CLOSE = { crosses: 40, beam: 120 };
+export const CLOSE = { crosses: 40, beam: 120 };
 /** Colours looked at closely, out of those somebody builds on. */
 const COLOURS_KEPT = 2;
 
 /** Somebody who has the cross and only has to turn the cube for the first pair has no cross to do. */
-function tidy(plan: Plan): Plan {
+export function tidy(plan: Plan): Plan {
   const [first, second, ...rest] = plan.steps;
   if (!second || !first.moves.every(isRotation)) return plan;
-  return { ...plan, steps: [{ ...second, moves: [...first.moves, ...second.moves] }, ...rest] };
+  return { ...plan, steps: [{ ...second, moves: [...first.moves, ...second.moves], cost: (first.cost ?? 0) + (second.cost ?? 0) }, ...rest] };
 }
 
 const movesOf = (plan: Plan) => `${plan.hold} ${plan.steps.map(({ moves }) => moves.join(' ')).join(' ')}`;

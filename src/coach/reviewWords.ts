@@ -1,0 +1,128 @@
+import { count } from '../core/count';
+import { countTurns, isRotation } from './cube';
+import type { Grade, Review, ReviewStep } from './review';
+import { COLOURS } from './words';
+
+/* What the coach says about a solve somebody did themselves. */
+
+export const GRADE_NAMES: Record<Grade, string> = {
+  brilliant: 'Brilliant', best: 'Best', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
+};
+/** The signs that go with them in chess, where people know them from. */
+export const GRADE_SIGNS: Record<Grade, string> = { brilliant: '!!', best: '★', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
+const WELL: readonly (Grade | null)[] = ['brilliant', 'best', 'good'];
+export const isWell = ({ grade }: Pick<ReviewStep, 'grade'>) => WELL.includes(grade);
+
+/** A step that leaves this many beats more or less behind than it had to is worth a word. */
+const NOTABLE = 2.5;
+/** Seconds without a turn that are worth a word. */
+const LONG_PAUSE = 1.5;
+
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+const list = (words: readonly string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+const pairName = (faces: readonly number[]) => faces.map((face) => COLOURS[face]).join(' and ');
+
+export function titleOfStep(step: ReviewStep, bottom: number): string {
+  switch (step.id) {
+    case 'cross':
+      return `${capital(COLOURS[bottom])} ${step.pairs.length > 0 ? 'x-cross' : 'cross'}`;
+    case 'pair':
+      return step.pairs.length === 1 ? `${capital(pairName(step.pairs[0]))} pair` : `${count(step.pairs.length, 'pair')} at once`;
+    case 'f2l':
+      return 'First two layers';
+    case 'rest':
+      return 'Not finished';
+    default:
+      return step.id.toUpperCase();
+  }
+}
+/** The same in the middle of a sentence. */
+const named = (step: ReviewStep, bottom: number) => {
+  const title = titleOfStep(step, bottom);
+  return step.id === 'oll' || step.id === 'pll' ? title : `the ${title[0].toLowerCase()}${title.slice(1)}`;
+};
+
+const turnsIn = (moves: readonly string[]) => countTurns(moves);
+const wasted = ({ moves, waste }: Pick<Review, 'moves' | 'waste'>, from: number, to: number) =>
+  waste.filter((own) => own.from >= from && own.from < to).reduce((sum, own) => sum + turnsIn(moves.slice(own.from, own.to)) - own.instead.length, 0);
+/** Turns in the whole solve that were not needed for anything. */
+export const wastedTurns = (review: Pick<Review, 'moves' | 'waste'>) => wasted(review, 0, review.moves.length);
+
+function crossNotes({ turns, shortest = turns, pairs, outlook, grade, best }: ReviewStep): string[] {
+  const notes = [turns <= shortest ? `${count(turns, 'turn')}, the fewest there are.` : `${count(turns, 'turn')}, and ${shortest} would do.`];
+  if (pairs.length > 0) notes.push(`${pairs.length === 1 ? 'A pair' : count(pairs.length, 'pair')} came along with it.`);
+  if (outlook > NOTABLE) notes.push('It left harder pairs than it had to.');
+  else if (outlook < -NOTABLE) notes.push('It set the pairs up well.');
+  if (best && turns <= shortest + 1 && outlook <= NOTABLE && grade !== 'best') notes.push('The turns were awkward ones.');
+  return notes;
+}
+
+function pairNotes({ turns, same, best, rotations, outlook, grade }: ReviewStep): string[] {
+  const notes: string[] = [];
+  if (same) {
+    const fewer = turns - turnsIn(same.moves);
+    notes.push(fewer > 0 ? `This pair goes in with ${count(turnsIn(same.moves), 'turn')} instead of ${turns}.` : 'There is an easier way to put this pair in.');
+  }
+  if (best?.colours) notes.push(`The ${pairName(best.colours)} pair was easier from here.`);
+  if (rotations > 0 && !isWell({ grade })) notes.push(rotations === 1 ? 'The whole cube was turned on the way.' : `The whole cube was turned ${rotations} times on the way.`);
+  if (outlook > NOTABLE) notes.push('It left the next pieces in worse places.');
+  else if (outlook < -NOTABLE) notes.push('It set up what comes next well.');
+  if (notes.length === 0) notes.push(grade === 'brilliant' ? 'Better than what the coach had found.' : grade === 'best' ? 'There was nothing easier.' : 'Close to the best there was.');
+  return notes;
+}
+
+function topNotes({ looks = 1, best, caseName, grade }: ReviewStep): string[] {
+  if (!best) return [grade === 'brilliant' ? 'Easier than the algorithm the coach knows.' : looks > 1 ? `Done in ${looks} algorithms, which is fine here.` : 'The right algorithm, in one go.'];
+  if (looks > 1) return [`It took ${looks} algorithms. ${caseName ? 'One is enough for this case.' : 'There is a shorter way.'}`];
+  return ['There is an easier algorithm for this case.'];
+}
+
+/** What there is to say about a step, most important first. */
+export function notesOf(step: ReviewStep, review: Review): string[] {
+  const { id, from, to, turns, pause = 0, coachTurns = 0 } = step;
+  if (step.isSkipped) return [];
+  const notes =
+    id === 'cross' ? crossNotes(step)
+    : id === 'pair' ? pairNotes(step)
+    : id === 'f2l' ? [`Corners first and then edges took ${count(turns, 'turn')}. Putting them in as pairs takes about ${coachTurns}.`]
+    : id === 'rest' ? [turns > 0 ? 'These turns did not finish a step.' : 'This is as far as it goes.', 'The coach shows what comes next.']
+    : topNotes(step);
+  const idle = id === 'rest' ? 0 : wasted(review, from, to);
+  if (idle > 0) notes.push(`${count(idle, 'turn')} in it did nothing.`);
+  if (pause >= LONG_PAUSE) notes.push(`${pause.toFixed(1)} seconds went by before it.`);
+  return notes;
+}
+
+const VERDICTS: readonly [number, string][] = [[95, 'Excellent'], [87, 'Very good'], [76, 'Good'], [60, 'Getting there'], [0, 'A lot to gain']];
+export const verdictOf = (accuracy: number) => VERDICTS.find(([least]) => accuracy >= least)![1];
+
+/** The step where the most is to be gained, if there is much at all. */
+export const worstOf = ({ steps }: Pick<Review, 'steps'>): ReviewStep | undefined =>
+  steps.filter((step) => step.grade && !isWell(step)).sort((a, b) => b.lost - a.lost)[0];
+
+/** The whole solve in a few sentences: what was good first. */
+export function summaryOf(review: Review): string[] {
+  const { steps, bottom, isSolved, lacks } = review;
+  const done = steps.filter(({ grade }) => grade);
+  const well = done.filter(isWell);
+  const lines: string[] = [];
+  if (!isSolved && lacks) lines.push(`One turn is missing at the end: ${lacks}.`);
+  else if (!isSolved) lines.push(done.length > 0 ? `It is good up to ${named(done.at(-1)!, bottom)}, and not solved yet.` : 'It is not solved yet.');
+  if (well.length > 0) lines.push(well.length === done.length ? 'Every step was good.' : `Done well: ${list(well.map((step) => named(step, bottom)))}.`);
+  const worst = worstOf(review);
+  if (worst) lines.push(`Work on ${named(worst, bottom)} first. ${notesOf(worst, review)[0]}`);
+  const idle = wastedTurns(review);
+  if (idle > 0) lines.push(`${count(idle, 'turn')} did nothing.`);
+  return lines;
+}
+
+/** Why there are no steps to go through. */
+export function whyNoSteps({ method, isSolved, moves }: Review): string {
+  if (method === 'roux' || method === 'zz') return `This was solved with ${method === 'roux' ? 'Roux' : 'ZZ'}. The coach only goes over cross, pairs and last layer so far, but it can tell which turns did nothing.`;
+  if (isSolved) return 'It is solved, but not by a cross, pairs and the last layer, so there are no steps to go over.';
+  return moves.every(isRotation) ? 'There are no turns in it.' : 'There is no cross in it yet, so there is nothing to go over. Look at the scramble and the way you held the cube.';
+}
+
+/** How the cube was taken for a solve typed without saying so. */
+export const takenAs = (taken: readonly string[], cube: ArrayLike<number>) =>
+  `Your moves fit a cube held with ${COLOURS[cube[4]]} on top and ${COLOURS[cube[22]]} in front, so ${taken.join(' ')} comes first.`;

@@ -142,6 +142,20 @@ describe('CubeTracker', () => {
     expect(solved).toHaveLength(1);
   });
 
+  it('gives what was done so far when somebody stops in the middle', () => {
+    tracker.setScramble("R U2 F'");
+    expect(tracker.leave()).toBeNull();
+    play("R U U F'", 0);
+    expect(tracker.leave()).toBeNull();
+    play("F U'", 1000);
+    expect(status.stage).toBe('solving');
+    const { facelets } = tracker;
+    expect(tracker.leave()).toEqual({ turns: "F@0 U'@100", end: facelets });
+    expect(status.stage).toBe('scrambling');
+    play("U' R'", 2000);
+    expect(solved).toEqual([]);
+  });
+
   describe('when the connection is lost and found again', () => {
     beforeEach(() => {
       tracker.setScramble("R U2 F'");

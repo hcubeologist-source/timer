@@ -25,10 +25,10 @@ const onFace = (places: number[], face: number) => places.find((place) => Math.f
 const ALL = [0, 1, 2, 3];
 
 /** Slots in the order a turn of the cube about y takes them. */
-const SLOT_FACES = [[F, R], [F, L], [B, L], [B, R]];
+export const SLOT_FACES = [[F, R], [F, L], [B, L], [B, R]];
 const SLOT_NAMES = ['front right', 'front left', 'back left', 'back right'];
 /** One sticker of the corner and one of the edge tell where both are and how they are twisted. */
-const SLOTS = SLOT_FACES.map(([a, b]) => ({ corner: onFace(pieceAt(D, a, b), D), edge: onFace(pieceAt(a, b), a) }));
+export const SLOTS = SLOT_FACES.map(([a, b]) => ({ corner: onFace(pieceAt(D, a, b), D), edge: onFace(pieceAt(a, b), a) }));
 const CROSS = [F, R, B, L].map((side) => onFace(pieceAt(D, side), D));
 
 /** Which slot a place lies in, or -1. */
@@ -36,10 +36,10 @@ const slotAt = SAME_PIECE.map((places) =>
   SLOTS.findIndex(({ corner, edge }) => places.includes(corner) || places.includes(edge)),
 );
 
-const hasCross = (cube: Cube) => CROSS.every((place) => cube[place] === place);
+export const hasCross = (cube: Cube) => CROSS.every((place) => cube[place] === place);
 const hasPair = (cube: Cube, slot: number) =>
   cube[SLOTS[slot].corner] === SLOTS[slot].corner && cube[SLOTS[slot].edge] === SLOTS[slot].edge;
-const openSlots = (cube: Cube) => ALL.filter((slot) => !hasPair(cube, slot));
+export const openSlots = (cube: Cube) => ALL.filter((slot) => !hasPair(cube, slot));
 
 const AUF = ['', 'U', 'U2', "U'"];
 const AUF_MOVES = AUF.map((name) => (name ? moveOf(name) : HOME));
@@ -56,7 +56,7 @@ interface Way {
   set?: SetId;
   name?: string;
 }
-const toil = (moves: readonly string[]) => effort(moves) + dislike(moves);
+export const toil = (moves: readonly string[]) => effort(moves) + dislike(moves);
 const wayOf = (moves: string[], slot = -1, does = movesOf(moves)): Way =>
   ({ moves, does, slot, beats: toil(moves), turns: countTurns(moves) });
 
@@ -155,7 +155,7 @@ const LOOKS = {
 };
 type Look = keyof typeof LOOKS;
 /** Whether there is nothing left to do for it. The sides say something about a face that is not flat yet, not here. */
-const isLook = (cube: Cube, look: 'edges' | 'flat') =>
+export const isLook = (cube: Cube, look: 'edges' | 'flat') =>
   (look === 'edges' ? TOP_EDGES : TOP_FACE).every((place) => isTop(cube[place]));
 
 function topWays(set: Exclude<SetId, 'xcross' | 'ortega' | 'tcll'>, look: Look, wanted: (name: string) => boolean = () => true) {
@@ -326,8 +326,11 @@ const rough = (moves: readonly string[]) => moves.reduce((sum, name) => sum + RO
 /** What a pair still missing is likely to cost, so that a cross that brings one along is judged fairly. */
 const PAIR_BEATS = 10.5;
 const PAIR_TURNS = 7.2;
+/** What planning a cross takes. */
+export const crossLook = (turns: number, extra: number, sets: ReadonlySet<SetId>) =>
+  turns * PLAN_TURN + Math.max(0, extra) * PLAN_PAIR[sets.has('xcross') ? 'practised' : 'new'];
 /** Turning the whole cube about y before a pair. */
-const SPIN_BEATS = 1.4 + LOST_SIGHT;
+export const SPIN_BEATS = 1.4 + LOST_SIGHT;
 
 interface Route {
   cube: Cube;
@@ -376,7 +379,7 @@ const spotOf = (place: number): Spot => {
   return { where: `${layer} ${side.filter(Boolean).join(' ')}`, hidden: isHidden(place) };
 };
 
-export function solveCfop(search: Search): Plan | null {
+function searcher(search: Search) {
   const { bottom, sets, unknown, style } = search;
   const knows = (way: Way | undefined): way is Way =>
     way !== undefined && !(way.set && way.name && unknown.has(caseId(way.set as 'pbl', way.name)));
@@ -413,11 +416,12 @@ export function solveCfop(search: Search): Plan | null {
     const routes = options.slice(0, search.crosses * 4).map(({ moves, cube, extra, spin }): Route => {
       const whole = isHeld && spin ? [SPIN_NAMES[spin], ...moves] : moves;
       const facts: Facts = { shortest, extra };
-      const step: PlanStep = { id: 'cross', part: 0, name: extra > 0 ? 'X-cross' : 'Cross', moves: whole, facts };
+      const beats = toil(whole) + crossLook(moves.length, extra, sets);
+      const step: PlanStep = { id: 'cross', part: 0, name: extra > 0 ? 'X-cross' : 'Cross', moves: whole, facts, cost: beats };
       return {
         cube: spin ? heldAs(cube, SPINS[spin]) : cube,
         spin,
-        beats: toil(whole) + moves.length * PLAN_TURN + Math.max(0, extra) * PLAN_PAIR[wantsPairs ? 'practised' : 'new'],
+        beats,
         turns: moves.length,
         step: whole.length > 0 ? step : undefined,
       };
@@ -498,7 +502,7 @@ export function solveCfop(search: Search): Plan | null {
       step: {
         id: 'pair', part: 1, name: 'Pair', moves, set: way.set, caseName: name,
         caseId: name && caseId((way.set as 'wv') ?? 'f2l', name),
-        colours: slotColours(way.slot, total),
+        colours: slotColours(way.slot, total), cost: beats - from.beats,
         facts: {
           corner: spotOf(corner), edge: spotOf(edge), slot: SLOT_NAMES[way.slot],
           stuck: out !== undefined || from.lead !== undefined, skips: way.set && isLook(cube, 'flat') ? 'oll' : undefined,
@@ -515,127 +519,147 @@ export function solveCfop(search: Search): Plan | null {
       })),
     );
 
-  let routes = beginnings();
-  for (let open = 3; open >= 0; open--) {
-    for (let tries = 0; tries < 3; tries++) {
-      const ready = routes.filter((route) => openSlots(route.cube).length <= open);
-      const options = routes.filter((route) => !ready.includes(route)).flatMap(optionsFor);
-      if (ready.length === 0 && options.length === 0) {
-        routes = routes.slice(0, 12).flatMap(opened);
-        continue;
-      }
-      options.sort((a, b) => a.price - b.price);
-      const next: { route: Route; price: number }[] = ready.map((route) => ({ route, price: worth(route, openSlots(route.cube).length) }));
-      const known = new Set<number>();
-      // The last look at the top is quick, and what is there differs a lot, so more are kept for it.
-      const most = open === 0 ? search.beam * 2 : search.beam;
-      let kept = 0;
-      for (const option of options) {
-        const { from, spin, way, out } = option;
-        let cube = spin ? heldAs(from.cube, SPINS[spin]) : from.cube;
-        if (out) cube = after(cube, out.does);
-        cube = after(cube, way.does);
-        const key = hash(cube);
-        if (known.has(key)) continue;
-        known.add(key);
-        const route = take(option, cube);
-        next.push({ route, price: worth(route, openSlots(cube).length) });
-        if (++kept === most) break;
-      }
-      routes = next.sort((a, b) => a.price - b.price).slice(0, most).map(({ route }) => route);
-      break;
+  /** The easiest way to add each pair, for somebody whose cross is done. */
+  const pairs = (): PlanStep[] => {
+    const best = new Map<string, Option>();
+    for (const option of optionsFor({ cube: start, spin: 0, beats: 0, turns: 0 })) {
+      const key = slotColours(option.way.slot, option.spin).toSorted().join();
+      if (option.beats < (best.get(key)?.beats ?? Infinity)) best.set(key, option);
     }
-  }
+    return [...best.values()].map((option) => {
+      let cube = option.spin ? heldAs(start, SPINS[option.spin]) : start;
+      if (option.out) cube = after(cube, option.out.does);
+      return take(option, after(cube, option.way.does)).step!;
+    });
+  };
 
-  /* The last layer */
+  const solve = (): Plan | null => {
+    let routes = beginnings();
+    for (let open = 3; open >= 0; open--) {
+      for (let tries = 0; tries < 3; tries++) {
+        const ready = routes.filter((route) => openSlots(route.cube).length <= open);
+        const options = routes.filter((route) => !ready.includes(route)).flatMap(optionsFor);
+        if (ready.length === 0 && options.length === 0) {
+          routes = routes.slice(0, 12).flatMap(opened);
+          continue;
+        }
+        options.sort((a, b) => a.price - b.price);
+        const next: { route: Route; price: number }[] = ready.map((route) => ({ route, price: worth(route, openSlots(route.cube).length) }));
+        const known = new Set<number>();
+        // The last look at the top is quick, and what is there differs a lot, so more are kept for it.
+        const most = open === 0 ? search.beam * 2 : search.beam;
+        let kept = 0;
+        for (const option of options) {
+          const { from, spin, way, out } = option;
+          let cube = spin ? heldAs(from.cube, SPINS[spin]) : from.cube;
+          if (out) cube = after(cube, out.does);
+          cube = after(cube, way.does);
+          const key = hash(cube);
+          if (known.has(key)) continue;
+          known.add(key);
+          const route = take(option, cube);
+          next.push({ route, price: worth(route, openSlots(cube).length) });
+          if (++kept === most) break;
+        }
+        routes = next.sort((a, b) => a.price - b.price).slice(0, most).map(({ route }) => route);
+        break;
+      }
+    }
 
-  interface End {
-    beats: number;
-    turns: number;
-    steps: PlanStep[];
-    cube: Cube;
-  }
-  const add = (end: End, way: Way | undefined, id: PlanStep['id'], name: string, look?: number): End[] => {
-    if (!knows(way)) return [];
-    if (way.moves.length === 0) return [{ ...end, cube: after(end.cube, way.does), beats: end.beats + LOOK_SKIP }];
-    const step: PlanStep = {
-      id: way.name ? id : 'pll', part: id === 'pll' ? 3 : 2, name: way.name ? name : 'Line up', set: way.name ? way.set : undefined, caseName: way.name,
-      caseId: way.name && caseId(way.set as 'coll', way.name), moves: way.moves, facts: {},
+    /* The last layer */
+
+    interface End {
+      beats: number;
+      turns: number;
+      steps: PlanStep[];
+      cube: Cube;
+    }
+    const add = (end: End, way: Way | undefined, id: PlanStep['id'], name: string, look?: number): End[] => {
+      if (!knows(way)) return [];
+      if (way.moves.length === 0) return [{ ...end, cube: after(end.cube, way.does), beats: end.beats + LOOK_SKIP }];
+      const step: PlanStep = {
+        id: way.name ? id : 'pll', part: id === 'pll' ? 3 : 2, name: way.name ? name : 'Line up', set: way.name ? way.set : undefined, caseName: way.name,
+        caseId: way.name && caseId(way.set as 'coll', way.name), moves: way.moves, facts: {},
+        cost: way.beats + (way.name ? (look ?? LOOK[way.set!]!) : LOOK_SKIP),
+      };
+      return [{ cube: after(end.cube, way.does), beats: end.beats + step.cost!, turns: end.turns + way.turns, steps: [...end.steps, step] }];
     };
-    return [{
-      cube: after(end.cube, way.does), beats: end.beats + way.beats + (way.name ? (look ?? LOOK[way.set!]!) : LOOK_SKIP), turns: end.turns + way.turns, steps: [...end.steps, step],
-    }];
-  };
-  /** One of the two looks everybody has, or more of it for somebody who does not know the case. */
-  const detours = new Map<string, Way[] | null>();
-  const addBasic = (end: End, of: 'edges' | 'corners' | 'place' | 'cycle', id: PlanStep['id'], name: string): End[] => {
-    const table = TOP[of]();
-    const look = ({ edges: 'edges', corners: 'flat', place: 'corners', cycle: 'done' } as const)[of];
-    const key = LOOKS[look](end.cube);
-    const way = table.get(key);
-    if (!way || knows(way)) return add(end, way, id, name);
-    const place = `${of} ${key}`;
-    if (!detours.has(place)) {
-      detours.set(place, around(end.cube, table, look, [...new Set(table.values())].filter((other) => other.name && knows(other))));
-    }
-    const detour = detours.get(place);
-    if (!detour) return [];
-    const all = detour.reduce<End[]>((ends, other) => ends.flatMap((at) => add(at, other, id, name)), [end]);
-    // The sides may still have to be lined up.
-    return of === 'cycle' ? all.flatMap((at) => add(at, table.get(LOOKS.done(at.cube)), id, name)) : all;
-  };
-  const twoLooks = (end: End): End[] =>
-    addBasic(end, 'place', 'pll', 'PLL corners').flatMap((next) => addBasic(next, 'cycle', 'pll', 'PLL edges'));
-  const ends = (route: Route): End[] => {
-    const end: End = { cube: route.cube, beats: route.beats, turns: route.turns, steps: [] };
-    const all: End[] = [];
-    const flat = isLook(end.cube, 'flat');
-    const oriented = isLook(end.cube, 'edges');
-    const flattened: End[] = flat ? [{ ...end, beats: end.beats + LOOK_SKIP }] : [];
-    if (!flat) {
-      if (sets.has('full-oll')) flattened.push(...add(end, TOP.oll().get(LOOKS.flat(end.cube)), 'oll', 'OLL'));
-      // Whoever knows the case in one look has no use for two.
-      const crossed = flattened.length > 0 ? [] : oriented ? [end] : addBasic(end, 'edges', 'oll', 'OLL edges');
-      for (const next of crossed) {
-        if (isLook(next.cube, 'flat')) flattened.push(next);
-        else flattened.push(...addBasic(next, 'corners', 'oll', 'OLL corners'));
+    /** One of the two looks everybody has, or more of it for somebody who does not know the case. */
+    const detours = new Map<string, Way[] | null>();
+    const addBasic = (end: End, of: 'edges' | 'corners' | 'place' | 'cycle', id: PlanStep['id'], name: string): End[] => {
+      const table = TOP[of]();
+      const look = ({ edges: 'edges', corners: 'flat', place: 'corners', cycle: 'done' } as const)[of];
+      const key = LOOKS[look](end.cube);
+      const way = table.get(key);
+      if (!way || knows(way)) return add(end, way, id, name);
+      const place = `${of} ${key}`;
+      if (!detours.has(place)) {
+        detours.set(place, around(end.cube, table, look, [...new Set(table.values())].filter((other) => other.name && knows(other))));
       }
-    }
-    for (const next of flattened) {
-      const placed = sets.has('full-pll') ? add(next, TOP.pll().get(LOOKS.done(next.cube)), 'pll', 'PLL') : [];
-      all.push(...(placed.length > 0 ? placed : twoLooks(next)));
-    }
-    if (oriented && !flat) {
-      if (sets.has('zbll')) all.push(...add(end, TOP.zbll().get(LOOKS.done(end.cube)), 'll', 'ZBLL'));
-      if (sets.has('coll')) {
-        for (const next of add(end, TOP.coll().get(LOOKS.corners(end.cube)), 'oll', 'COLL')) {
-          all.push(...addBasic(next, 'cycle', 'pll', 'PLL'));
+      const detour = detours.get(place);
+      if (!detour) return [];
+      const all = detour.reduce<End[]>((ends, other) => ends.flatMap((at) => add(at, other, id, name)), [end]);
+      // The sides may still have to be lined up.
+      return of === 'cycle' ? all.flatMap((at) => add(at, table.get(LOOKS.done(at.cube)), id, name)) : all;
+    };
+    const twoLooks = (end: End): End[] =>
+      addBasic(end, 'place', 'pll', 'PLL corners').flatMap((next) => addBasic(next, 'cycle', 'pll', 'PLL edges'));
+    const ends = (route: Route): End[] => {
+      const end: End = { cube: route.cube, beats: route.beats, turns: route.turns, steps: [] };
+      const all: End[] = [];
+      const flat = isLook(end.cube, 'flat');
+      const oriented = isLook(end.cube, 'edges');
+      const flattened: End[] = flat ? [{ ...end, beats: end.beats + LOOK_SKIP }] : [];
+      if (!flat) {
+        if (sets.has('full-oll')) flattened.push(...add(end, TOP.oll().get(LOOKS.flat(end.cube)), 'oll', 'OLL'));
+        // Whoever knows the case in one look has no use for two.
+        const crossed = flattened.length > 0 ? [] : oriented ? [end] : addBasic(end, 'edges', 'oll', 'OLL edges');
+        for (const next of crossed) {
+          if (isLook(next.cube, 'flat')) flattened.push(next);
+          else flattened.push(...addBasic(next, 'corners', 'oll', 'OLL corners'));
         }
       }
-    }
-    return all;
-  };
+      for (const next of flattened) {
+        const placed = sets.has('full-pll') ? add(next, TOP.pll().get(LOOKS.done(next.cube)), 'pll', 'PLL') : [];
+        all.push(...(placed.length > 0 ? placed : twoLooks(next)));
+      }
+      if (oriented && !flat) {
+        if (sets.has('zbll')) all.push(...add(end, TOP.zbll().get(LOOKS.done(end.cube)), 'll', 'ZBLL'));
+        if (sets.has('coll')) {
+          for (const next of add(end, TOP.coll().get(LOOKS.corners(end.cube)), 'oll', 'COLL')) {
+            all.push(...addBasic(next, 'cycle', 'pll', 'PLL'));
+          }
+        }
+      }
+      return all;
+    };
 
-  let best: { route: Route; end: End; price: number } | undefined;
-  for (const route of routes) {
-    if (openSlots(route.cube).length > 0 || !hasCross(route.cube)) continue;
-    for (const end of ends(route)) {
-      const price = style === 'short' ? priceOf(style, end.beats, end.turns) : route.beats + LUCK * (end.beats - route.beats);
-      if (!best || price < best.price) best = { route, end, price };
+    let best: { route: Route; end: End; price: number } | undefined;
+    for (const route of routes) {
+      if (openSlots(route.cube).length > 0 || !hasCross(route.cube)) continue;
+      for (const end of ends(route)) {
+        const price = style === 'short' ? priceOf(style, end.beats, end.turns) : route.beats + LUCK * (end.beats - route.beats);
+        if (!best || price < best.price) best = { route, end, price };
+      }
     }
-  }
-  if (!best) return null;
+    if (!best) return null;
 
-  let steps = [...best.end.steps];
-  for (let route: Route | undefined = best.route; route; route = route.before) if (route.step) steps.unshift(route.step);
-  // Whoever wants few turns also wants those saved that two steps share. It blurs where a step ends.
-  if (style === 'short') steps = withoutSeams(steps);
-  let first: Route = best.route;
-  while (first.before) first = first.before;
-  return {
-    style, bottom, hold: isHeld ? firstHold : spunHold(firstHold, first.spin), steps, fresh: [], ...totals(steps), price: best.price,
+    let steps = [...best.end.steps];
+    for (let route: Route | undefined = best.route; route; route = route.before) if (route.step) steps.unshift(route.step);
+    // Whoever wants few turns also wants those saved that two steps share. It blurs where a step ends.
+    if (style === 'short') steps = withoutSeams(steps);
+    let first: Route = best.route;
+    while (first.before) first = first.before;
+    return {
+      style, bottom, hold: isHeld ? firstHold : spunHold(firstHold, first.spin), steps, fresh: [], ...totals(steps), price: best.price,
+    };
   };
+  return { solve, pairs };
 }
+
+export const solveCfop = (search: Search): Plan | null => searcher(search).solve();
+/** The easiest way to each pair that can be added next. The cross is done, and `hold` has it underneath. */
+export const pairsFrom = (search: Search): PlanStep[] => searcher(search).pairs();
 
 /** Where each place comes to lie when the cube is turned so that a slot is in front on the right. */
 const SPINS_TO_FRONT = ALL.map((slot) => undone(SPINS[(4 - slot) % 4]));

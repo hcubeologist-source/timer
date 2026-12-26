@@ -40,6 +40,8 @@ export type Dialog =
 
 export interface AppState {
   view: View;
+  /** The solve that the coach is to go over, once its scramble is on screen. */
+  goingOver: string | null;
   event: EventId;
   sessionId: string;
   sessions: Session[];
@@ -112,6 +114,7 @@ export class App {
     const event = isEvent(savedEvent) ? savedEvent : '333';
     this.state = new LiveState<AppState>({
       view: viewInAddress(),
+      goingOver: null,
       event,
       sessionId: this.openSessions[event] ?? event,
       sessions: [],
@@ -207,7 +210,7 @@ export class App {
   async start() {
     this.followMode();
     addEventListener('hashchange', () => this.show(viewInAddress()));
-    this.devices.tracker.watchOnly(this.state.get().view === 'coach');
+    this.devices.watchOnly(this.state.get().view === 'coach');
     try {
       const { solves, sessions } = await this.store.all();
       // A solve may already have finished while the saved ones were loading.
@@ -268,7 +271,7 @@ export class App {
   private show(view: View) {
     if (view === 'coach') this.engine.cancel();
     this.state.set({ view });
-    this.devices.tracker.watchOnly(view === 'coach');
+    this.devices.watchOnly(view === 'coach');
   }
 
   open(dialog: Dialog | null) {
@@ -401,7 +404,7 @@ export class App {
         this.trail = [...this.trail.slice(0, this.trailAt + 1), solve.scramble, ...this.trail.slice(this.trailAt + 1)].slice(-100);
         this.showScramble(this.trail.indexOf(solve.scramble, Math.min(this.trailAt, this.trail.length - 1)));
       }
-      this.state.set({ dialog: null });
+      this.state.set({ dialog: null, goingOver: solve.id });
     }
     this.go('coach');
   }

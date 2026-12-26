@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import type { App } from '../app';
 import { choices, choose } from '../coach/choices';
 import { countTurns } from '../coach/cube';
@@ -9,17 +9,15 @@ import { FEW_WRONG, type Tutor } from '../coach/tutor';
 import { caseNameOf, describe, hintFor, reasonOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
 import { applyTurn, HOLDS, SOLVED } from '../core/cube3';
-import { IconButton } from './Controls';
 import { HoldCard } from './HoldCard';
 import { Icon } from './Icon';
 import { useChoices } from './Know';
 import { LessonCube } from './LessonCube';
 import { LiveCube } from './LiveCube';
+import { Described, Moves } from './MoveLine';
 import { coveredTitle, Piece } from './Solution';
 import { useDevicePart } from './useApp';
-
-/** Between two moves while a step plays, in milliseconds. */
-const PLAY_MS = 850;
+import { useWalk } from './useWalk';
 
 export function useLesson(tutor: Tutor, lesson: Lesson) {
   const { shown } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
@@ -27,8 +25,19 @@ export function useLesson(tutor: Tutor, lesson: Lesson) {
   return { ...progress, shown };
 }
 
+interface ScrambleProps {
+  app: App;
+  /** What happens once it is scrambled. */
+  then: string;
+  /** For a cube that is somewhere else: goes on without the scramble. */
+  onFromHere: () => void;
+  fromHere: string;
+  /** Another thing to do instead. */
+  children: ReactNode;
+}
+
 /** A smart cube is to be scrambled first, from however it is. */
-export function ScramblePhase({ app, tutor, onLook }: { app: App; tutor: Tutor; onLook: () => void }) {
+export function ScramblePhase({ app, then, onFromHere, fromHere, children }: ScrambleProps) {
   const { scramble } = app.state.get();
   const { stage, done, undo, way } = useDevicePart(app, (devices) => devices.cube);
   const held = HOLDS[holdWith(app.devices.tracker.held)].turns.reduce(applyTurn, SOLVED);
@@ -54,15 +63,14 @@ export function ScramblePhase({ app, tutor, onLook }: { app: App; tutor: Tutor; 
             <p className="muted" role="status">Hold it still for a moment.</p>
           )}
         </div>
-        <p className="reason">The lesson starts by itself once it is scrambled.</p>
+        <p className="reason">{then}</p>
         <div className="row">
-          {isElsewhere && (
+          {isElsewhere ? (
             <>
-              <button onClick={() => void tutor.startFromCube()}>Teach me from here instead</button>
+              <button onClick={onFromHere}>{fromHere}</button>
               <button className="quiet" onClick={() => app.cubeIsSolved()}>My cube is solved</button>
             </>
-          )}
-          {!isElsewhere && <button className="quiet" onClick={onLook}>Only look at the solution</button>}
+          ) : children}
         </div>
       </div>
     </>
@@ -73,48 +81,13 @@ export function LessonView({ app, tutor, lesson, event }: { app: App; tutor: Tut
   const { done, undo, shown, step: now } = useLesson(tutor, lesson);
   const { follows, isSolved } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
   const { help } = useChoices();
-  const [playing, setPlaying] = useState(false);
   const { plan, moves, steps, starts, isOver } = lesson;
   const step = steps[Math.min(now, steps.length - 1)];
   const much = shown[now] ?? 2;
   const end = starts[now + 1] ?? moves.length;
   const isStepDone = done === end;
 
-  useEffect(() => setPlaying(false), [lesson, now]);
-  useEffect(() => {
-    if (!playing) return;
-    if (done >= end) return setPlaying(false);
-    const timer = setTimeout(() => tutor.goTo(done + 1), PLAY_MS);
-    return () => clearTimeout(timer);
-  }, [playing, done, end, tutor]);
-
-  const go = useCallback((by: 1 | -1) => {
-    setPlaying(false);
-    tutor.goTo(lesson.state.get().done + by);
-  }, [tutor, lesson]);
-  const play = useCallback(() => {
-    if (lesson.isOver) return;
-    const { done: at, step } = lesson.state.get();
-    if (playing) return setPlaying(false);
-    // The first turn comes at once. A step that is done is played again.
-    tutor.goTo(at === lesson.starts[step + 1] ? lesson.starts[step] : at + 1, step);
-    setPlaying(true);
-  }, [tutor, lesson, playing]);
-
-  useEffect(() => {
-    if (follows) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
-      if (target.closest('input, textarea, select, summary') || ([' ', 'Enter'].includes(event.key) && target.closest('button, a'))) return;
-      const action = { ' ': play, Enter: () => tutor.next(), ArrowRight: () => go(1), ArrowLeft: () => go(-1) }[event.key];
-      if (!action) return;
-      event.preventDefault();
-      action();
-    };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [play, go, tutor, follows]);
+  const { playing, play, go } = useWalk(lesson, tutor, { done, step: now }, follows);
 
   const name = much > 0 ? caseNameOf(step) : undefined;
   const canForget = much === 2 && step.caseId && step.set && !basics(event).includes(step.set);
@@ -148,22 +121,8 @@ export function LessonView({ app, tutor, lesson, event }: { app: App; tutor: Tut
                 <Undo undo={undo} tutor={tutor} isGuided={help === 'guide'} />
               ) : much === 2 ? (
                 <>
-                  <p className="moves">
-                    {step.moves.map((move, i) => {
-                      const at = starts[now] + i;
-                      const state = at < done ? 'done' : at === done ? 'next' : undefined;
-                      return follows ? (
-                        <span key={i} className="move" data-state={state}>{move}</span>
-                      ) : (
-                        <button key={i} className="move" data-state={state} onClick={() => tutor.goTo(at, now)}>{move}</button>
-                      );
-                    })}
-                  </p>
-                  <div className="described">
-                    {!follows && <IconButton icon="previous" label="One turn back" disabled={done === starts[now]} onClick={() => go(-1)} />}
-                    <span role="status">{next ? describe(next) : 'Done'}</span>
-                    {!follows && <IconButton icon="next" label="One turn on" disabled={isStepDone} onClick={() => go(1)} />}
-                  </div>
+                  <Moves moves={step.moves} start={starts[now]} done={done} onPick={follows ? undefined : (at) => tutor.goTo(at, now)} />
+                  <Described next={next} isStart={done === starts[now]} onGo={follows ? undefined : go} />
                 </>
               ) : (
                 <div className="row">

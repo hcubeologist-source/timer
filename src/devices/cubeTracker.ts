@@ -454,6 +454,15 @@ export class CubeTracker {
     this.handlers.onClaim(this.correction && claim);
   }
 
+  /** Somebody stops in the middle of a solve. Gives what they did so far, or null if some of the turns are missing. */
+  leave(): { turns: string; end: string } | null {
+    if (!this.isOpen) return null;
+    const { turns, end } = this.record();
+    const isWhole = turns.length > 0 && end === this.facelets;
+    this.reset();
+    return isWhole ? { turns: writeTurns(turns), end } : null;
+  }
+
   /** Gives up on the current solve. */
   reset() {
     // Still scrambled as before a timer started, which is no news.

@@ -1,5 +1,6 @@
+import type { Asked } from './ask';
 import { answer } from './coach';
-import type { Question } from './plan';
+import { review } from './review';
 
-onmessage = ({ data: { id, question } }: MessageEvent<{ id: number; question: Question }>) =>
-  postMessage({ id, answer: answer(question) });
+onmessage = ({ data }: MessageEvent<Asked>) =>
+  postMessage({ id: data.id, answer: data.what === 'solve' ? answer(data.question) : review(data.question) });
