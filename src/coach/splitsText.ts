@@ -5,7 +5,7 @@ import type { Plan, PlanStep } from './plan';
 import { afterMoves, holdsOf } from './positions';
 import type { Review } from './review';
 import { titleOfStep } from './reviewWords';
-import type { CoachEvent } from './sets';
+import type { CoachEvent, SetId } from './sets';
 import { SCRAMBLED } from './tutor';
 import { ALL, crossOf, joinedEdges, paritiesOf, wholeCentres } from './whole4';
 import { COLOURS, titleOf } from './words';
@@ -37,6 +37,9 @@ function counter() {
   };
 }
 
+/** The list a last pair is from, if it does something for the top too. */
+const listed = (set?: SetId) => (set && ['wv', 'sv', 'vls', 'zbls'].includes(set) ? `, ${set.toUpperCase()}` : '');
+
 function noteOf(step: PlanStep, plan: Pick<Plan, 'bottom'>, pairs: (n: number) => string): string {
   switch (step.id) {
     case 'hold':
@@ -45,7 +48,7 @@ function noteOf(step: PlanStep, plan: Pick<Plan, 'bottom'>, pairs: (n: number) =
       if (step.facts.extra) pairs(step.facts.extra);
       return small(titleOf(step, plan));
     case 'pair':
-      return `${pairs(1)} pair`;
+      return `${pairs(1)} pair${listed(step.set)}`;
     case 'centre':
       return step.pieces!.flat().map((face) => COLOURS[face]).join('/');
     case 'cross-edge':
@@ -152,7 +155,7 @@ export function splitsOfReview(event: CoachEvent, { steps, moves, bottom, isSolv
     }
     if (step.id === 'cross' && step.pairs.length > 0) pairs(step.pairs.length);
     const n = Math.max(1, step.pairs.length);
-    add(step.id === 'pair' ? `${pairs(n)} pair${n > 1 ? 's' : ''}` : step.id === 'f2l' ? 'F2L' : small(title));
+    add(step.id === 'pair' ? `${pairs(n)} pair${n > 1 ? 's' : ''}${listed(step.set)}` : step.id === 'f2l' ? 'F2L' : small(title));
   }
   return lines;
 }

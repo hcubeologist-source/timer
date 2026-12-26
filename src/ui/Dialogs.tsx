@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { App, Dialog } from '../app';
-import { isCoachEvent } from '../coach/sets';
+import { COACH_EVENTS, isCoachEvent } from '../coach/sets';
 import { averageText, droppedSolves } from '../core/averageText';
 import { count } from '../core/count';
 import { EVENT_IDS, eventInfo, EVENTS, shortName, type EventId } from '../core/events';
@@ -82,7 +82,8 @@ function Content({ app, dialog }: { app: App; dialog: Dialog }) {
 }
 
 function EventPicker({ app }: { app: App }) {
-  const { event } = useAppState(app);
+  const { event, view } = useAppState(app);
+  const events = view === 'coach' ? COACH_EVENTS : EVENT_IDS;
   useEffect(() => void loadPictures().catch(() => {}), []);
   const pick = (id: EventId) => {
     app.setEvent(id);
@@ -95,12 +96,12 @@ function EventPicker({ app }: { app: App }) {
       ref={(box) => {
         const dialog = box?.closest('dialog');
         if (!dialog) return;
-        const press = ({ key }: KeyboardEvent) => /^[2-7]$/.test(key) && pick(key.repeat(3) as EventId);
+        const press = ({ key }: KeyboardEvent) => /^[2-7]$/.test(key) && events.some((id) => id === key.repeat(3)) && pick(key.repeat(3) as EventId);
         dialog.addEventListener('keydown', press);
         return () => dialog.removeEventListener('keydown', press);
       }}
     >
-      {EVENT_IDS.map((id) => (
+      {events.map((id) => (
         <button key={id} aria-pressed={id === event} aria-label={EVENTS[id].name} title={EVENTS[id].name} onClick={() => pick(id)}>
           <EventIcon event={id} />
           {shortName(id)}

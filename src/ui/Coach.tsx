@@ -4,16 +4,14 @@ import { askCoach } from '../coach/ask';
 import { choices, choose, type Choices } from '../coach/choices';
 import { holdWith } from '../coach/guide';
 import type { Question } from '../coach/plan';
-import { COACH_EVENTS, isCoachEvent, type CoachEvent } from '../coach/sets';
+import { isCoachEvent, isCube3, type CoachEvent } from '../coach/sets';
 import { Tutor } from '../coach/tutor';
 import { speak } from '../core/calls';
 import { count } from '../core/count';
 import type { Stickers } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
-import { eventInfo } from '../core/events';
 import { IconButton } from './Controls';
-import { EventIcon } from './Icon';
-import { KnowButton, listOfWords, MethodChoice, useChoices } from './Know';
+import { KnowButton, MethodPick, useChoices } from './Know';
 import { LessonView, ScramblePhase } from './LessonView';
 import { ConnectButton } from './Mode';
 import { OwnSolve } from './OwnSolve';
@@ -24,26 +22,14 @@ import { useAppState, useCubePresence, useDevicePart } from './useApp';
 /** Teaches how to solve the scramble on screen. */
 export function CoachView({ app }: { app: App }) {
   const { event } = useAppState(app);
-  if (isCoachEvent(event)) return <Coach app={app} event={event} key={event} />;
-  return (
-    <div className="empty coach-empty">
-      <h1>The coach knows {listOfWords(COACH_EVENTS.map((id) => eventInfo(id).name))} so far</h1>
-      <p className="muted">{eventInfo(event).name} comes later.</p>
-      <div className="row">
-        {COACH_EVENTS.map((id) => (
-          <button key={id} onClick={() => app.setEvent(id)}>
-            <EventIcon event={id} /> {eventInfo(id).name}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  // Coming here with an event it cannot teach, the app changes to one it can.
+  return isCoachEvent(event) ? <Coach app={app} event={event} key={event} /> : null;
 }
 
 /** The coach for what is on screen, with the smart cube at its side if there is one. */
 function useTutor(app: App, event: CoachEvent) {
   const { scramble } = useAppState(app);
-  const { colours, sides, sets, unknown, covered, help, method, inRounds, firstSlice, centreOrder } = useChoices();
+  const { colours, sides, sets, unknown, covered, help, hand, method, inRounds, firstSlice, centreOrder } = useChoices();
   const ask = async (question: Question) => {
     try {
       return await askCoach(question);
@@ -83,7 +69,7 @@ function useTutor(app: App, event: CoachEvent) {
   }, [tutor, event, scramble]);
 
   // The first question already goes out with all of these.
-  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help, event === '444' && [method, inRounds, firstSlice, centreOrder]]);
+  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help, event === '333oh' && hand, event === '444' && [method, inRounds, firstSlice, centreOrder]]);
   const before = useRef(asked);
   useEffect(() => {
     if (before.current === asked) return;
@@ -100,7 +86,7 @@ function useIsScrambling(app: App, event: CoachEvent, tutor: Tutor) {
   const { stage, done, half, undo } = useDevicePart(app, (devices) => devices.cube);
   const { help } = useChoices();
   const isTaught = follows && !isSolved;
-  const isUsed = presence === 'here' && event === '333' && help !== 'off';
+  const isUsed = presence === 'here' && isCube3(event) && help !== 'off';
   useEffect(() => {
     app.devices.leadToScramble(!isTaught);
     return () => app.devices.leadToScramble(true);
@@ -114,7 +100,7 @@ type Tab = (typeof TABS)[number][0];
 
 function Coach({ app, event }: { app: App; event: CoachEvent }) {
   const { scramble, goingOver, solves } = useAppState(app);
-  const isAsked = event === '333' && solves.some(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
+  const isAsked = isCube3(event) && solves.some(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
   const [tab, setTab] = useState<Tab>(isAsked ? 'own' : 'learn');
   const tabs = (
     <div className="coach-tabs" role="group" aria-label="What the coach does">
@@ -167,15 +153,15 @@ function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactN
       </section>
       <aside className="solution" aria-label="Solution">
         <KnowButton app={app} event={event} />
-        {event === '444' && <MethodChoice />}
+        {event === '444' && <MethodPick />}
         {lesson && plans.length > 0 && (
           <>
             {isOnward && !isSolved ? (
               <p className="onward"><b>A new way from here</b> <span className="muted">{count(lesson.plan.turns, 'turn')} left</span></p>
-            ) : (
+            ) : plans.length > 1 && (
               <Ways plans={plans} plan={lesson.plan} onPick={(style) => tutor.pick(style)} />
             )}
-            <Steps tutor={tutor} lesson={lesson} scramble={scramble ?? ''} follows={follows && !isSolved} onLook={() => setLooking(true)} />
+            <Steps tutor={tutor} lesson={lesson} scramble={scramble ?? ''} isOnly={plans.length === 1 && !isOnward} follows={follows && !isSolved} onLook={() => setLooking(true)} />
           </>
         )}
       </aside>
@@ -190,7 +176,7 @@ function CubeLine({ app, event, follows, isOwn = false }: { app: App; event: Coa
   const presence = useCubePresence(app);
   const device = useDevicePart(app, (devices) => devices['smart-cube']);
   const { help, spoken } = useChoices();
-  if (event !== '333') return null;
+  if (!isCube3(event)) return null;
   let what: ReactNode;
   if (presence === null) {
     what = (

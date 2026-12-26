@@ -12,7 +12,7 @@ import { notesOf, summaryOf, takenAs, titleOfStep, whyNoSteps, worstOf } from '.
 import { LEVELS, type CoachEvent } from './sets';
 import { walkOf } from './walk';
 
-type Other = Exclude<CoachEvent, '333'>;
+type Other = Exclude<CoachEvent, '333' | '333oh'>;
 const START: Record<Other, Stickers> = { '222': SOLVED, '444': SOLVED4, pyram: PYRAMINX };
 const FACES: Record<Other, string[]> = { '222': split('U R F'), '444': split('U R F D L B Uw Rw Fw Dw Lw Bw'), pyram: split('U L R B') };
 const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];

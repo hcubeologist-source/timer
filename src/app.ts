@@ -1,3 +1,4 @@
+import { isCoachEvent } from './coach/sets';
 import { call, watchInspection } from './core/calls';
 import { count } from './core/count';
 import { TimerEngine, type Finished } from './core/engine';
@@ -105,15 +106,18 @@ export class App {
   /** Whether the timer went back to zero since the last solve. */
   private isTimerReset = false;
   private trailAt = -1;
+  /** What was being timed before the coach took over with another event. */
+  private leftEvent: EventId | null = null;
   /** Scrambles somebody has seen a solution to. */
   private readonly coached = new Set<string>();
   private view: { from: Solve[]; id: string; result: SessionView } | null = null;
 
   constructor() {
     const savedEvent = recall('event');
-    const event = isEvent(savedEvent) ? savedEvent : '333';
+    const view = viewInAddress();
+    const event = isEvent(savedEvent) && (view !== 'coach' || isCoachEvent(savedEvent)) ? savedEvent : '333';
     this.state = new LiveState<AppState>({
-      view: viewInAddress(),
+      view,
       goingOver: null,
       event,
       sessionId: this.openSessions[event] ?? event,
@@ -271,7 +275,17 @@ export class App {
   private show(view: View) {
     if (view === 'coach') this.engine.cancel();
     this.state.set({ view });
+    this.followView();
     this.devices.watchOnly(view === 'coach');
+  }
+
+  /** The coach shows a 3x3 to somebody who comes from an event it cannot teach, and gives that one back afterwards. */
+  private followView() {
+    const { view, event } = this.state.get();
+    if (view === 'coach' && !isCoachEvent(event)) {
+      this.setEvent('333');
+      this.leftEvent = event;
+    } else if (view !== 'coach' && this.leftEvent) this.setEvent(this.leftEvent);
   }
 
   open(dialog: Dialog | null) {
@@ -286,6 +300,7 @@ export class App {
   // Events and sessions
 
   setEvent(event: EventId) {
+    this.leftEvent = null;
     if (event === this.state.get().event) return;
     remember('event', event);
     this.engine.cancel();

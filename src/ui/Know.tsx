@@ -3,7 +3,7 @@ import type { App } from '../app';
 import { choices, choose, know } from '../coach/choices';
 import { caseId, casesOf, is4x4, isPyraminx, listsOf, type Case, type ListId } from '../coach/lists';
 import { boxOf, pictureOf } from '../coach/pictures';
-import { basics, COACH_EVENTS, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
+import { basics, COACH_EVENTS, isCube3, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
 import { COLOURS, parityName } from '../coach/words';
 import { count } from '../core/count';
 import { FACES } from '../core/cubeNet';
@@ -50,10 +50,10 @@ function useColours(event: CoachEvent) {
     ? { own: sides, all: [3, 2, 5, 1], set: (sides: number[]) => choose({ sides }) }
     : { own: colours, all: [0, 3, 2, 5, 1, 4], set: (colours: number[]) => choose({ colours }) };
 }
-const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '222': 'First colour', '444': 'Cross colour', pyram: 'First side' };
+const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '333oh': 'Cross colour', '222': 'First colour', '444': 'Cross colour', pyram: 'First side' };
 
 /** Whether it ends with OLL and PLL. */
-const isLikeThree = (event: CoachEvent) => event === '333' || event === '444';
+const isLikeThree = (event: CoachEvent) => isCube3(event) || event === '444';
 /** What everything else falls back on, where there is only one way to do it. */
 const BASIC: Partial<Record<CoachEvent, { name: string; about: string }>> = {
   '222': { name: 'Ortega', about: 'A face, then OLL and PBL. For when nothing else fits.' },
@@ -62,11 +62,13 @@ const BASIC: Partial<Record<CoachEvent, { name: string; about: string }>> = {
 
 /** In a few words, what the coach goes by. Opens the dialog below. */
 export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
-  const { sets, unknown } = useChoices();
+  const { sets, unknown, hand, method, inRounds, firstSlice, centreOrder } = useChoices();
   const { own: colours } = useColours(event);
   const own = sets[event];
   const extra = OPTIONAL[event].filter((set) => own.includes(set) && set !== 'full-oll' && set !== 'full-pll').map((set) => SETS[set]);
   const main = isLikeThree(event) ? [own.includes('full-oll') ? 'Full OLL' : '2-look OLL', own.includes('full-pll') ? 'full PLL' : '2-look PLL'] : [BASIC[event]!.name];
+  const isYau = method === 'yau';
+  const ways = event !== '444' ? [] : [...(isYau && inRounds ? ['3-2-3'] : []), ...(isYau && inRounds && firstSlice !== 'any' ? [`${firstSlice} first`] : []), ...(centreOrder !== 'any' ? [centreOrder] : [])];
   const lists = own.flatMap(listsOf);
   const missing = unknown.filter((id) => lists.includes(id.slice(0, id.indexOf(':')) as ListId)).length;
   return (
@@ -76,15 +78,25 @@ export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
       </span>
       <span className="grow">
         <b>What you know</b>
-        <span className="muted">{listOfWords([...main, ...extra])}{missing > 0 && `, without ${count(missing, 'case')}`}</span>
+        <span className="muted">{ways.length > 0 && `${ways.join(', ')}. `}{listOfWords([...main, ...extra])}{missing > 0 && `, without ${count(missing, 'case')}`}{event === '333oh' && `, with the ${hand} hand`}</span>
       </span>
       <span className="change">Change</span>
     </button>
   );
 }
 
+/** 4x4: the method alone. The rest of it is among the things somebody knows. */
+export function MethodPick() {
+  const { method } = useChoices();
+  return (
+    <div className="method-pick">
+      <Segments label="Method" options={[['yau', 'Yau'], ['redux', 'Reduction']]} value={method} onChange={(method) => choose({ method })} />
+    </div>
+  );
+}
+
 /** 4x4: how to get to a 3x3. */
-export function MethodChoice() {
+function MethodChoice() {
   const { method, inRounds, firstSlice, centreOrder, colours } = useChoices();
   return (
     <div className="method-choice">
@@ -113,7 +125,7 @@ export function MethodChoice() {
 
 /** Everything the coach should know about somebody, in one place. */
 export function Know({ event }: { event: CoachEvent }) {
-  const { sets } = useChoices();
+  const { sets, hand } = useChoices();
   const { own: colours, all: everyColour, set: setColours } = useColours(event);
   const known = useKnown();
   const [open, setOpen] = useState<SetId | null>(null);
@@ -155,6 +167,15 @@ export function Know({ event }: { event: CoachEvent }) {
           ))}
         </div>
       </section>
+      {event === '333oh' && (
+        <section className="know-row">
+          <div>
+            <b>Hand you solve with</b>
+            <p className="muted">Of all the ways to do a case, the coach shows the one that is easiest with this hand.</p>
+          </div>
+          <Segments label="Hand you solve with" options={[['left', 'Left'], ['right', 'Right']]} value={hand} onChange={(hand) => choose({ hand })} />
+        </section>
+      )}
       {event === '444' && (
         <section className="know-row">
           <div>

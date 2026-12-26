@@ -16,6 +16,7 @@ const FACES = split('U R F D L B Uw Rw Fw Dw Lw Bw');
 const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 const SCRAMBLES: Record<CoachEvent, () => string> = {
   '333': () => QUICK['333'](),
+  '333oh': () => QUICK['333'](),
   '222': () => Array.from({ length: 12 }, () => pick(['U', 'R', 'F']) + pick(['', "'", '2'])).join(' '),
   '444': () => Array.from({ length: 45 }, () => pick(FACES) + pick(['', "'", '2'])).join(' '),
   pyram: () => [...Array.from({ length: 12 }, () => pick([...'ULRB']) + pick(['', "'"])), 'l', "b'"].join(' '),
@@ -50,7 +51,7 @@ test.each(['333', '222', '444', 'pyram'] as const)('a solution to %s that is cop
     const written = writeSplits(event, scramble, cube, splitsOfReview(event, own, cube));
     expect(solves(event, written)).toBe(true);
     expect(notesIn(written).every((note) => note && !/undefined|null/.test(note))).toBe(true);
-    if (event === '333') expect(notesIn(written).filter((note) => note.includes('pair')).at(-1)).toMatch(/4th pairs?$/);
+    if (event === '333') expect(notesIn(written).filter((note) => note.includes('pair')).at(-1)).toMatch(/4th pairs?(, (WV|SV|VLS|ZBLS))?$/);
   }
 }, 60_000);
 

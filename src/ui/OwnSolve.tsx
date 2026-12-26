@@ -6,7 +6,7 @@ import { holdIndexOf, rotationBetween, upright } from '../coach/guide';
 import { isSolvedAs, takenFor } from '../coach/positions';
 import type { Review, ReviewQuestion } from '../coach/review';
 import { summaryOf, takenAs, whyNoSteps } from '../coach/reviewWords';
-import type { CoachEvent } from '../coach/sets';
+import { isCube3, isLikeCube3, type CoachEvent } from '../coach/sets';
 import { SCRAMBLED } from '../coach/tutor';
 import { kindOf, readMoves, withoutScramble } from '../coach/typed';
 import { walkOf } from '../coach/walk';
@@ -88,7 +88,7 @@ const isSlow = (event: CoachEvent) => event === '444';
 function scrambledFor(event: CoachEvent, scramble: string): { cube: Stickers; held: string[] } | null {
   try {
     const cube = SCRAMBLED[event](scramble);
-    return event === '333' || event === '222' ? { cube: upright(cube), held: rotationBetween(0, holdIndexOf(cube)) } : { cube, held: [] };
+    return isLikeCube3(event) ? { cube: upright(cube), held: rotationBetween(0, holdIndexOf(cube)) } : { cube, held: [] };
   } catch {
     return null; // an imported scramble can be in another notation
   }
@@ -106,10 +106,10 @@ interface Props {
 /** Somebody solves the scramble their own way, and the coach goes over it. */
 export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const { goingOver, solves } = useAppState(app);
-  const { sets, unknown, inRounds, firstSlice, centreOrder } = useChoices();
+  const { sets, unknown, hand, inRounds, firstSlice, centreOrder } = useChoices();
   const place = `${event} ${scramble}`;
   const [own, setOwn] = useState<Own>(() => {
-    const solve = event !== '333' ? undefined : solves.find(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
+    const solve = !isCube3(event) ? undefined : solves.find(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
     const before = kept.get(place) ?? { recorded: null, typed: '', isRead: false };
     return solve ? { ...before, recorded: { turns: solve.turns!, end: solve.end, ms: solve.ms } } : before;
   });
@@ -117,7 +117,7 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const isHere = useCubePresence(app) === 'here';
   const stage = useDevicePart(app, ({ cube }) => cube.stage);
-  const hasCube = isHere && event === '333';
+  const hasCube = isHere && isCube3(event);
   const usesCube = hasCube && !isTyping;
   const change = (own: Partial<Own>) => setOwn((before) => ({ ...before, ...own }));
   useEffect(() => void kept.set(place, own), [place, own]);
@@ -145,14 +145,14 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const isWanted = isRead || !isSlow(event);
 
   const question = useMemo((): ReviewQuestion | null => {
-    const known = { event, sets: sets[event], unknown, inRounds, firstSlice, centreOrder };
+    const known = { event, sets: sets[event], unknown, hand, inRounds, firstSlice, centreOrder };
     if (recorded) {
       const turns = readTurns(recorded.turns)!;
       const end = recorded.end ? Uint8Array.from(recorded.end, (face) => FACES.indexOf(face)) : undefined;
       return { ...known, cube: positions(turns, end)[0], solve: { turns } };
     }
     return scrambled && isWanted && countTurns(moves) > 0 ? { ...known, cube: scrambled.cube, solve: { moves: [...scrambled.held, ...moves] } } : null;
-  }, [event, recorded, moves, scrambled, sets, unknown, inRounds, firstSlice, centreOrder, isWanted]);
+  }, [event, recorded, moves, scrambled, sets, unknown, hand, inRounds, firstSlice, centreOrder, isWanted]);
   const asked = useReview(app, question);
   // Somebody who changes what they know sees the old answer until the new one is there, but never one about other moves.
   const isCurrent = asked !== null && question !== null && (asked.question === question || JSON.stringify(asked.question.solve) === JSON.stringify(question.solve));
@@ -260,7 +260,7 @@ interface TypedProps {
 }
 
 const EXAMPLES: Record<CoachEvent, string> = {
-  '333': "x2 D' F R2 D  U R U' R' …", '222': "y R U' R2 F  U R U2 R' …", '444': "Rw U2 Fw' R2  U 3Rw U' …", pyram: "R' L U' B  U R' L R …  r' b",
+  '333': "x2 D' F R2 D  U R U' R' …", '333oh': "x2 D' F R2 D  U R U' R' …", '222': "y R U' R2 F  U R U2 R' …", '444': "Rw U2 Fw' R2  U 3Rw U' …", pyram: "R' L U' B  U R' L R …  r' b",
 };
 
 /** For everybody without a smart cube. The puzzle on screen shows where the moves lead, so mistakes show at once. */
@@ -320,11 +320,14 @@ function Typed({ event, cube, held, text, moves, wrong, review, isReading, hasFa
 }
 
 /** What gets a grade, and how to write it down. */
-const ABOUT: Record<CoachEvent, { graded: string; moves: ReactNode; whole: ReactNode }> = {
-  '333': {
-    graded: 'the cross, each pair, OLL and PLL',
-    moves: <><b>R U' F2</b> for the sides, <b>r</b> or <b>Rw</b> for two layers, <b>M</b> for the middle.</>, whole: <><b>x y z</b> when you turn the whole cube, at the start too.</>,
-  },
+interface AboutEvent { graded: string; moves: ReactNode; whole: ReactNode }
+const CUBE3: AboutEvent = {
+  graded: 'the cross, each pair, OLL and PLL, or ZBLS and ZBLL and the like',
+  moves: <><b>R U' F2</b> for the sides, <b>r</b> or <b>Rw</b> for two layers, <b>M</b> for the middle.</>, whole: <><b>x y z</b> when you turn the whole cube, at the start too.</>,
+};
+const ABOUT: Record<CoachEvent, AboutEvent> = {
+  '333': CUBE3,
+  '333oh': CUBE3,
   '222': { graded: 'the first side or layer, OLL and PBL, or one look for all of it', moves: <><b>R U' F2</b> for the sides, <b>L D B</b> as well.</>, whole: <><b>x y z</b> when you turn the whole cube, at the start too.</> },
   '444': {
     graded: 'the centres, the cross, the edges, each pair, OLL and PLL, with Yau or Reduction',

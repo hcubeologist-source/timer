@@ -3,7 +3,7 @@ import { opposite, SOLVED, type Stickers } from '../core/cube3';
 import { countTurns, isRotation } from './cube';
 import { afterMoves } from './positions';
 import type { Grade, Review, ReviewStep, Slip } from './review';
-import type { CoachEvent } from './sets';
+import { SETS, type CoachEvent } from './sets';
 import { COLOURS, sidesOf } from './words';
 
 /* What the coach says about a solve somebody did themselves. */
@@ -38,7 +38,7 @@ export function titleOfStep(step: ReviewStep, bottom: number): string {
     case 'stage':
       return step.title!;
     default:
-      return `${step.id.toUpperCase()}${step.again ? ' again' : ''}`;
+      return `${(step.set ?? step.id).toUpperCase()}${step.again ? ' again' : ''}`;
   }
 }
 /** The same in the middle of a sentence. */
@@ -46,7 +46,7 @@ const named = (step: ReviewStep, bottom: number) => {
   const title = titleOfStep(step, bottom);
   // Names in capitals and such as "The other centres" stand as they are.
   if (step.id === 'stage') return /^[A-Z]{3}/.test(title) ? title : `${/^(The|Three|Both) /.test(title) ? '' : 'the '}${title[0].toLowerCase()}${title.slice(1)}`;
-  return step.id === 'oll' || step.id === 'pll' ? (step.again ? `the ${['second', 'third'][step.again - 1] ?? 'last'} ${step.id.toUpperCase()}` : title) : `the ${title[0].toLowerCase()}${title.slice(1)}`;
+  return ['oll', 'pll', 'll'].includes(step.id) ? (step.again ? `the ${['second', 'third'][step.again - 1] ?? 'last'} ${step.id.toUpperCase()}` : title) : `the ${title[0].toLowerCase()}${title.slice(1)}`;
 };
 
 const turnsIn = (moves: readonly string[]) => countTurns(moves);
@@ -64,7 +64,7 @@ function crossNotes({ turns, shortest = turns, pairs, outlook, grade, best }: Re
   return notes;
 }
 
-function pairNotes({ turns, same, best, rotations, outlook, grade, misplaced, lostPairs, to }: ReviewStep, moves: readonly string[]): string[] {
+function pairNotes({ turns, same, best, rotations, outlook, grade, misplaced, lostPairs, to, set }: ReviewStep, moves: readonly string[]): string[] {
   const notes: string[] = [];
   if (misplaced) {
     notes.push(`It went in ${misplaced.isOtherSlot ? 'at the wrong slot' : 'the wrong way round'} first and had to come out again, which took ${count(turnsIn(moves.slice(misplaced.after, to)), 'turn')}.`);
@@ -78,7 +78,8 @@ function pairNotes({ turns, same, best, rotations, outlook, grade, misplaced, lo
   if (rotations > 0 && !isWell({ grade })) notes.push(rotations === 1 ? 'The whole cube was turned on the way.' : `The whole cube was turned ${rotations} times on the way.`);
   if (outlook > NOTABLE) notes.push('It left the next pieces in worse places.');
   else if (outlook < -NOTABLE) notes.push('It set up what comes next well.');
-  if (notes.length === 0) notes.push(grade === 'brilliant' ? 'Better than what the coach had found.' : grade === 'best' ? 'There was nothing easier.' : 'Close to the best there was.');
+  if (set) notes.unshift(set === 'zbls' ? 'ZBLS, which gets the edges on top right with the last pair.' : `${SETS[set]}, which makes the top flat with the last pair.`);
+  if (notes.length === (set ? 1 : 0)) notes.push(grade === 'brilliant' ? 'Better than what the coach had found.' : grade === 'best' ? 'There was nothing easier.' : 'Close to the best there was.');
   return notes;
 }
 

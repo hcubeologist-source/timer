@@ -320,3 +320,42 @@ test('nothing went wrong in what the coach does itself', () => {
     expect(own.steps.filter(({ slip, misplaced, lostPairs, again, isLong }) => slip || misplaced || lostPairs || again || isLong).map((step) => [plan.steps.map(({ moves }) => moves.join(' ')), step])).toEqual([]);
   }
 });
+
+const ZB: SetId[] = [...FULL, 'keyhole', 'xcross', 'zbls', 'zbll'];
+const WITH_ZB = {
+  cube: applyAlg(SOLVED, "B2 D2 B2 D R2 U' F2 D' U' B' D2 B2 U2 R2 D F D' F2 R"),
+  moves: split("x' z' U' r' R2 U' R2 D' R2 U R' U' D' R' U' R L' U' L R' U R U R' U2 R U R D R' U2 R D' R'"),
+};
+test('ZBLS and ZBLL are called that, and not an OLL with a PLL that fell out', () => {
+  const own = review({ cube: WITH_ZB.cube, sets: ZB, unknown: [], solve: { moves: WITH_ZB.moves } });
+  expect(own.isSolved).toBe(true);
+  expect(own.steps.map((step) => titleOfStep(step, own.bottom))).toEqual(['White x-cross', 'Green and orange pair', 'Blue and red pair', 'ZBLL']);
+  const [pair, top] = own.steps.slice(-2);
+  expect(pair.caseName).toMatch(/^ZBLS /);
+  expect(top.caseName).toMatch(/^ZBLL /);
+  expect(isWell(top)).toBe(true);
+  for (const step of own.steps) expect(notesOf(step, own).length).toBeGreaterThan(0);
+});
+
+test('whoever knows neither had luck with the same turns, unless the algorithm is one of nothing else', () => {
+  const own = review({ ...known, cube: WITH_ZB.cube, solve: { moves: WITH_ZB.moves } });
+  expect(own.steps.filter(({ set }) => set === 'zbls')).toEqual([]);
+  const sune = undo("R U R' U R U2 R'");
+  const lucky = review({ ...known, cube: applyAlg(SOLVED, ['x2', ...sune, 'x2'].join(' ')), solve: { moves: ['x2', ...split("R U R' U R U2 R'")] } });
+  expect(lucky.steps.filter(({ id }) => id === 'll')).toEqual([]);
+});
+
+test('the coach goes over its own ZBLS and ZBLL', () => {
+  let seen = 0;
+  for (let i = 0; i < 6; i++) {
+    const cube = scrambled();
+    const plan = planFor(cube, ZB);
+    const own = review({ cube, sets: ZB, unknown: [], solve: { moves: movesOf(plan) } });
+    const used = plan.steps.flatMap(({ set }) => (set === 'zbls' || set === 'zbll' ? [set] : []));
+    const told = own.steps.flatMap(({ set }) => (set ? [set] : []));
+    for (const set of used) expect(told, plan.steps.map(({ moves }) => moves.join(' ')).join(' / ')).toContain(set);
+    if (used.includes('zbll')) expect(own.steps.at(-1)!.id).toBe('ll');
+    seen += used.length;
+  }
+  expect(seen).toBeGreaterThan(0);
+});

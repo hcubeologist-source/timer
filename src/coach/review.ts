@@ -3,12 +3,14 @@ import { FACES } from '../core/cubeNet';
 import { nameOll, namePll } from '../core/lastLayer';
 import { readNaturally, writeMoves, type Turn } from '../core/recording';
 import { splitSolve, type Method } from '../core/steps';
-import { crossLook, hasCross, HOLD_MOVES, isLook, openSlots, pairsFrom, SLOT_FACES, SLOTS, solveCfop, SPIN_BEATS, toil, type Search } from './cfop';
+import { crossLook, hasCross, HOLD_MOVES, isLook, lastPairCase, openSlots, pairsFrom, SLOT_FACES, SLOTS, solveCfop, SPIN_BEATS, toil, wholeTopCase, type LastPairSet, type Search } from './cfop';
 import { CLOSE, tidy } from './coach';
-import { after, countTurns, fromColours, heldAs, isRotation, movesOf, onceEach, split, undone, type Cube } from './cube';
+import { after, countTurns, fromColours, heldAs, isRotation, mirrored, movesOf, once, onceEach, seen, split, undone, type Cube } from './cube';
+import { handsFor, turningHands, withHands, type Hand } from './hands';
 import { holdIndexOf, reportsOf, rotationBetween, upright } from './guide';
 import { avoided, LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
 import { casesOf, type ListId } from './lists';
+import { everyOther } from './oneHanded';
 import type { CentreOrder, FirstSlice } from './reduce';
 import type { Plan, PlanStep } from './plan';
 import type { CoachEvent, SetId } from './sets';
@@ -49,6 +51,8 @@ export interface ReviewQuestion {
   solve: { turns: readonly Turn[] } | { moves: readonly string[] };
   sets: readonly SetId[];
   unknown: readonly string[];
+  /** One-handed: which hand it is. */
+  hand?: Hand;
   /** 4x4: whether the coach pairs the last eight edges as three, two and three. */
   inRounds?: boolean;
   /** 4x4: which way the upper half goes first for that. */
@@ -76,12 +80,14 @@ export interface Slip {
 
 export interface ReviewStep {
   /** `stage` is a part of a solve of another puzzle than the 3x3, which has its own title. */
-  id: 'cross' | 'pair' | 'f2l' | 'oll' | 'pll' | 'rest' | 'stage';
+  id: 'cross' | 'pair' | 'f2l' | 'oll' | 'pll' | 'll' | 'rest' | 'stage';
   title?: string;
   part: number;
   /** Which of the pairs it is, counting from one. */
   pair?: number;
   caseName?: string;
+  /** The list the case is from, when it is one that does more at once than a pair, OLL or PLL. */
+  set?: LastPairSet | 'coll' | 'zbll';
   /** Colours of each pair it added. */
   pairs: number[][];
   from: number;
@@ -302,7 +308,24 @@ const ONE_LOOK = 'full-oll full-pll coll zbll';
 const TWO_LOOKS = '2-look-oll 2-look-pll';
 const algsOf = onceEach((lists: string) => new Set((split(lists) as ListId[]).flatMap((list) =>
   casesOf(list).flatMap(({ algs }) => algs.map((alg) => withoutAuf(split(alg)).join(' '))))));
-const isKnown = (moves: readonly string[], lists = ONE_LOOK) => algsOf(lists).has(withoutAuf(moves).join(' '));
+/** With one hand, people do the same cases in other ways. */
+const otherOnes = once(() => new Set(everyOther().map((alg) => withoutAuf(alg).join(' '))));
+const isKnown = (moves: readonly string[], lists = ONE_LOOK) => {
+  const own = withoutAuf(moves).join(' ');
+  return algsOf(lists).has(own) || (turningHands() !== 'both' && lists === ONE_LOOK && otherOnes().has(own));
+};
+
+/** The algorithms of a list from every side and in a mirror, but for those everybody uses anyway. */
+const ownAlgs = onceEach((list: LastPairSet | 'coll' | 'zbll') => {
+  const plain = algsOf('f2l full-oll full-pll 2-look-oll 2-look-pll');
+  return new Set(casesOf(list).flatMap(({ algs }) => algs).map(split).flatMap((alg) => [alg, mirrored(alg)]).flatMap((alg) => {
+    const versions = [0, 1, 2, 3].map((spin) => withoutAuf(seen(alg, spin)).join(' '));
+    return versions.some((version) => plain.has(version)) ? [] : versions;
+  }));
+});
+/** Whether it was done by this list: somebody knows the list, or it was an algorithm that is nowhere else. */
+const isFrom = (list: LastPairSet | 'coll' | 'zbll', moves: readonly string[], sets: ReadonlySet<SetId>) =>
+  sets.has(list) || ownAlgs(list).has(withoutAuf(moves).join(' '));
 
 const LONGEST_CROSS = 10;
 
@@ -312,7 +335,9 @@ function wayOn(search: Search): Plan | null {
   return plan && tidy(plan);
 }
 
-export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
+export const review = (question: ReviewQuestion): Review => withHands(handsFor(question.event, question.hand), () => reviewFor(question));
+
+function reviewFor({ cube, solve, sets, unknown }: ReviewQuestion): Review {
   let read = 'turns' in solve ? recorded(cube, solve.turns) : typed(cube, solve.moves);
   const { moves, moments, times } = read;
   if (read.method === 'roux' && !isSame(moments.at(-1)!.real, SOLVED) && hasEarlyCross(moves, moments)) read = { ...read, splits: null, method: null };
@@ -448,8 +473,11 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
       const isEasier = easier !== undefined && easier.cost! < cost - WORTH_SAYING;
       const slot = fresh.length === 1 ? SLOT_FACES.findIndex((slot) => keyOf(slot.map((face) => HOLDS[holdOn(bottom)].faces.indexOf(face))) === key) : -1;
       const isOther = first !== undefined && (first.id !== 'pair' || keyOf(first.colours ?? []) !== key);
+      // What the last pair did to the top says which lists it can be from.
+      const more: readonly LastPairSet[] = !top || fresh.length !== 1 ? [] : isLook(top, 'flat') ? ['wv', 'sv', 'vls'] : isLook(top, 'edges') ? ['zbls'] : [];
+      const set = more.find((list) => isFrom(list, rest, own) && lastPairCase(held, list));
       push({
-        id: 'pair', part: 1, pair: count + 1, pairs: fresh, from: at, to, lost, ...pairSlips(moments, at, to, bottom, slot), outlook: FORESEEN * (later - (plan.price - bestCost)),
+        id: 'pair', part: 1, pair: count + 1, pairs: fresh, set, caseName: set && `${set === 'zbls' ? 'ZBLS ' : ''}${lastPairCase(held, set)}`, from: at, to, lost, ...pairSlips(moments, at, to, bottom, slot), outlook: FORESEEN * (later - (plan.price - bestCost)),
         same: isEasier ? { ...easier, moves: [...(HOLDS[moments[at].hold].faces[bottom] === 3 ? [] : rotationBetween(moments[at].hold, holdOn(bottom))), ...easier.moves] } : undefined,
         best: lost > WORTH_SAYING && isOther ? from(moments[at], plan, first) : undefined,
       }, bestCost);
@@ -488,6 +516,10 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
         const costOf = (of: Plan) => wanted(of).reduce((sum, step) => sum + step.cost!, 0);
         const bestCost = costOf(plan);
         let [lost, best] = [cost - bestCost, bestCost];
+        const turned = moves.slice(at, to);
+        const before = heldOn(moments[at].cube, bottom);
+        const isOnPurpose = (list: 'coll' | 'zbll') => id === 'oll' && !slip && isLook(before, 'edges') && countTurns(turned) <= LONGEST && isFrom(list, turned, own);
+        const set = to === solved && isOnPurpose('zbll') ? 'zbll' : isOnPurpose('coll') && hasCorners(heldOn(moments[to].cube, bottom)) ? 'coll' : undefined;
         if (slip) {
           const again = topPlan(to);
           lost += again ? costOf(again) : 0;
@@ -504,7 +536,7 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
         const isLong = !isKnown(moves.slice(at, to)) && parts.slice(first, last + 1).some(({ rest }) => countTurns(rest) > LONGEST);
         const steps = wanted(plan);
         push({
-          id, part: id === 'oll' ? 2 : 3, pairs: [], from: at, to, caseName, lost, outlook: 0, looks, slip: slip ?? undefined, isLong: isLong || undefined, again: tried[id] || undefined,
+          id: set === 'zbll' ? 'll' : id, part: id === 'oll' ? 2 : 3, pairs: [], from: at, to, set, caseName: (set && wholeTopCase(before, set)) ?? caseName, lost, outlook: 0, looks: set ? 1 : looks, slip: slip ?? undefined, isLong: isLong || undefined, again: tried[id] || undefined,
           best: lost > WORTH_SAYING && steps[0] ? from(moments[at], plan, { ...steps[0], moves: steps.flatMap((step) => step.moves) }) : undefined,
         }, best);
       }
@@ -513,7 +545,7 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
       first = last + 1;
       if (at === solved) break;
     }
-    if (at === solved && steps.at(-1)?.id !== 'pll') push({ id: 'pll', part: 3, pairs: [], from: at, to: at, outlook: 0, grade: null, isSkipped: true });
+    if (at === solved && !['pll', 'll'].includes(steps.at(-1)?.id ?? '')) push({ id: 'pll', part: 3, pairs: [], from: at, to: at, outlook: 0, grade: null, isSkipped: true });
   }
 
   const isOver = solved !== undefined && (base.isSolved || lacks !== undefined);

@@ -1,5 +1,6 @@
 import type { Stickers } from '../core/cube3';
 import type { Act, CentreOrder, FirstSlice, Method, ReduceStep } from './reduce';
+import type { Hand } from './hands';
 import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
@@ -13,6 +14,8 @@ export interface Question {
   unknown: readonly string[];
   /** The way the cube is held, as a place in HOLDS, when a solve is under way. Otherwise the best one is chosen. */
   hold?: number;
+  /** One-handed: which hand it is. The left one, unless told otherwise. */
+  hand?: Hand;
   /** 4x4: Yau, unless told otherwise. */
   method?: Method;
   /** 4x4: pairs the last eight edges as three, two and three, unless told otherwise. */

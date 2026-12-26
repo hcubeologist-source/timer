@@ -5,6 +5,9 @@
  * takes the easiest. One beat is about the time of a plain R or U.
  */
 
+import { mirrored } from './cube';
+import { turningHands } from './hands';
+
 /** Where a wrist can be: thumb underneath, in front, on top, and one quarter beyond that. */
 const WRISTS = [-1, 0, 1, 2] as const;
 const HOME = 1;
@@ -108,9 +111,24 @@ const STEPS = new Map(Object.entries(WAYS).map(([move, ways]) => {
   return [move, Float64Array.from(steps)];
 }));
 
+/**
+ * The same with the left hand alone. It never lets go, so a turn takes as long wherever it comes. The fingers
+ * reach the top and the right side, the thumb pushes the front, and whatever lies in the hand is hard to turn.
+ */
+const ONE_HAND: Record<string, readonly [quarter: number, half: number]> = {
+  U: [1, 1.5], R: [1.05, 1.6], r: [1.25, 1.95], F: [1.7, 2.8], D: [1.5, 2.3], f: [1.9, 3], u: [1.9, 2.8], d: [2, 2.9],
+  l: [2.2, 3.2], L: [2.6, 3.6], M: [2.4, 3], S: [3, 4], E: [3, 4], B: [3.2, 4.4], b: [3.2, 4.4],
+  x: [1.4, 2.2], z: [1.5, 2.3], y: [1.7, 2.5],
+};
+const oneHanded = (moves: readonly string[]) =>
+  moves.reduce((sum, move, i) => sum + ONE_HAND[move[0]][move[1] === '2' ? 1 : 0] * (i === 0 && move[0] in ROTATIONS ? FIRST_ROTATION : 1), 0);
+
 /** The beats a list of moves takes in the easiest way of doing it. */
 export function effort(moves: readonly string[]): number {
   if (moves.length === 0) return 0;
+  const hands = turningHands();
+  // The right hand does what the left one does in a mirror.
+  if (hands !== 'both') return oneHanded(hands === 'left' ? moves : mirrored(moves));
   // The hands may begin anywhere, with home a little easier.
   let costs = START.slice();
   let next = new Float64Array(GRIPS);

@@ -1,5 +1,5 @@
 // Copies the algorithms the coach uses from the home page's export into src/coach/algs.json.
-// Run with: node scripts/import-algs.mjs ../home-page/src/data/algs-export.json
+// The other ways to do a case go into algsOneHanded.json. Run with: node scripts/import-algs.mjs ../home-page/src/data/algs-export.json
 import { readFileSync, writeFileSync } from 'node:fs';
 
 /** Sets the coach can use, with how many ways to do a case are worth having besides the main one. */
@@ -41,3 +41,13 @@ const three = Object.entries(LAST_THREE).map(([name, last]) => JSON.stringify([n
 lines.push(`"pyraminx-l3e": [\n${three.join(',\n')}\n]`);
 writeFileSync('src/coach/algs.json', `{\n${lines.join(',\n')}\n}\n`);
 console.log(`${lines.length} sets`);
+
+/** Every other way the site has for cases that are done with one hand too. The main one is there as well, as the right hand does it in a mirror. */
+const ONE_HANDED = ['full-oll', 'full-pll', '2-look-oll', '2-look-pll', 'coll', 'wv', 'sv', 'vls', 'zbls', 'zbll'];
+const short = (alg) => tidy(alg).replace(/([URFDLB])w/g, (_, face) => face.toLowerCase());
+const others = ONE_HANDED.map((id) => {
+  const { cases } = sets.find((set) => set.id === id);
+  const algs = new Set(cases.flatMap(({ main, alternatives }) => [main, ...alternatives]).map(short));
+  return `${JSON.stringify(id)}: [\n${[...algs].map((alg) => JSON.stringify(alg)).join(',\n')}\n]`;
+});
+writeFileSync('src/coach/algsOneHanded.json', `{\n${others.join(',\n')}\n}\n`);

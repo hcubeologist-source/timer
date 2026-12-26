@@ -8,7 +8,7 @@ import { isRotation } from './cube';
 import { holdIndexOf, upright } from './guide';
 import { Lesson } from './lesson';
 import type { Answer, Plan, Question, Style } from './plan';
-import type { CoachEvent } from './sets';
+import { isCube3, isLikeCube3, type CoachEvent } from './sets';
 import { holdOf, spell, titleOf } from './words';
 
 /** A smart cube that has not been turned for this long, in milliseconds, is being looked at. */
@@ -50,7 +50,7 @@ interface Options {
 const by3x3 = (scramble: string) => applyAlg(SOLVED, scramble);
 /** The puzzle after a scramble. A scramble somebody typed can leave it held another way than it began. */
 export const SCRAMBLED: Record<CoachEvent, (scramble: string) => Stickers> = {
-  '333': by3x3, '222': by3x3, '444': (scramble) => applyAlg4(SOLVED4, scramble), pyram: (scramble) => applyPyraminx(PYRAMINX, scramble),
+  '333': by3x3, '333oh': by3x3, '222': by3x3, '444': (scramble) => applyAlg4(SOLVED4, scramble), pyram: (scramble) => applyPyraminx(PYRAMINX, scramble),
 };
 const isSame = (a: Stickers, b: Stickers) => a.every((colour, i) => colour === b[i]);
 
@@ -96,7 +96,7 @@ export class Tutor {
     }
     try {
       const cube = SCRAMBLED[event](scramble);
-      const isSmall = event === '333' || event === '222';
+      const isSmall = isLikeCube3(event);
       this.cube = this.scrambled = isSmall ? upright(cube) : cube;
       this.held = this.scrambledHeld = isSmall ? holdIndexOf(cube) : 0;
     } catch {
@@ -189,7 +189,7 @@ export class Tutor {
   }
 
   private get isUsed() {
-    return this.options.choices().help !== 'off' && this.event === '333';
+    return this.options.choices().help !== 'off' && isCube3(this.event);
   }
 
   /** The smart cube is `real` now. `isReady` says it was just scrambled, held as `held`, a place in HOLDS. */
@@ -253,11 +253,11 @@ export class Tutor {
     const id = ++this.asked;
     this.rest();
     this.state.set({ status: 'thinking' });
-    const { colours: faces, sides, sets, unknown, method, inRounds, firstSlice, centreOrder } = this.options.choices();
+    const { colours: faces, sides, sets, unknown, hand, method, inRounds, firstSlice, centreOrder } = this.options.choices();
     const colours = this.event === 'pyram' ? sides : faces;
     try {
       const cube = this.cube;
-      const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, method, inRounds, firstSlice, centreOrder, ...more });
+      const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, hand, method, inRounds, firstSlice, centreOrder, ...more });
       if (id !== this.asked) return;
       this.state.set({ status: 'ready', plans, ...(plans.length === 0 && { lesson: null }) });
       const plan = plans.find(({ style }) => style === this.style) ?? plans[0];

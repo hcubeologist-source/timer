@@ -336,7 +336,7 @@ const four: Game = {
   look: () => 0,
 };
 
-const GAMES: Record<Exclude<CoachEvent, '333'>, Game> = { '222': two, '444': four, pyram: pyraminx };
+const GAMES: Record<Exclude<CoachEvent, '333' | '333oh'>, Game> = { '222': two, '444': four, pyram: pyraminx };
 /** Tips are counted on their own. */
 const turnsOf = (moves: readonly string[], isTips = moves.every((move) => isRotation(move) || isTip(move))) => moves.filter((move) => !isRotation(move) && (isTips || !isTip(move))).length;
 
@@ -344,7 +344,7 @@ const turnsOf = (moves: readonly string[], isTips = moves.every((move) => isRota
 const USUAL_BEATS = 8;
 
 export function reviewStages(question: ReviewQuestion): Review {
-  const event = question.event as Exclude<CoachEvent, '333'>;
+  const event = question.event as Exclude<CoachEvent, '333' | '333oh'>;
   const game = GAMES[event];
   const isEnd = (state: Stickers) => isSolvedAs(event, state);
   const apply = (state: Stickers, move: string) => afterMoves(event, state, [move]);

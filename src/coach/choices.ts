@@ -1,8 +1,9 @@
 import { SIDE_COLOURS } from '../core/pyraminx';
 import { recall, remember } from '../core/settings';
 import { LiveState } from '../core/liveState';
+import type { Hand } from './hands';
 import type { CentreOrder, FirstSlice, Method } from './reduce';
-import { basics, LEVELS, OPTIONAL, type CoachEvent, type SetId } from './sets';
+import { basics, COACH_EVENTS, LEVELS, OPTIONAL, type CoachEvent, type SetId } from './sets';
 
 export interface Choices {
   /** Colours to build on, as faces. At least one. */
@@ -12,6 +13,8 @@ export interface Choices {
   sets: Record<CoachEvent, SetId[]>;
   /** Cases left out of the sets, as "list:name". */
   unknown: string[];
+  /** The one that solves one-handed. */
+  hand: Hand;
   /** How to get to a 3x3 on a 4x4. */
   method: Method;
   /** 4x4: pair the last eight edges as three, two and three, and not in whatever order is easiest. */
@@ -39,8 +42,9 @@ const DEFAULTS: Choices = {
   colours: [0],
   // Few people begin on the same side every time.
   sides: [...SIDE_COLOURS],
-  sets: { '333': setsAt('333', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'intuitive') },
+  sets: { '333': setsAt('333', 'full'), '333oh': setsAt('333oh', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'intuitive') },
   unknown: [],
+  hand: 'left',
   method: 'yau',
   inRounds: true,
   firstSlice: 'any',
@@ -58,8 +62,10 @@ export function readChoices(value: unknown): Choices {
   const list = (from: unknown) => (Array.isArray(from) ? from : []);
   const colours = [...new Set(list(given.colours).filter((face): face is number => [0, 1, 2, 3, 4, 5].includes(face)))];
   const sides = SIDE_COLOURS.filter((colour) => list(given.sides).includes(colour));
-  const setsOf = (event: CoachEvent) => {
+  const setsOf = (event: CoachEvent): SetId[] => {
     const own = (given.sets as Record<string, unknown> | undefined)?.[event];
+    // Whoever chose before one-handed was there knows the same cases with one hand.
+    if (own === undefined && event === '333oh') return setsOf('333');
     if (!Array.isArray(own)) return DEFAULTS.sets[event];
     // Whoever chose before intuitive L4E was there gets it like everybody else.
     const isNew = (set: SetId) => set === 'pyraminx-l3e' && given.version === undefined;
@@ -68,8 +74,9 @@ export function readChoices(value: unknown): Choices {
   return {
     colours: colours.length > 0 ? colours : DEFAULTS.colours,
     sides: sides.length > 0 ? sides : DEFAULTS.sides,
-    sets: { '333': setsOf('333'), '222': setsOf('222'), '444': setsOf('444'), pyram: setsOf('pyram') },
+    sets: Object.fromEntries(COACH_EVENTS.map((event) => [event, setsOf(event)])) as Choices['sets'],
     unknown: list(given.unknown).filter((name) => typeof name === 'string'),
+    hand: given.hand === 'right' ? 'right' : 'left',
     method: given.method === 'redux' ? 'redux' : 'yau',
     inRounds: given.inRounds !== false,
     firstSlice: given.firstSlice === 'Uw' || given.firstSlice === "Uw'" ? given.firstSlice : 'any',

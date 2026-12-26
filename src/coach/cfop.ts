@@ -5,6 +5,8 @@ import {
   withoutSpins, type Cube,
 } from './cube';
 import { effort } from './fingers';
+import { oncePerHands, turningHands } from './hands';
+import { otherAlgs } from './oneHanded';
 import {
   avoided, dislike, FROM_BEHIND, isHidden, LOOK, LOOK_KEYHOLE, LOOK_PAIR, LOOK_SKIP, LOST_SIGHT, LUCK, PLAN_PAIR, PLAN_TURN, priceOf, SAME_LAYER, SAME_PIECE, SEARCH, STUCK,
 } from './judge';
@@ -92,7 +94,7 @@ const WAYS_KEPT = 6;
 const WORTH_KNOWING = 4;
 
 /** For each slot, the ways to fill it by where its two pieces are, easiest first. */
-const pairWays = once(() => {
+const pairWays = oncePerHands(() => {
   const algs = new Map<string, string[]>();
   for (const { algs: own } of casesOf('f2l')) {
     for (const alg of own) {
@@ -141,7 +143,7 @@ const pairNames = once(() => {
 });
 
 /** For each slot, ways to bring what is in it up to the top. */
-const takeOuts = once(() =>
+const takeOuts = oncePerHands(() =>
   ALL.map((spin) =>
     ["R U R'", "R U' R'", "R U2 R'", "F' U F", "F' U' F", "F' U2 F"].map((alg) => pairWayOf(seen(split(alg), spin), spin)),
   ),
@@ -158,7 +160,7 @@ const KEYHOLES_KEPT = 2;
  * For each slot with one of its pieces home, the ways to put in the other alone. The bottom brings another
  * open slot along, so that nothing solved is in the way, and turns back afterwards.
  */
-const keyholeWays = once(() => {
+const keyholeWays = oncePerHands(() => {
   const table = ALL.map(() => new Map<number, Way[]>());
   for (const insert of INSERTS) {
     for (const spin of ALL) {
@@ -235,6 +237,15 @@ function topWays(set: Exclude<SetId, 'xcross' | 'keyhole' | 'ortega' | 'tcll'>, 
     const alg = upright(split(algs[0]));
     for (const auf of ALL) add(withAuf(auf, alg), name);
   }
+  if (turningHands() === 'both') return table;
+  // What is good with one hand is often not what people do with two. A case goes by its name, whatever solves it.
+  const names = new Map([...table].map(([key, { name }]) => [key, name]));
+  for (const alg of otherAlgs(set)) {
+    const does = movesOf(alg);
+    if (!hasCross(does) || openSlots(does).length > 0) continue;
+    const name = names.get(keyOf(undone(does)));
+    if (name && wanted(name)) for (const auf of ALL) add(withAuf(auf, alg), name);
+  }
   return table;
 }
 
@@ -265,30 +276,31 @@ function around(cube: Cube, table: ReadonlyMap<string, Way>, look: Look, known: 
 }
 
 const TOP = {
-  edges: once(() => topWays('2-look-oll', 'edges', (name) => name.endsWith('Edges'))),
-  corners: once(() => topWays('2-look-oll', 'flat', (name) => !name.endsWith('Edges'))),
-  oll: once(() => topWays('full-oll', 'flat')),
-  coll: once(() => topWays('coll', 'corners')),
-  place: once(() => topWays('2-look-pll', 'corners', (name) => name.endsWith('Swap'))),
-  cycle: once(() => topWays('2-look-pll', 'done', (name) => !name.endsWith('Swap'))),
-  pll: once(() => topWays('full-pll', 'done')),
-  zbll: once(() => topWays('zbll', 'done')),
+  edges: oncePerHands(() => topWays('2-look-oll', 'edges', (name) => name.endsWith('Edges'))),
+  corners: oncePerHands(() => topWays('2-look-oll', 'flat', (name) => !name.endsWith('Edges'))),
+  oll: oncePerHands(() => topWays('full-oll', 'flat')),
+  coll: oncePerHands(() => topWays('coll', 'corners')),
+  place: oncePerHands(() => topWays('2-look-pll', 'corners', (name) => name.endsWith('Swap'))),
+  cycle: oncePerHands(() => topWays('2-look-pll', 'done', (name) => !name.endsWith('Swap'))),
+  pll: oncePerHands(() => topWays('full-pll', 'done')),
+  zbll: oncePerHands(() => topWays('zbll', 'done')),
 };
 
 /* The last pair, with a view to the top */
 
 const LAST_PAIR_SETS = ['wv', 'sv', 'vls', 'zbls'] as const;
-type LastPairSet = (typeof LAST_PAIR_SETS)[number];
+export type LastPairSet = (typeof LAST_PAIR_SETS)[number];
 const slotPlaces = SLOTS.map(({ corner, edge }) => [...TOP_PLACES, ...SAME_PIECE[corner], ...SAME_PIECE[edge]]);
 const slotEdgePlaces = slotPlaces.map((places) => places.filter((place) => SAME_PIECE[place].length === 2));
 /** ZBLS looks only at the edges, the others at everything that will be on top. */
 const lastPairKey = (cube: Cube, slot: number, set: LastPairSet) =>
   `${slot} ${pairKeyOf(cube, slot)} ${bits(cube, (set === 'zbls' ? slotEdgePlaces : slotPlaces)[slot])}`;
 
-const lastPairWays = onceEach((set: LastPairSet) => {
+const lastPairTables = oncePerHands(() => onceEach((set: LastPairSet) => {
   const table = new Map<string, Way>();
-  for (const { name, algs } of casesOf(set)) {
-    const alg = upright(split(algs[0]));
+  const own = casesOf(set).map(({ name, algs }) => ({ name, alg: upright(split(algs[0])) }));
+  const others = turningHands() === 'both' ? [] : otherAlgs(set).map((alg) => ({ name: undefined, alg }));
+  for (const { name: known, alg } of [...own, ...others]) {
     for (const version of [alg, mirrored(alg)]) {
       for (const auf of ALL) {
         const moves = withAuf(auf, version);
@@ -296,14 +308,25 @@ const lastPairWays = onceEach((set: LastPairSet) => {
         const [slot, ...others] = openSlots(does);
         if (!hasCross(does) || slot === undefined || others.length > 0) continue;
         const key = lastPairKey(undone(does), slot, set);
-        const way = { ...wayOf(moves, slot, does), set, name };
         const old = table.get(key);
+        const name = known ?? old?.name;
+        if (!name) continue;
+        const way = { ...wayOf(moves, slot, does), set, name };
         if (!old || way.beats < old.beats) table.set(key, way);
       }
     }
   }
   return table;
-});
+}));
+const lastPairWays = (set: LastPairSet) => lastPairTables()(set);
+
+/** The case somebody has before the last pair, in a list that looks at the top as well. The cross is underneath. */
+export function lastPairCase(cube: Cube, set: LastPairSet): string | undefined {
+  const [slot, ...others] = openSlots(cube);
+  return slot === undefined || others.length > 0 ? undefined : lastPairWays(set).get(lastPairKey(cube, slot, set))?.name;
+}
+/** The same for a list that looks at more of the top than its colour. */
+export const wholeTopCase = (cube: Cube, set: 'coll' | 'zbll') => (set === 'coll' ? TOP.coll().get(LOOKS.corners(cube)) : TOP.zbll().get(LOOKS.done(cube)))?.name;
 
 /* The cross */
 
@@ -375,7 +398,8 @@ function crosses(cube: Cube, slack: number, most: number) {
 
 /** Roughly how awkward each layer is, to choose which crosses to look at closely. */
 const ROUGH: Record<string, number> = { U: 1, R: 1, F: 1.4, D: 1.35, L: 1.15, B: 2.2 };
-const rough = (moves: readonly string[]) => moves.reduce((sum, name) => sum + ROUGH[name[0]] + (name[1] === '2' ? 0.4 : 0), 0);
+const rough = (moves: readonly string[]) =>
+  turningHands() === 'both' ? moves.reduce((sum, name) => sum + ROUGH[name[0]] + (name[1] === '2' ? 0.4 : 0), 0) : effort(moves);
 
 /* The whole solve */
 

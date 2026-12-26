@@ -1,5 +1,6 @@
 import { solveCfop, type Search } from './cfop';
 import { fromColours, isRotation } from './cube';
+import { handsFor, withHands } from './hands';
 import { solveFour } from './fourByFour';
 import { listsOf } from './lists';
 import type { Answer, Plan, Question } from './plan';
@@ -28,7 +29,9 @@ const cheapest = (plans: (Plan | null)[]) =>
  * Up to three solutions: the easiest, the shortest, and one that uses what comes next for this person. There
  * are none for a solved cube, and only for that.
  */
-export function answer(question: Question): Answer {
+export const answer = (question: Question): Answer => withHands(handsFor(question.event, question.hand), () => answerFor(question));
+
+function answerFor(question: Question): Answer {
   if (question.event === 'pyram') return solvePyraminx(question);
   if (question.event === '444') return solveFour(question);
   const { event, cube: colours, colours: bottoms, sets, unknown, hold } = question;

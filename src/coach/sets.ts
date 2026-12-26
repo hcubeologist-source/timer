@@ -34,22 +34,28 @@ export interface Level {
   sets: readonly SetId[];
 }
 
-export const COACH_EVENTS = ['333', '222', '444', 'pyram'] as const;
+export const COACH_EVENTS = ['333', '222', '444', 'pyram', '333oh'] as const;
 export type CoachEvent = (typeof COACH_EVENTS)[number];
 export const isCoachEvent = (event: EventId): event is CoachEvent => (COACH_EVENTS as readonly EventId[]).includes(event);
+/** Solved like a 3x3 because it is one, whichever hands do it. */
+export const isCube3 = (event: EventId): event is '333' | '333oh' => event === '333' || event === '333oh';
+/** Drawn and turned as a 3x3. A 2x2 is one with only corners. */
+export const isLikeCube3 = (event: CoachEvent) => isCube3(event) || event === '222';
 
 const TWO_LOOK: SetId[] = ['2-look-oll', '2-look-pll'];
 const FULL: SetId[] = [...TWO_LOOK, 'full-oll', 'full-pll'];
 const ADVANCED: SetId[] = [...FULL, 'coll', 'wv', 'sv', 'xcross', 'keyhole'];
 
+const CFOP: readonly Level[] = [
+  { id: 'two-look', sets: TWO_LOOK },
+  { id: 'pll', sets: [...TWO_LOOK, 'full-pll'] },
+  { id: 'full', sets: FULL },
+  { id: 'advanced', sets: ADVANCED },
+  { id: 'expert', sets: [...ADVANCED, 'zbll', 'zbls', 'vls'] },
+];
 export const LEVELS: Record<CoachEvent, readonly Level[]> = {
-  '333': [
-    { id: 'two-look', sets: TWO_LOOK },
-    { id: 'pll', sets: [...TWO_LOOK, 'full-pll'] },
-    { id: 'full', sets: FULL },
-    { id: 'advanced', sets: ADVANCED },
-    { id: 'expert', sets: [...ADVANCED, 'zbll', 'zbls', 'vls'] },
-  ],
+  '333': CFOP,
+  '333oh': CFOP,
   '222': [
     { id: 'ortega', sets: ['ortega'] },
     { id: 'cll', sets: ['ortega', 'cll'] },
@@ -69,9 +75,11 @@ export const LEVELS: Record<CoachEvent, readonly Level[]> = {
   ],
 };
 
+const CFOP_EXTRAS: readonly SetId[] = ['full-oll', 'full-pll', 'keyhole', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'];
 /** Sets that can be switched off. The others are what everything else falls back on. */
 export const OPTIONAL: Record<CoachEvent, readonly SetId[]> = {
-  '333': ['full-oll', 'full-pll', 'keyhole', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'],
+  '333': CFOP_EXTRAS,
+  '333oh': CFOP_EXTRAS,
   '222': ['cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'],
   '444': ['full-oll', 'full-pll', '4x4-oll-parity', '4x4-pll-parity'],
   pyram: ['pyraminx-l3e', 'pyraminx-l4e'],

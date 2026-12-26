@@ -3,12 +3,13 @@ import { choose } from '../coach/choices';
 import { countTurns } from '../coach/cube';
 import type { Course } from '../coach/course';
 import type { Plan, PlanStep, Style } from '../coach/plan';
+import type { Hand } from '../coach/hands';
 import { SETS, type CoachEvent } from '../coach/sets';
 import type { Tutor } from '../coach/tutor';
 import { splitsOfPlan, writeSplits } from '../coach/splitsText';
 import { caseNameOf, holdOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
-import { Switch } from './Controls';
+import { IconButton } from './Controls';
 import { CopyButton } from './CopyButton';
 import { listOfWords, useChoices } from './Know';
 import { useLesson } from './LessonView';
@@ -20,25 +21,27 @@ export const Ways = ({ plans, plan, onPick }: { plans: Plan[]; plan: Plan; onPic
   <div className="ways" role="group" aria-label="Solutions">
     {plans.map(({ style, turns, fresh }) => (
       <button key={style} aria-pressed={plan.style === style} onClick={() => onPick(style)}>
-        <span>{STYLES[style]}</span>
+        <span title={fresh.length > 0 ? `With ${listOfWords(fresh.map((set) => SETS[set]))}` : undefined}>{fresh.length > 0 ? `+ ${listOfWords(fresh.map((set) => SETS[set]))}` : STYLES[style]}</span>
         <b>{turns}</b>
-        <small>{fresh.length > 0 ? `turns, with ${listOfWords(fresh.map((set) => SETS[set]))}` : 'turns'}</small>
+        <small>turns</small>
       </button>
     ))}
   </div>
 );
 
 /** What is awkward about it, in one line. */
-function awkward(plan: Plan, event: CoachEvent): string {
+function awkward(plan: Plan, event: CoachEvent, hand: Hand): string {
   const moves = plan.steps.flatMap((step) => step.moves);
   const of = (letters: string) => moves.filter((move) => letters.includes(move.replace(/^\d/, '')[0])).length;
   if (event === 'pyram') {
     const [turns, backs] = [plan.rotations, of('B')];
     const parts = [...(turns > 0 ? [count(turns, 'turn') + ' of the whole puzzle'] : []), ...(backs > 0 ? [count(backs, 'B turn')] : [])];
-    return parts.length > 0 ? `On the way: ${listOfWords(parts)}.` : 'Only R, U and L turns, without turning the puzzle.';
+    return parts.length > 0 ? listOfWords(parts) : 'Only R, U and L turns';
   }
-  const parts = ([['cube rotation', plan.rotations], ['F turn', of('Ff')], ['B turn', of('Bb')], ['slice', of('MES')]] as const).flatMap(([what, n]) => (n > 0 ? [count(n, what)] : []));
-  return parts.length > 0 ? `On the way: ${listOfWords(parts)}.` : 'Only R, U, L and D turns, without turning the cube.';
+  // With one hand, the side that lies in it is hard to turn.
+  const inHand = event === '333oh' && (hand === 'left' ? 'L' : 'R');
+  const parts = ([['cube rotation', plan.rotations], ...(inHand ? [[`${inHand} turn`, of(inHand)] as const] : []), ['F turn', of('Ff')], ['B turn', of('Bb')], ['slice', of('MES')]] as const).flatMap(([what, n]) => (n > 0 ? [count(n, what)] : []));
+  return parts.length > 0 ? listOfWords(parts) : `Only R, U${inHand ? '' : ', L'} and D turns`;
 }
 
 export const Piece = ({ step }: { step: PlanStep }) =>
@@ -47,9 +50,9 @@ export const Piece = ({ step }: { step: PlanStep }) =>
 /** Says what a covered step is without giving away how it is done. */
 export const coveredTitle = (step: PlanStep) => (step.id === 'cross' ? 'Cross' : step.id === 'pair' ? 'Next pair' : step.id === 'v' ? 'First side' : step.name);
 
-export function Steps({ tutor, lesson, scramble, follows, onLook }: { tutor: Tutor; lesson: Course; scramble: string; follows: boolean; onLook: () => void }) {
+export function Steps({ tutor, lesson, scramble, isOnly, follows, onLook }: { tutor: Tutor; lesson: Course; scramble: string; isOnly: boolean; follows: boolean; onLook: () => void }) {
   const { done, shown, step: now } = useLesson(tutor, lesson);
-  const { covered } = useChoices();
+  const { covered, hand } = useChoices();
   const { event, plan, starts, steps } = lesson;
   const goTo = (step: number) => {
     // A cube in the hands says itself where it is.
@@ -69,12 +72,9 @@ export function Steps({ tutor, lesson, scramble, follows, onLook }: { tutor: Tut
   return (
     <>
       <div className="steps-head">
-        <p className="muted">{awkward(plan, event)}</p>
+        <p className="muted">{isOnly && <><b>{plan.turns}</b> turns, </>}{awkward(plan, event, hand)}</p>
         <CopyButton of={() => writeSplits(event, scramble, lesson.cubes[0], splitsOfPlan(steps, plan))} />
-        <label>
-          <span>Hide until I ask</span>
-          <Switch label="Hide the moves until I ask" value={covered} onChange={(covered) => choose({ covered })} />
-        </label>
+        <IconButton icon="hide" label={covered ? 'Stop hiding the moves' : 'Hide the moves until I ask'} pressed={covered} onClick={() => choose({ covered: !covered })} />
       </div>
       <ol className="coach-steps" ref={list}>
         {steps.map((step, i) => {

@@ -1,5 +1,6 @@
 import { memo, useEffect, useState, type ReactNode } from 'react';
 import type { App, View } from '../app';
+import { COACH_EVENTS } from '../coach/sets';
 import { APP_NAME } from '../config';
 import { eventInfo, shortName } from '../core/events';
 import { inspectionSetting } from '../core/modes';
@@ -96,15 +97,27 @@ const TopBar = memo(({ app }: { app: App }) => {
   const onTimer = view === 'timer';
   return (
     <header className="top-bar">
-      <button className="picker" onClick={() => app.open({ type: 'event' })} aria-label={`Event: ${eventInfo(event).name}`}>
-        <EventIcon event={event} />
-        <b>{shortName(event)}</b>
-        <Icon name="down" />
-      </button>
-      <button className="picker session" onClick={() => app.open({ type: 'session' })} aria-label={`Session: ${app.currentSession.name}`}>
-        <span>{app.currentSession.name}</span>
-        <Icon name="down" />
-      </button>
+      {view === 'coach' ? (
+        <div className="coach-events" role="group" aria-label="Event">
+          {COACH_EVENTS.map((id) => (
+            <button key={id} aria-pressed={id === event} title={eventInfo(id).name} onClick={() => app.setEvent(id)}>
+              <EventIcon event={id} /> <span>{shortName(id).replace('3x3 ', '')}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <>
+          <button className="picker" onClick={() => app.open({ type: 'event' })} aria-label={`Event: ${eventInfo(event).name}`}>
+            <EventIcon event={event} />
+            <b>{shortName(event)}</b>
+            <Icon name="down" />
+          </button>
+          <button className="picker session" onClick={() => app.open({ type: 'session' })} aria-label={`Session: ${app.currentSession.name}`}>
+            <span>{app.currentSession.name}</span>
+            <Icon name="down" />
+          </button>
+        </>
+      )}
       <span className="spacer" />
       {onTimer && inspection && mode !== 'typing' && (
         <IconButton
@@ -124,7 +137,7 @@ const TopBar = memo(({ app }: { app: App }) => {
         />
       )}
       {onTimer && kind !== 'moves' && <ModePicker app={app} />}
-      {canPopOut() && (
+      {canPopOut() && (view !== 'coach' || popOut) && (
         <IconButton
           icon="popout"
           label={popOut ? 'Close pop-out' : 'Pop out'}

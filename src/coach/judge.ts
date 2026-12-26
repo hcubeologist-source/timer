@@ -1,4 +1,5 @@
 import { SPOTS } from '../core/cube3';
+import { turningHands } from './hands';
 import type { Style } from './plan';
 import type { SetId } from './sets';
 
@@ -61,10 +62,12 @@ export const SEARCH = SAME_PIECE.map((places, i) =>
 
 /**
  * Turns people avoid even when a finger reaches them: at the back they turn blind, and in front the hand
- * covers the pieces. Kept apart from fingers.ts, which only says how long a turn takes.
+ * covers the pieces. Kept apart from fingers.ts, which only says how long a turn takes. With one hand such turns
+ * take so long that they are avoided anyway.
  */
 const DISLIKED: Record<string, number> = { B: 1.3, b: 1.3, F: 0.3, f: 0.5, D: 0.15, d: 0.5, u: 0.5, E: 0.8, S: 0.4 };
-export const dislike = (moves: readonly string[]) => moves.reduce((sum, name) => sum + (DISLIKED[name[0]] ?? 0), 0);
+export const dislike = (moves: readonly string[]) =>
+  turningHands() === 'both' ? moves.reduce((sum, name) => sum + (DISLIKED[name[0]] ?? 0), 0) : 0;
 
 /**
  * What a pair costs on top of that. While adding pairs, a half turn in front or at the back is worse than
