@@ -30,6 +30,8 @@ const ABOUT: Partial<Record<SetId, string>> = {
   'leg-1': 'EG-1 with the matching pair on the left',
   tcll: 'From a layer with one corner twisted',
   'pyraminx-l4e': 'The last four edges at once, straight after the V',
+  'pyraminx-l3e': 'After the V the edge at the back, then the last three at once',
+  '4x4-oll-parity': 'OLL and parity at once where there is a case for it. Without it, parity goes first and OLL after it',
   '4x4-pll-parity': 'PLL and parity at once. Without it, parity goes first and PLL after it',
 };
 
@@ -55,7 +57,7 @@ const isLikeThree = (event: CoachEvent) => event === '333' || event === '444';
 /** What everything else falls back on, where there is only one way to do it. */
 const BASIC: Partial<Record<CoachEvent, { name: string; about: string }>> = {
   '222': { name: 'Ortega', about: 'A face, then OLL and PBL. For when nothing else fits.' },
-  pyram: { name: 'Last layer', about: 'One side with everything round it, then the three edges on top.' },
+  pyram: { name: 'Last layer', about: 'One side with everything round it, then the three edges on top. For when nothing else fits.' },
 };
 
 /** In a few words, what the coach goes by. Opens the dialog below. */
@@ -83,7 +85,7 @@ export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
 
 /** 4x4: how to get to a 3x3. */
 export function MethodChoice() {
-  const { method, inRounds } = useChoices();
+  const { method, inRounds, firstSlice } = useChoices();
   return (
     <div className="method-choice">
       <Segments label="Method" options={[['yau', 'Yau'], ['redux', 'Reduction']]} value={method} onChange={(method) => choose({ method })} />
@@ -92,6 +94,12 @@ export function MethodChoice() {
           <span>3-2-3 edge pairing</span>
           <Switch label="3-2-3 edge pairing" value={inRounds} onChange={(inRounds) => choose({ inRounds })} />
         </label>
+      )}
+      {method === 'yau' && inRounds && (
+        <div className="first-slice" title="The turn of the two upper layers that the first three edges begin with. With Uw you look at the front left and put edges in on the right, with Uw' the other way round.">
+          <span>Start with</span>
+          <Segments label="Start 3-2-3 with" options={[['any', 'Either'], ['Uw', 'Uw'], ["Uw'", "Uw'"]]} value={firstSlice} onChange={(firstSlice) => choose({ firstSlice })} />
+        </div>
       )}
     </div>
   );
@@ -145,7 +153,7 @@ export function Know({ event }: { event: CoachEvent }) {
         <section className="know-row">
           <div>
             <b>Method</b>
-            <p className="muted">Yau makes the cross on the way, and with 3-2-3 its last eight edges go in three rounds. Reduction does all centres first, then the edges two at a time.</p>
+            <p className="muted">Yau makes the cross on the way, and with 3-2-3 its last eight edges go in three rounds: three lined up in the middle, then two, then three. Reduction does all centres first, then the edges two at a time.</p>
           </div>
           <MethodChoice />
         </section>

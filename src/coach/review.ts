@@ -9,6 +9,7 @@ import { after, countTurns, fromColours, heldAs, isRotation, movesOf, onceEach, 
 import { holdIndexOf, reportsOf, rotationBetween, upright } from './guide';
 import { avoided, LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
 import { casesOf, type ListId } from './lists';
+import type { FirstSlice } from './reduce';
 import type { Plan, PlanStep } from './plan';
 import type { CoachEvent, SetId } from './sets';
 
@@ -50,6 +51,8 @@ export interface ReviewQuestion {
   unknown: readonly string[];
   /** 4x4: whether the coach pairs the last eight edges as three, two and three. */
   inRounds?: boolean;
+  /** 4x4: which way the upper half goes first for that. */
+  firstSlice?: FirstSlice;
 }
 
 /** Moves that did nothing, or that fewer would have done. */

@@ -48,6 +48,24 @@ test.each([['222', 12], ['pyram', 16]] as const)('finds nothing much wrong with 
   expect(sum).toBeGreaterThan(80);
 });
 
+test('goes over the edge at the back and the last three as steps of their own', () => {
+  let found = 0;
+  for (let i = 0; i < 30 && found < 5; i++) {
+    const cube = scrambled('pyram');
+    const plan = planFor('pyram', cube, { sets: [...LEVELS.pyram[1].sets] });
+    const at = plan?.steps.findIndex(({ facts }) => facts.slot === 'back') ?? -1;
+    if (!plan || at < 0 || plan.steps[at + 1]?.set !== 'pyraminx-l3e') continue;
+    found++;
+    const own = reviewStages({ event: 'pyram', cube, solve: { moves: movesOf('pyram', plan) }, sets: [...LEVELS.pyram[1].sets], unknown: [] });
+    const titles = own.steps.map((step) => titleOfStep(step, own.bottom));
+    const last = titles.indexOf('Last three edges');
+    expect(titles.join()).not.toContain('Last four edges');
+    expect(titles[last - 1]).toMatch(/^\w+ and \w+ edge$/);
+    expect(own.accuracy).toBeGreaterThan(70);
+  }
+  expect(found).toBeGreaterThan(0);
+});
+
 test.each(['222', 'pyram'] as const)('finds a detour on %s, and offers a way that gets to the same place', (event) => {
   for (let i = 0; i < 8; i++) {
     const cube = scrambled(event);

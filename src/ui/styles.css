@@ -2539,6 +2539,13 @@ kbd {
   align-items: center;
   gap: 10px;
 }
+.method-choice .first-slice {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 /* The parts of pairing edges, with a word under each. */
 .moves.acts {
   display: flex;

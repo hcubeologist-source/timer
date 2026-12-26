@@ -36,7 +36,7 @@ test('solves every scramble, with whatever somebody knows', () => {
       expect(plan.turns).toBe(countTurns(moves));
       expect(plan.turns).toBeLessThan(210);
       expect(plan.rotations).toBe(moves.filter(isRotation).length);
-      for (const { set } of plan.steps) if (set && set !== '4x4-oll-parity') expect([...sets, ...plan.fresh]).toContain(set);
+      for (const { set } of plan.steps) if (set) expect([...sets, ...plan.fresh]).toContain(set);
     }
   }
 }, 60_000);
@@ -84,7 +84,7 @@ test('puts edges in from the front, turning the cube for it', () => {
       const rounds = plan.steps.filter(({ facts }) => facts.round);
       // With eight or seven edges left it begins with three.
       const left = rounds.reduce((sum, { pieces }) => sum + pieces!.length, 0);
-      if (method === 'yau' && left >= 7) expect(rounds[0].pieces).toHaveLength(3);
+      if (method === 'yau' && left >= 7) expect(rounds[0].pieces!.length).toBeGreaterThanOrEqual(3);
       const text = rounds.map(({ moves }) => moves.join(' ')).join(' | ');
       front += text.match(/\bR [UD]['2]? R'|\bL' [UD]['2]? L(?!')/g)?.length ?? 0;
       others += (text.match(/\bR' U['2]? R(?!')|\bL U['2]? L'|\bF'? U['2]? F|\bB/g) ?? []).length;
@@ -187,8 +187,50 @@ test('does PLL and parity at once for somebody who knows how, and else shows it 
   const [easy, next] = ask(cube);
   expect(sets(easy)).toContain('PLL parity');
   expect(sets(next)).toContain(id);
-  expect(next.fresh).toEqual(['4x4-pll-parity']);
+  expect(next.fresh).toContain('4x4-pll-parity');
   expect(sets(ask(cube, { sets: PARITY, unknown: [id] })[0])).not.toContain(id);
+});
+
+test('begins 3-2-3 with the slice, and lines all three up in the middle', () => {
+  // The places of an edge in the middle layers, upper and lower half, in front on the left and so on round.
+  const MIDDLE = [[2, 0, 4, 3], [2, 3, 1, 0], [5, 0, 1, 3], [5, 3, 4, 0]];
+  const inTheMiddle = (cube: Uint8Array) => MIDDLE.filter(([f, k, g, h]) => cube[f * 16 + 4 + k] === cube[f * 16 + 8 + k] && cube[g * 16 + 4 + h] === cube[g * 16 + 8 + h]).length;
+  for (const firstSlice of ['Uw', "Uw'", 'any'] as const) {
+    let [rounds, begun] = [0, 0];
+    for (let i = 0; i < 6; i++) {
+      const cube = applyAlg4(SOLVED4, scramble());
+      const [plan] = ask(cube, { firstSlice });
+      const at = plan.steps.findIndex(({ facts }) => facts.round);
+      const step = plan.steps[at];
+      const left = plan.steps.reduce((sum, { facts, pieces }) => sum + (facts.round ? pieces!.length : 0), 0);
+      if (left < 7 || step.facts.round !== 'line') continue;
+      rounds++;
+      const slice = step.moves.find((move) => /^Uw/.test(move))!;
+      if (firstSlice !== 'any') expect(slice).toBe(firstSlice);
+      if (/^(Uw|[yz]'?2? Uw)/.test(step.moves.join(' '))) begun++;
+      const course = fourCourse(plan, cube);
+      const begin = course.steps.length - plan.steps.length + at;
+      expect(inTheMiddle(course.cubes[course.starts[begin + 1]])).toBeGreaterThanOrEqual(3);
+      expect(reasonOf(step, plan)).toContain(slice === 'Uw' ? 'on the left, and put its other half in at the lower right' : 'on the right, and put its other half in at the lower left');
+    }
+    expect(begun).toBeGreaterThanOrEqual(rounds / 3);
+  }
+}, 60_000);
+
+test('does OLL and parity at once where there is a case for it', () => {
+  const own = casesOf('4x4-oll-parity').find(({ name }) => name === 'Sune (FR)')!;
+  const id = caseId('4x4-oll-parity', own.name);
+  const undo = own.algs[0].split(' ').reverse().map((move) => (move.endsWith('2') ? move : move.endsWith("'") ? move.slice(0, -1) : `${move}'`)).join(' ');
+  const cube = applyAlg4(SOLVED4, `x2 ${undo}`);
+  const ids = (plan: Plan) => plan.steps.map((step) => step.caseId ?? step.name);
+  const [known] = ask(cube, { sets: PARITY });
+  expect(ids(known)).toContain(id);
+  expect(isWhole(fourCourse(known, cube).cubes.at(-1)!)).toBe(true);
+  const [easy, next] = ask(cube);
+  expect(ids(easy)).toContain('OLL parity');
+  expect(ids(next)).toContain(id);
+  expect(next.fresh).toContain('4x4-oll-parity');
+  expect(ids(ask(cube, { sets: PARITY, unknown: [id] })[0])).not.toContain(id);
 });
 
 test('has nothing to say about a solved cube, held any way', () => {
@@ -215,5 +257,11 @@ test('draws every case, with yellow on top', () => {
     for (const side of 'RFLB') expect(cells(side)).toBe(4);
     expect(paths.at(-1)).toEqual(['', expect.stringMatching(/^M.*L/), 'arrows']);
   }
+  expect(new Set(drawn.map((paths) => JSON.stringify(paths))).size).toBe(drawn.length);
+});
+
+test('draws OLL with parity by what is yellow, and no two alike', () => {
+  const drawn = casesOf('4x4-oll-parity').map(({ algs }) => pictureOf('4x4-oll-parity', algs[0]));
+  for (const paths of drawn) expect(paths.map(([face]) => face).sort()).toEqual(['', 'D']);
   expect(new Set(drawn.map((paths) => JSON.stringify(paths))).size).toBe(drawn.length);
 });

@@ -31,6 +31,9 @@ export function mended(cube: Stickers, { flipped, swapped }: { flipped: boolean;
   return result;
 }
 
+/** Lists that put a parity right together with what comes after it. */
+const PARITY_SETS = ['4x4-oll-parity', '4x4-pll-parity'] as const satisfies readonly SetId[];
+
 const SETTINGS = { crosses: 1, beam: 60 };
 const isTopStep = ({ id }: PlanStep) => id !== 'pair' && id !== 'cross';
 const isFlat = (cube: Stickers) => cube.subarray(0, 9).every((colour) => colour === cube[4]);
@@ -48,10 +51,10 @@ const add = ({ cube, steps, beats }: Line, step: PlanStep, look = 0): Line => ({
 });
 const best = (lines: Line[]) => lines.reduce<Line | null>((a, b) => (a && a.beats <= b.beats ? a : b), null);
 
-export function solveFour({ cube, colours, sets, unknown, method = 'yau', inRounds = true }: Question): Answer {
+export function solveFour({ cube, colours, sets, unknown, method = 'yau', inRounds = true, firstSlice }: Question): Answer {
   const known = new Set(unknown);
   if (asCube3(cube) && isSolved(asCube3(cube)!)) return { plans: [] };
-  const reduced = reduce(cube, { crosses: colours, method, inRounds });
+  const reduced = reduce(cube, { crosses: colours, method, inRounds, firstSlice });
   if (!reduced) throw new Error('No 4x4 looks like this');
 
   /** What the coach for the 3x3 would do from here, as moves of a 4x4. */
@@ -77,22 +80,31 @@ export function solveFour({ cube, colours, sets, unknown, method = 'yau', inRoun
   if (!fromColours(upright(asCube3(begun.cube)!))) throw new Error('No 4x4 looks like this');
 
   const wishes = [new Set(sets)];
-  if (!sets.includes('4x4-pll-parity')) wishes.push(new Set([...sets, '4x4-pll-parity']));
+  const others = PARITY_SETS.filter((set) => !sets.includes(set));
+  if (others.length > 0) wishes.push(new Set([...sets, ...others]));
   const lines = wishes.map((own) => {
     const pairs = ask(begun.cube, own).filter((step) => !isTopStep(step)).reduce((line, step) => add(line, step), begun);
     return lastLayer(pairs, own, ask, known);
   });
-  const [easy, next] = lines.map((line, i) => planOf(line, reduced.hold, reduced.cross, i > 0));
-  const isNew = next?.steps.some(({ set }) => set === '4x4-pll-parity');
-  return { plans: isNew ? [easy, next] : [easy] };
+  const [easy, next] = lines.map((line) => planOf(line, reduced.hold, reduced.cross, others.filter((other) => line.steps.some(({ set }) => set === other))));
+  return { plans: next?.fresh.length > 0 ? [easy, next] : [easy] };
 }
+
+/** Every case of a list, with the top turned first in each way. */
+const withCases = (line: Line, set: (typeof PARITY_SETS)[number], part: number, name: string, unknown: ReadonlySet<string>): Line[] =>
+  casesOf(set).filter((own) => !unknown.has(caseId(set, own.name))).flatMap(({ name: caseName, algs }) =>
+    TOPS.map((turn) => add(line, { id: 'parity', part, name, moves: [...split(turn), ...split(algs[0])], facts: {}, set, caseName, caseId: caseId(set, caseName) }, LOOK_ONE)));
 
 function lastLayer(pairs: Line, own: ReadonlySet<SetId>, ask: (cube: Stickers, own: ReadonlySet<SetId>) => PlanStep[], unknown: ReadonlySet<string>): Line {
   const three = asCube3(pairs.cube)!;
   const starts = paritiesOf(three).flipped
-    ? TOPS.map((turn) => add(pairs, { id: 'parity', part: 2, name: 'OLL parity', moves: [...split(turn), ...OLL_PARITY], facts: {}, set: '4x4-oll-parity' }, LOOK_PARITY))
+    ? TOPS.map((turn) => add(pairs, { id: 'parity', part: 2, name: 'OLL parity', moves: [...split(turn), ...OLL_PARITY], facts: {} }, LOOK_PARITY))
     : [pairs];
-  const flat = best(starts.map((line) => {
+  // When the plain algorithm is all it takes, there is nothing to do at once.
+  const atOnce = paritiesOf(three).flipped && own.has('4x4-oll-parity') && !starts.some(({ cube }) => isFlat(asCube3(cube)!))
+    ? withCases(pairs, '4x4-oll-parity', 2, 'OLL with parity', unknown).filter(({ cube }) => isFlat(asCube3(cube)!))
+    : [];
+  const flat = best(atOnce) ?? best(starts.map((line) => {
     if (isFlat(asCube3(line.cube)!)) return line;
     return ask(line.cube, own).filter(({ part }) => part === 2).reduce((line, step) => add(line, step, LOOK_ONE), line);
   }))!;
@@ -112,13 +124,10 @@ function lastLayer(pairs: Line, own: ReadonlySet<SetId>, ask: (cube: Stickers, o
   };
   if (!paritiesOf(top).swapped) return finish(flat);
   const inOne = own.has('4x4-pll-parity')
-    ? casesOf('4x4-pll-parity').filter(({ name }) => !unknown.has(caseId('4x4-pll-parity', name))).flatMap(({ name, algs }) =>
-      TOPS.flatMap((turn) => {
-        const moves = [...split(turn), ...split(algs[0])];
-        const line = add(flat, { id: 'parity', part: 3, name: 'PLL with parity', moves, facts: {}, set: '4x4-pll-parity', caseName: name, caseId: caseId('4x4-pll-parity', name) }, LOOK_ONE);
-        const end = asCube3(line.cube);
-        return end && lastTurn(end) !== undefined ? [finish(line)] : [];
-      }))
+    ? withCases(flat, '4x4-pll-parity', 3, 'PLL with parity', unknown).filter(({ cube }) => {
+      const end = asCube3(cube);
+      return end && lastTurn(end) !== undefined;
+    }).map(finish)
     : [];
   if (inOne.length > 0) return best(inOne)!;
   return best(TOPS.map((turn) =>
@@ -130,9 +139,9 @@ const NAMES: Record<ReduceStep['id'], string> = { centre: 'Centre', 'cross-edge'
 const stepOf = ({ id, moves, colours }: ReduceStep, facts: Facts): PlanStep =>
   ({ id: id === 'centres' ? 'centre' : id, part: PARTS[id], name: NAMES[id], moves, pieces: colours, facts });
 
-function planOf({ steps, beats }: Line, hold: number, bottom: number, isNext: boolean): Plan {
+function planOf({ steps, beats }: Line, hold: number, bottom: number, fresh: SetId[]): Plan {
   const moves = steps.flatMap((step) => step.moves);
   const turns = countTurns(moves);
-  return { style: isNext ? 'next' : 'easy', hold, bottom, steps, turns, rotations: moves.length - turns, beats, price: beats, fresh: isNext ? ['4x4-pll-parity'] : [] };
+  return { style: fresh.length > 0 ? 'next' : 'easy', hold, bottom, steps, turns, rotations: moves.length - turns, beats, price: beats, fresh };
 }
 

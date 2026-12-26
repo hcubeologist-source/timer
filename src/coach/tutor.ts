@@ -253,11 +253,11 @@ export class Tutor {
     const id = ++this.asked;
     this.rest();
     this.state.set({ status: 'thinking' });
-    const { colours: faces, sides, sets, unknown, method, inRounds } = this.options.choices();
+    const { colours: faces, sides, sets, unknown, method, inRounds, firstSlice } = this.options.choices();
     const colours = this.event === 'pyram' ? sides : faces;
     try {
       const cube = this.cube;
-      const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, method, inRounds, ...more });
+      const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, method, inRounds, firstSlice, ...more });
       if (id !== this.asked) return;
       this.state.set({ status: 'ready', plans, ...(plans.length === 0 && { lesson: null }) });
       const plan = plans.find(({ style }) => style === this.style) ?? plans[0];

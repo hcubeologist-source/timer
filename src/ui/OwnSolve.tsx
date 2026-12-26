@@ -106,7 +106,7 @@ interface Props {
 /** Somebody solves the scramble their own way, and the coach goes over it. */
 export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const { goingOver, solves } = useAppState(app);
-  const { sets, unknown, inRounds } = useChoices();
+  const { sets, unknown, inRounds, firstSlice } = useChoices();
   const place = `${event} ${scramble}`;
   const [own, setOwn] = useState<Own>(() => {
     const solve = event !== '333' ? undefined : solves.find(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
@@ -145,14 +145,14 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const isWanted = isRead || !isSlow(event);
 
   const question = useMemo((): ReviewQuestion | null => {
-    const known = { event, sets: sets[event], unknown, inRounds };
+    const known = { event, sets: sets[event], unknown, inRounds, firstSlice };
     if (recorded) {
       const turns = readTurns(recorded.turns)!;
       const end = recorded.end ? Uint8Array.from(recorded.end, (face) => FACES.indexOf(face)) : undefined;
       return { ...known, cube: positions(turns, end)[0], solve: { turns } };
     }
     return scrambled && isWanted && countTurns(moves) > 0 ? { ...known, cube: scrambled.cube, solve: { moves: [...scrambled.held, ...moves] } } : null;
-  }, [event, recorded, moves, scrambled, sets, unknown, inRounds, isWanted]);
+  }, [event, recorded, moves, scrambled, sets, unknown, inRounds, firstSlice, isWanted]);
   const asked = useReview(app, question);
   // Somebody who changes what they know sees the old answer until the new one is there, but never one about other moves.
   const isCurrent = asked !== null && question !== null && (asked.question === question || JSON.stringify(asked.question.solve) === JSON.stringify(question.solve));
@@ -330,7 +330,7 @@ const ABOUT: Record<CoachEvent, { graded: string; moves: ReactNode; whole: React
     graded: 'the centres, the cross, the edges, each pair, OLL and PLL, with Yau or Reduction',
     moves: <><b>R U' F2</b> for the sides, <b>Rw</b> or <b>r</b> for two layers, <b>3Rw</b> for three, <b>2R</b> for the second one alone.</>, whole: <><b>x y z</b> when you turn the whole cube, at the start too.</>,
   },
-  pyram: { graded: 'the V, the last edge and the last algorithm', moves: <><b>R U' L B'</b> for big turns, <b>r u' l b'</b> for the tips.</>, whole: <><b>y</b> when you turn the whole Pyraminx, or <b>[R]</b> to turn it about another corner.</> },
+  pyram: { graded: 'the V, the edge after it and the last algorithm', moves: <><b>R U' L B'</b> for big turns, <b>r u' l b'</b> for the tips.</>, whole: <><b>y</b> when you turn the whole Pyraminx, or <b>[R]</b> to turn it about another corner.</> },
 };
 
 const About = ({ event, usesCube }: { event: CoachEvent; usesCube: boolean }) => (

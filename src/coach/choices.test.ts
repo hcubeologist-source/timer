@@ -16,4 +16,13 @@ test('keeps what is valid and drops the rest', () => {
   expect(readChoices({ method: 'redux', inRounds: false, speed: 2 })).toMatchObject({ method: 'redux', inRounds: false, speed: 2 });
   expect(readChoices({ method: 'k4', inRounds: 1, speed: 9 })).toMatchObject({ method: 'yau', inRounds: true, speed: 1 });
   expect(readChoices({ colours: [] }).colours).toEqual([0]);
+  expect(readChoices({ firstSlice: "Uw'" }).firstSlice).toBe("Uw'");
+  expect(readChoices({ firstSlice: 'Dw' }).firstSlice).toBe('any');
+});
+
+test('brings intuitive L4E to whoever chose before it was there, and leaves it off once it is switched off', () => {
+  const old = { sets: { pyram: ['pyraminx-last-layer'] } };
+  expect(readChoices(old).sets.pyram).toEqual(['pyraminx-last-layer', 'pyraminx-l3e']);
+  expect(readChoices({ ...old, version: 2 }).sets.pyram).toEqual(['pyraminx-last-layer']);
+  expect(readChoices(null).sets.pyram).toEqual(['pyraminx-last-layer', 'pyraminx-l3e']);
 });

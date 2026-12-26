@@ -1,5 +1,5 @@
 import type { Stickers } from '../core/cube3';
-import type { Act, Method, ReduceStep } from './reduce';
+import type { Act, FirstSlice, Method, ReduceStep } from './reduce';
 import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
@@ -17,6 +17,8 @@ export interface Question {
   method?: Method;
   /** 4x4: pairs the last eight edges as three, two and three, unless told otherwise. */
   inRounds?: boolean;
+  /** 4x4: which way the upper half goes first for that. Either, unless told otherwise. */
+  firstSlice?: FirstSlice;
 }
 
 /** What can be said about a step, for a person to learn from. */

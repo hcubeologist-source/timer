@@ -92,7 +92,8 @@ test('a detour is found, with turns that did nothing and a better way from the s
 
 test('what it offers instead does the same from where somebody was', () => {
   let offers = 0;
-  for (let i = 0; i < 7; i++) {
+  // Some solves of the coach leave nothing to offer, so there are more of them when it was few.
+  for (let i = 0; i < 7 || (offers < 3 && i < 30); i++) {
     const cube = scrambled();
     const own = review({ ...known, cube, solve: { moves: movesOf(planFor(cube, BASIC)) } });
     for (const step of own.steps) {

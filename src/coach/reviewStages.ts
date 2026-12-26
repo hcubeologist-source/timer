@@ -159,6 +159,8 @@ const uprightPyraminx = (state: Stickers) =>
 const isTip = (move: string) => /^[ulrb]/.test(move);
 const isSolvedPyraminx = (state: Stickers) => isSolvedAs('pyram', state);
 
+const MOST_FOR_AN_EDGE = 5;
+
 const pyraminx: Game = {
   real: (state) => uprightPyraminx(state).join(''),
   cycle: 3,
@@ -184,17 +186,30 @@ const pyraminx: Game = {
     while (tips < moves.length && isTip(moves[tips])) tips++;
     if (tips > begun) marks.push({ title: 'Tips', part: -1, at: tips, isDone: () => true, isPlain: true });
     marks.push({ title: `${colour(bottom)} ${layer === v ? 'layer' : 'V'}`, part: 0, at: v, isDone: (state) => stage(state) >= 1, look: (own) => planning(own.filter((move) => !isRotation(move) && !isTip(move)).length) });
-    if (layer > v && layer < solved) {
+    // The edge at the back may go in before the last three, with the V still there.
+    const own = (state: Stickers) => pyraminxProgress(uprightPyraminx(state))[top];
+    const isBack = (state: Stickers) => own(state).stage >= 2 || Boolean(own(state).back?.isDone);
+    const back = layer > v ? firstOf(states, v, (state, i) => i < Math.min(solved, layer) && isBack(state)) : Infinity;
+    /** Turning the top to match is part of what came before it. */
+    const isTopTurn = (move: string) => move[0] === 'U' || isRotation(move) || isTip(move);
+    const isLast = layer >= solved || moves.slice(layer, solved).every(isTopTurn);
+    const goesByBack = back < layer && isLast;
+    // An edge that goes in by itself takes no more turns than this.
+    const isFour = layer > v && layer < Infinity && !goesByBack && (layer === solved || (isLast && moves.slice(v, layer).filter((move) => !isRotation(move) && !isTip(move)).length > MOST_FOR_AN_EDGE));
+    if (layer > v && layer < solved && !goesByBack && !isFour) {
       const missing = far[v][top].missing[0] ?? [bottom];
       marks.push({ title: `${colour(missing[0])} and ${COLOURS[missing[1]]} edge`, part: 1, at: layer, isDone: (state) => stage(state) >= 2, look: () => PYRAMINX_LOOK.edge });
     }
+    if (goesByBack && back > v) {
+      const [one, other] = far[back][top].back!.colours;
+      marks.push({ title: `${colour(one)} and ${COLOURS[other]} edge`, part: 1, at: back, isDone: isBack, look: () => PYRAMINX_LOOK.edge });
+    }
     if (solved < Infinity) {
-      const isFour = layer === solved && layer > v;
       const last = marks.at(-1)!.at;
-      const isOnlyTop = moves.slice(last, solved).every((move) => move[0] === 'U' || isRotation(move) || isTip(move));
+      const isOnlyTop = moves.slice(last, solved).every(isTopTurn);
       marks.push({
         title: isFour ? 'Last four edges' : isOnlyTop ? 'AUF' : 'Last three edges', part: isFour ? 3 : 2, at: solved, isDone: (state) => stage(state) >= 3,
-        look: () => (isFour ? PYRAMINX_LOOK['pyraminx-l4e'] : isOnlyTop ? 0 : PYRAMINX_LOOK['pyraminx-last-layer']),
+        look: () => (isFour ? PYRAMINX_LOOK['pyraminx-l4e'] : isOnlyTop ? 0 : PYRAMINX_LOOK[goesByBack ? 'pyraminx-l3e' : 'pyraminx-last-layer']),
       });
       const all = firstOf(states, solved, isSolvedPyraminx);
       if (all > solved && all < Infinity) marks.push({ title: 'Tips', part: -1, at: all, isDone: isSolvedPyraminx, isPlain: true });
@@ -300,8 +315,8 @@ const four: Game = {
     return course(bottom, marks);
   },
   // Yau does its cross before the centres, so with the centres done and no cross it goes on like reduction.
-  coach: (state, { bottom, method }, { sets, unknown, inRounds }) =>
-    solveFour({ event: '444', cube: state, colours: [bottom], sets, unknown, method: hasCentres(state, ALL) && crossEdges(state, bottom) < 3 ? 'redux' : method, inRounds }).plans[0] ?? null,
+  coach: (state, { bottom, method }, { sets, unknown, inRounds, firstSlice }) =>
+    solveFour({ event: '444', cube: state, colours: [bottom], sets, unknown, method: hasCentres(state, ALL) && crossEdges(state, bottom) < 3 ? 'redux' : method, inRounds, firstSlice }).plans[0] ?? null,
   // Whether a hundred turns get a little shorter is luck, and nobody can see it coming.
   foresight: 3,
   takes: (_, { hold }) => split(HOLDS[hold].name),

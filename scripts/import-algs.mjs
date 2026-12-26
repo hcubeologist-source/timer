@@ -12,27 +12,32 @@ const WANTED = {
   '4x4-oll-parity': 0, '4x4-pll-parity': 0,
 };
 
-/** The other cases of these are the first one with an OLL after it. */
-const FIRST_ONLY = ['4x4-oll-parity'];
+/** These break the V on the site, however they are read. What the names usually stand for keeps it. */
+const INSTEAD = { 'pyraminx-l4e': { Sledge: "R' L R L'", Hedge: "L R' L' R" } };
+/** The cases of the last four edges where the one at the back is in already, with the turn that leaves the top straight. */
+const LAST_THREE = { Sledge: '', Hedge: '', Clockwise: '', Counterclockwise: ' U', Righty: ' U', Lefty: " U'", Sexy: '', 'Left Sexy': '', '2 Flip': '', 'DR Flip': " U'", 'DL Flip': ' U' };
 
 /** The site turns the cube first where the open slot would not be front right. The coach turns the cube itself, so it does without. */
 const LAST_PAIR = ['wv', 'sv', 'vls', 'zbls'];
 
 const { sets } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const tidy = (alg) => alg.replace(/[()]/g, ' ').replace(/2'/g, '2').trim().split(/\s+/).join(' ');
+/** A turn on a Pyraminx is a third, so twice one way is once the other way. */
+const tidyPyraminx = (alg) => alg.replace(/[()]/g, ' ').replace(/2'/g, '').replace(/2/g, "'").trim().split(/\s+/).join(' ');
 const lines = Object.entries(WANTED).map(([id, extra]) => {
   const set = sets.find((s) => s.id === id);
   if (!set) throw new Error(`The export has no set ${id}`);
-  const cases = set.cases.slice(0, FIRST_ONLY.includes(id) ? 1 : undefined).map(({ name, group, main, alternatives }) => {
-    let algs = [main, ...alternatives.slice(0, extra)].map(tidy);
+  const cases = set.cases.map(({ name, group, main, alternatives }) => {
+    let algs = [INSTEAD[id]?.[name] ?? main, ...alternatives.slice(0, extra)].map(id.startsWith('pyraminx') ? tidyPyraminx : tidy);
     // On a 3x3 a small letter is shorter. A 4x4 has turns of three layers too, so there it is written as the WCA does.
     algs = algs.map((alg) =>
       id.startsWith('4x4') ? alg.replace(/[urfdlb]/g, (layers) => `${layers.toUpperCase()}w`) : alg.replace(/([URFDLB])w/g, (_, face) => face.toLowerCase()));
-    // A turn on a Pyraminx is a third, so twice one way is once the other way.
-    if (id.startsWith('pyraminx')) algs = algs.map((alg) => alg.replace(/2/g, "'"));
     return JSON.stringify([name, group, ...(LAST_PAIR.includes(id) ? algs.map((alg) => alg.replace(/^y[2']? /, '')) : algs)]);
   });
   return `${JSON.stringify(id)}: [\n${cases.join(',\n')}\n]`;
 });
+const four = JSON.parse(lines.find((line) => line.startsWith('"pyraminx-l4e"')).replace(/^[^:]+: /, ''));
+const three = Object.entries(LAST_THREE).map(([name, last]) => JSON.stringify([name, name.includes('Flip') ? 'Two the wrong way round' : 'Three edges', four.find(([own]) => own === name)[2] + last]));
+lines.push(`"pyraminx-l3e": [\n${three.join(',\n')}\n]`);
 writeFileSync('src/coach/algs.json', `{\n${lines.join(',\n')}\n}\n`);
 console.log(`${lines.length} sets`);

@@ -150,6 +150,10 @@ export function pictureOf(list: ListId, alg: string): Paint[] {
   }
   if (is4x4(list)) {
     const cube = bigCaseOf(alg);
+    if (list === '4x4-oll-parity') {
+      for (const [place, d] of ABOVE4) fill(cube[place] === U ? COLOUR_OF[U] : '', d);
+      return [...paths];
+    }
     for (const [place, d] of ABOVE4) fill(COLOUR_OF[cube[place]], d);
     return [...paths, ['', arrowsOf(cube), 'arrows']];
   }

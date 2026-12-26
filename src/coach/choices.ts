@@ -1,7 +1,7 @@
 import { SIDE_COLOURS } from '../core/pyraminx';
 import { recall, remember } from '../core/settings';
 import { LiveState } from '../core/liveState';
-import type { Method } from './reduce';
+import type { FirstSlice, Method } from './reduce';
 import { basics, LEVELS, OPTIONAL, type CoachEvent, type SetId } from './sets';
 
 export interface Choices {
@@ -16,6 +16,8 @@ export interface Choices {
   method: Method;
   /** 4x4: pair the last eight edges as three, two and three, and not in whatever order is easiest. */
   inRounds: boolean;
+  /** 4x4: which way the upper half goes first for that. */
+  firstSlice: FirstSlice;
   /** How fast solutions play, 1 being normal. */
   speed: number;
   /** Solutions stay covered, step by step, until asked for. */
@@ -24,6 +26,8 @@ export interface Choices {
   help: 'guide' | 'hint' | 'off';
   /** Say each step out loud. */
   spoken: boolean;
+  /** What there was to choose from when this was kept. */
+  version: number;
 }
 
 export const SPEEDS = [0.5, 1, 1.5, 2];
@@ -33,14 +37,16 @@ const DEFAULTS: Choices = {
   colours: [0],
   // Few people begin on the same side every time.
   sides: [...SIDE_COLOURS],
-  sets: { '333': setsAt('333', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'layer') },
+  sets: { '333': setsAt('333', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'intuitive') },
   unknown: [],
   method: 'yau',
   inRounds: true,
+  firstSlice: 'any',
   speed: 1,
   covered: false,
   help: 'guide',
   spoken: false,
+  version: 2,
 };
 
 /** Keeps what is valid and falls back to the default for the rest. */
@@ -52,7 +58,9 @@ export function readChoices(value: unknown): Choices {
   const setsOf = (event: CoachEvent) => {
     const own = (given.sets as Record<string, unknown> | undefined)?.[event];
     if (!Array.isArray(own)) return DEFAULTS.sets[event];
-    return [...basics(event), ...OPTIONAL[event].filter((set) => own.includes(set))];
+    // Whoever chose before intuitive L4E was there gets it like everybody else.
+    const isNew = (set: SetId) => set === 'pyraminx-l3e' && given.version === undefined;
+    return [...basics(event), ...OPTIONAL[event].filter((set) => own.includes(set) || isNew(set))];
   };
   return {
     colours: colours.length > 0 ? colours : DEFAULTS.colours,
@@ -61,10 +69,12 @@ export function readChoices(value: unknown): Choices {
     unknown: list(given.unknown).filter((name) => typeof name === 'string'),
     method: given.method === 'redux' ? 'redux' : 'yau',
     inRounds: given.inRounds !== false,
+    firstSlice: given.firstSlice === 'Uw' || given.firstSlice === "Uw'" ? given.firstSlice : 'any',
     speed: SPEEDS.includes(given.speed as number) ? (given.speed as number) : 1,
     covered: given.covered === true,
     help: ['guide', 'hint', 'off'].includes(given.help as string) ? (given.help as Choices['help']) : DEFAULTS.help,
     spoken: given.spoken === true,
+    version: DEFAULTS.version,
   };
 }
 
