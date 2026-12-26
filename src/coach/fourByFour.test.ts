@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { applyAlg, HOLDS, SOLVED } from '../core/cube3';
-import { applyAlg4, asCube3, onCube4, SOLVED4 } from '../core/cube4';
+import { applyAlg4, asCube3, onCube4, SOLVED4, SPOTS4 } from '../core/cube4';
 import { answer } from './coach';
 import { countTurns, isRotation } from './cube';
 import { fourCourse } from './course';
@@ -38,6 +38,50 @@ test('solves every scramble, with whatever somebody knows', () => {
       expect(plan.rotations).toBe(moves.filter(isRotation).length);
       for (const { set } of plan.steps) if (set && set !== '4x4-oll-parity') expect([...sets, ...plan.fresh]).toContain(set);
     }
+  }
+});
+
+/** How many edges are whole. */
+const joined = (cube: Uint8Array) =>
+  new Set(SPOTS4.flatMap(({ at }, i) => {
+    const same = SPOTS4.flatMap((other, k) => (Math.floor(k / 16) === Math.floor(i / 16) && other.at.every((n, axis) => n === (Math.abs(n) === 1 ? -at[axis] : at[axis])) ? [k] : []));
+    const back = (sticker: number) => cube[SPOTS4.findIndex((other, k) => k !== sticker && other.at.every((n, axis) => n === SPOTS4[sticker].at[axis]))];
+    const isEdge = at.filter((n) => Math.abs(n) === 1).length === 1;
+    return isEdge && same.length === 1 && cube[i] === cube[same[0]] && back(i) === back(same[0]) ? [[cube[i], back(i)].sort().join()] : [];
+  })).size;
+
+test('pairs the edges three, two and three at a time, each with one slice and back', () => {
+  for (const method of ['yau', 'redux'] as const) {
+    for (let i = 0; i < 3; i++) {
+      const cube = applyAlg4(SOLVED4, scramble());
+      const [plan] = ask(cube, { method });
+      const course = fourCourse(plan, cube);
+      const at = plan.steps.flatMap(({ facts }, step) => (facts.round && facts.round !== 'below' ? [step] : []));
+      expect(at.length).toBeGreaterThan(0);
+      for (const step of at) {
+        const { moves, facts, pieces } = plan.steps[step];
+        const slices = moves.filter((move) => /^[UD]w/.test(move));
+        if (facts.round !== 'flip') expect(slices).toHaveLength(2);
+        const begin = course.steps.length - plan.steps.length + step;
+        const [from, to] = [begin, begin + 1].map((place) => joined(course.cubes[course.starts[place]]));
+        expect(to - from).toBe(pieces!.length);
+        // The captions tell of every edge once.
+        const told = facts.acts!.flatMap(({ kind, colours }) => (kind === 'line' ? [] : colours)).map((pair) => [...pair].sort().join());
+        expect(new Set(told).size).toBe(told.length);
+      }
+      const centres = plan.steps.findLastIndex(({ id }) => id === 'centre');
+      const first = plan.steps.findIndex(({ id }) => id !== 'centre');
+      if (method === 'redux') expect(centres).toBeLessThan(first);
+    }
+  }
+});
+
+test('pairs them any way that is easy when somebody does not want rounds', () => {
+  for (const method of ['yau', 'redux'] as const) {
+    const cube = applyAlg4(SOLVED4, scramble());
+    const [plan] = ask(cube, { method, inRounds: false });
+    expect(plan.steps.some(({ facts }) => facts.round)).toBe(false);
+    expect(isWhole(fourCourse(plan, cube).cubes.at(-1)!)).toBe(true);
   }
 });
 
@@ -124,8 +168,9 @@ test('draws every case, with yellow on top', () => {
   const drawn = casesOf('4x4-pll-parity').map(({ algs }) => pictureOf('4x4-pll-parity', algs[0]));
   for (const paths of drawn) {
     const cells = (face: string) => paths.find(([own]) => own === face)?.[1].match(/M/g)?.length ?? 0;
-    expect(cells('D')).toBe(9);
-    for (const side of 'RFLB') expect(cells(side)).toBe(3);
+    expect(cells('D')).toBe(16);
+    for (const side of 'RFLB') expect(cells(side)).toBe(4);
+    expect(paths.at(-1)).toEqual(['', expect.stringMatching(/^M.*L/), 'arrows']);
   }
   expect(new Set(drawn.map((paths) => JSON.stringify(paths))).size).toBe(drawn.length);
 });

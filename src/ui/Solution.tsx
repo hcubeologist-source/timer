@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { choose } from '../coach/choices';
 import { countTurns } from '../coach/cube';
 import type { Course } from '../coach/course';
@@ -6,10 +7,10 @@ import { SETS, type CoachEvent } from '../coach/sets';
 import type { Tutor } from '../coach/tutor';
 import { caseNameOf, holdOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
-import { FACES } from '../core/cubeNet';
 import { Switch } from './Controls';
 import { listOfWords, useChoices } from './Know';
 import { useLesson } from './LessonView';
+import { Pieces } from './MoveLine';
 
 const STYLES: Record<Style, string> = { easy: 'Easiest', short: 'Fewest turns', next: 'Next level' };
 
@@ -39,15 +40,7 @@ function awkward(plan: Plan, event: CoachEvent): string {
 }
 
 export const Piece = ({ step }: { step: PlanStep }) =>
-  step.pieces || step.colours ? (
-    <span className="pieces" aria-hidden="true">
-      {(step.pieces ?? [step.colours!]).map((colours) => (
-        <span className="piece" key={colours.join()}>
-          {colours.map((face) => <i key={face} data-face={FACES[face]} />)}
-        </span>
-      ))}
-    </span>
-  ) : null;
+  step.pieces || step.colours ? <Pieces pieces={step.pieces ?? [step.colours!]} /> : null;
 
 /** Says what a covered step is without giving away how it is done. */
 export const coveredTitle = (step: PlanStep) => (step.id === 'cross' ? 'Cross' : step.id === 'pair' ? 'Next pair' : step.id === 'v' ? 'First side' : step.name);
@@ -62,6 +55,15 @@ export function Steps({ tutor, lesson, follows, onLook }: { tutor: Tutor; lesson
     onLook();
     tutor.goTo(starts[step], step);
   };
+  const list = useRef<HTMLOListElement>(null);
+  // While it plays, the step on screen stays in sight. On a phone the page itself scrolls, and is left alone.
+  useEffect(() => {
+    const box = list.current?.closest<HTMLElement>('.solution');
+    const own = list.current?.children[now];
+    if (!box || !own || box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(getComputedStyle(box).overflowY)) return;
+    const [a, b] = [own.getBoundingClientRect(), box.getBoundingClientRect()];
+    if (a.top < b.top + 8 || a.bottom > b.bottom - 60) box.scrollBy({ top: a.top - b.top - b.height * 0.4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [now]);
   return (
     <>
       <div className="steps-head">
@@ -71,7 +73,7 @@ export function Steps({ tutor, lesson, follows, onLook }: { tutor: Tutor; lesson
           <Switch label="Hide the moves until I ask" value={covered} onChange={(covered) => choose({ covered })} />
         </label>
       </div>
-      <ol className="coach-steps">
+      <ol className="coach-steps" ref={list}>
         {steps.map((step, i) => {
           const much = shown[i];
           const name = much > 0 && step.id !== 'pair' ? caseNameOf(step) : undefined;

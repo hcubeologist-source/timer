@@ -1,8 +1,8 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { App } from '../app';
 import { choices, choose, know } from '../coach/choices';
-import { caseId, casesOf, is4x4, listsOf, type Case, type ListId } from '../coach/lists';
-import { pictureOf } from '../coach/pictures';
+import { caseId, casesOf, is4x4, isPyraminx, listsOf, type Case, type ListId } from '../coach/lists';
+import { boxOf, pictureOf } from '../coach/pictures';
 import { basics, COACH_EVENTS, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
 import { COLOURS, parityName } from '../coach/words';
 import { count } from '../core/count';
@@ -81,6 +81,20 @@ export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
   );
 }
 
+/** 4x4: how to get to a 3x3. */
+export function MethodChoice() {
+  const { method, inRounds } = useChoices();
+  return (
+    <div className="method-choice">
+      <Segments label="Method" options={[['yau', 'Yau'], ['redux', 'Reduction']]} value={method} onChange={(method) => choose({ method })} />
+      <label title="The last eight edges in three goes: three, two and three. Without it, in whatever order is easiest.">
+        <span>3-2-3 edge pairing</span>
+        <Switch label="3-2-3 edge pairing" value={inRounds} onChange={(inRounds) => choose({ inRounds })} />
+      </label>
+    </div>
+  );
+}
+
 /** Everything the coach should know about somebody, in one place. */
 export function Know({ event }: { event: CoachEvent }) {
   const { sets } = useChoices();
@@ -125,6 +139,15 @@ export function Know({ event }: { event: CoachEvent }) {
           ))}
         </div>
       </section>
+      {event === '444' && (
+        <section className="know-row">
+          <div>
+            <b>Method</b>
+            <p className="muted">Yau makes the cross on the way. Reduction does all centres, then all edges. With 3-2-3, the last eight edges go in three rounds; without it, in whatever order is easiest.</p>
+          </div>
+          <MethodChoice />
+        </section>
+      )}
       {isLikeThree(event) ? (
         ([['OLL', '2-look-oll', 'full-oll'], ['PLL', '2-look-pll', 'full-pll']] as const).map(([name, basic, full]) => {
           const isFull = own.includes(full);
@@ -169,8 +192,8 @@ const shortName = (name: string, list: ListId) => is4x4(list) ? parityName(name)
 export function CasePicture({ list, alg }: { list: ListId; alg: string }) {
   const paths = useMemo(() => pictureOf(list, alg), [list, alg]);
   return (
-    <svg className="case-picture" viewBox="0 0 100 100" aria-hidden="true">
-      {paths.map(([face, d]) => <path key={face} data-face={face || undefined} d={d} />)}
+    <svg className="case-picture" viewBox={boxOf(list)} aria-hidden="true">
+      {paths.map(([face, d, kind]) => <path key={`${kind} ${face}`} className={kind} data-face={face || undefined} d={d} />)}
     </svg>
   );
 }
@@ -209,7 +232,7 @@ function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
               <h3>{group.replace(/^(Step \d: |ZBLL )/, '').replace(' / ', ', ')}</h3>
               {groups.length > 1 && <button className="link" onClick={() => know(own, some)}>{some ? 'I know these' : 'None of these'}</button>}
             </header>
-            <div className="case-grid">
+            <div className="case-grid" data-size={isPyraminx(list) || is4x4(list) ? 'large' : undefined}>
               {cases.map(({ name, algs }) => {
                 const id = caseId(list, name);
                 return (

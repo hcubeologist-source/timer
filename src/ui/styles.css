@@ -2442,28 +2442,98 @@ kbd {
   margin-left: 6px;
 }
 .lesson-player {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(150px, auto) auto minmax(0, 1fr);
   gap: 10px;
-  padding: 6px 20px 14px;
+  padding: 12px 20px 14px;
 }
 .lesson-player button {
   min-height: 42px;
-  min-width: 150px;
 }
-.lesson-player > :first-child {
+.player-options {
+  display: flex;
   justify-self: end;
 }
-.lesson-player > :last-child {
-  justify-self: start;
+.lesson-player .speed {
+  min-width: 52px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* How much of the solution has been played. */
+.lesson-player .played {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--line);
+}
+.lesson-player .played i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 0 0;
+  transition: scale 200ms linear;
 }
 @container lesson (max-width: 560px) {
-  .lesson-player button {
-    min-width: 0;
+  .lesson-player {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 4px;
+    padding-inline: 10px;
   }
-  .lesson-player > :is(:first-child, :last-child) {
-    justify-self: stretch;
+  .lesson-player button:has(> span) > span {
+    display: none;
   }
+}
+/* The puzzle matters more here than the scramble does. */
+.coach-view .scramble:not([data-length='short']) .moves {
+  --fit: 0.96rem;
+}
+.method-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.solution > .method-choice {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.method-choice label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* The parts of pairing edges, with a word under each. */
+.moves.acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+}
+.act {
+  display: grid;
+  justify-items: center;
+}
+.act p {
+  margin: 0;
+}
+.act small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+  padding-top: 3px;
+  border-top: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 460;
+  white-space: nowrap;
+}
+.act[data-now='true'] small {
+  border-top-color: var(--part, var(--accent));
+  color: var(--text);
 }
 .way-note {
   color: var(--muted);
@@ -2625,6 +2695,29 @@ kbd {
 }
 .case-picture {
   width: 62px;
+}
+.case-grid[data-size='large'] {
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 8px;
+}
+.case-grid[data-size='large'] button {
+  gap: 6px;
+  padding: 10px 4px 8px;
+}
+.case-grid[data-size='large'] .case-picture {
+  width: 100px;
+}
+.case-grid[data-size='large'] .case-picture path {
+  stroke-width: 0.8;
+}
+.case-picture .home {
+  opacity: 0.34;
+}
+.case-grid[data-size='large'] .case-picture .arrows {
+  fill: none;
+  stroke: #14171c;
+  stroke-width: 3.2;
+  stroke-linecap: round;
 }
 .case-picture path:not([data-face]) {
   fill: color-mix(in srgb, var(--muted), var(--surface) 45%);
@@ -3352,8 +3445,8 @@ kbd {
     border-top: 1px solid var(--line);
   }
   .lesson-player {
-    grid-template-columns: auto auto minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 6px;
     position: sticky;
     bottom: 0;
     z-index: 2;
@@ -3362,11 +3455,8 @@ kbd {
     background: var(--surface);
   }
   .lesson-player button {
-    min-width: 0;
     min-height: 46px;
-  }
-  .lesson-player > :last-child {
-    justify-self: stretch;
+    padding-inline: 10px;
   }
   .lesson .scramble-tools {
     flex-direction: row;

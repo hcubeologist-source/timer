@@ -9,6 +9,8 @@ export interface CubeAngle {
   y: number;
 }
 export const FRONT_VIEW: CubeAngle = { x: -27, y: -33 };
+/** On a 4x4 there is more to see on the right. */
+export const FRONT_VIEW4: CubeAngle = { x: -27, y: -38 };
 
 export type Ink = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type Point = [number, number, number];
@@ -33,14 +35,19 @@ interface CubeShape {
   widest: number;
   /** How far away the eye is. */
   distance: number;
+  /** How round the tiles are, as a part of half their width: at a corner of the cube, at its edge, and further in. */
+  round: { corner: number; edge: number; inner: number };
 }
+const ROUND = { corner: 0.5, edge: 0.3, inner: 0.42 };
 const SHAPES: Record<CubeSize, CubeShape> = {
   4: {
     half: 2,
     layers: [[-1.5, 0], [-0.5, 1], [0.5, 2], [1.5, 3]],
     tiles: SPOTS4.map(({ at }, sticker) => ({ sticker, face: Math.floor(sticker / 16), at: at.map((n) => n / 2) })),
-    widest: 7.13,
-    distance: 14.67,
+    widest: 6.95,
+    distance: 18,
+    // With so many tiles, straighter ones read better.
+    round: { corner: 0.42, edge: 0.24, inner: 0.28 },
   },
   3: {
     half: 1.5,
@@ -48,6 +55,7 @@ const SHAPES: Record<CubeSize, CubeShape> = {
     tiles: SPOTS.map(({ at }, sticker) => ({ sticker, face: Math.floor(sticker / 9), at })),
     widest: 5.35,
     distance: 11,
+    round: ROUND,
   },
   2: {
     half: 1,
@@ -55,6 +63,7 @@ const SHAPES: Record<CubeSize, CubeShape> = {
     tiles: SPOTS.flatMap(({ at }, sticker) => (at.every((n) => n !== 0) ? [{ sticker, face: Math.floor(sticker / 9), at: at.map((n) => n / 2) }] : [])),
     widest: 3.7,
     distance: 11,
+    round: ROUND,
   },
 };
 
@@ -63,8 +72,6 @@ const RISE = 0.035;
 /** Half the width of a tile where it meets the core, and at its top. Between them is a sloping edge. */
 const FOOT = 0.473;
 const TOP = 0.442;
-/** How round the corners are, as a part of that half: at a corner of the cube, at its edge, and further in. */
-const ROUND = { corner: 0.5, edge: 0.3, inner: 0.42 };
 
 const AXES: Point[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 /** The corners of a tile in order, each with the way on to the next one. */
@@ -97,7 +104,7 @@ export function drawLayers(
   size: number,
   cube: CubeSize = 3,
 ) {
-  const { half, layers, tiles, widest, distance } = SHAPES[cube];
+  const { half, layers, tiles, widest, distance, round: rounds } = SHAPES[cube];
   const scale = size / widest;
   /** Where the outer tiles are. A 2x2 has no others to set them apart from. */
   const outermost = cube === 2 ? 1 : half - 0.5;
@@ -171,7 +178,7 @@ export function drawLayers(
         ctx.beginPath();
         for (const [a, b, da, db] of CORNERS) {
           const outer = Number(ca === a * outermost) + Number(cb === b * outermost);
-          const round = (outer === 2 ? ROUND.corner : outer === 1 ? ROUND.edge : ROUND.inner) * half;
+          const round = (outer === 2 ? rounds.corner : outer === 1 ? rounds.edge : rounds.inner) * half;
           const [x, y] = [ca + a * half, cb + b * half];
           // Round the corner, from the side that leads to it to the side it leads to.
           aim(x - db * round, y + da * round, rise);

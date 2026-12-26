@@ -1,6 +1,7 @@
 import { opposite, type Stickers } from '../core/cube3';
 import { pyraminxSides } from '../core/pyraminx';
 import type { Plan, PlanStep } from './plan';
+import type { Round } from './reduce';
 import { isRotation } from './cube';
 import { SETS, type CoachEvent } from './sets';
 
@@ -24,6 +25,9 @@ export function titleOf(step: PlanStep, plan: Pick<Plan, 'bottom'>): string {
       return `${capital(named(step.pieces![0]))} edge`;
     case 'edges': {
       const edges = step.pieces!;
+      const { round, before, isLast } = step.facts;
+      if (round === 'below') return 'Four edges underneath';
+      if (round) return `${isLast ? 'Last' : before === 0 ? 'First' : 'Next'} ${NUMBERS[edges.length]} edges`;
       return edges.length === 1 ? `${capital(named(edges[0]))} edge` : edges.length === 0 ? 'Centres back' : `${capital(NUMBERS[edges.length])} edges`;
     }
     case 'edge':
@@ -88,9 +92,25 @@ function startReason({ facts, name, moves }: PlanStep, bottom: string): string {
   return `${what} ${moves.length <= shortest ? `${turns}, the fewest there are.` : `${turns}. ${shortest} would do, but leave more to do afterwards.`}`;
 }
 
+/** How a round of pairing goes: one slice and back again. */
+function roundReason(round: Round | 'below', edges: number, isLast = false, isFirst = false): string {
+  const end = isLast ? ' From here on it is solved like a 3x3.' : '';
+  switch (round) {
+    case 'below':
+      return 'Four finished edges go to the bottom, out of the way. The other eight come next, as three, two and three.';
+    case 'line':
+      return `The slice comes first. Then the edges are lined up in the middle, and all of them join when it turns back.${end}`;
+    case 'flip':
+      return `Two edges share their halves crosswise. The slice, one place turned over, and both join when it turns back.${end}`;
+    case 'cycle':
+      return `${isFirst ? 'Two pieces with the same colours make one edge. ' : ''}The slice joins one edge. It is swapped for one that is not done, and the ${edges === 2 ? 'other joins' : edges === 3 ? `${isLast ? 'last' : 'other'} two join` : 'rest join'} when it turns back.${end}`;
+  }
+}
+
 /** The steps that make a 3x3 of a 4x4. */
 function bigReason({ id, name, facts, pieces }: PlanStep, plan: Pick<Plan, 'bottom'>): string {
-  const { before = 0, isLast, isTurned } = facts;
+  const { before = 0, isLast, isTurned, round, method } = facts;
+  const isRedux = method === 'redux';
   const cross = COLOURS[plan.bottom];
   if (id === 'centre' && name === 'Centre') {
     return before === 0
@@ -99,6 +119,11 @@ function bigReason({ id, name, facts, pieces }: PlanStep, plan: Pick<Plan, 'bott
   }
   if (id === 'centre') {
     if (pieces!.length > 1) return 'When one of the last two comes right, so does the other.';
+    if (isRedux) {
+      return before === 0
+        ? 'The other four go round the cube. Only the top and the layers on the right turn, so the first two stay whole on the sides.'
+        : 'It goes beside the last one, in the order the colours have round the cube. What is done comes apart and comes back.';
+    }
     return before === 0
       ? `It goes where it matches the edge of the cross beside it. Only the top and the layers on the right turn, so the ${cross} cross stays on the left.`
       : 'It goes between the centres it belongs to. What is done comes apart and comes back.';
@@ -107,8 +132,9 @@ function bigReason({ id, name, facts, pieces }: PlanStep, plan: Pick<Plan, 'bott
     if (before === 0) return `Two pieces with the same colours make one edge. It goes beside the ${cross} centre, which is on the left now.`;
     return isLast ? `The last edge of the ${cross} cross goes into the gap. The centres are whole again at the end.` : `It goes beside the ${cross} centre too, in the order the centres have round the cube.`;
   }
-  if (pieces!.length === 0) return 'The layers turn back until every centre is whole.';
-  const starts = before === 0 ? `Now the ${cross} cross goes underneath. ` : '';
+  if (pieces!.length === 0 && !round) return 'The layers turn back until every centre is whole.';
+  const starts = before > 0 ? '' : isRedux ? `Now ${cross} goes underneath. ` : `Now the ${cross} cross goes underneath. `;
+  if (round) return starts + roundReason(round, pieces!.length, isLast, isRedux && before === 0);
   if (isTurned) return `${starts}Two halves of an edge meet in the middle and are taken out to the top. The centres can wait.`;
   if (isLast) return `${starts}The last halves meet, and the centres are whole again. From here on it is solved like a 3x3.`;
   return `${starts}Halves of an edge meet in the middle and are taken out to the top, and the centres are whole again.`;

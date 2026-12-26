@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import type { App } from '../app';
 import { choices, choose } from '../coach/choices';
 import { countTurns } from '../coach/cube';
@@ -15,6 +15,7 @@ import { useChoices } from './Know';
 import { LessonCube } from './LessonCube';
 import { LiveCube } from './LiveCube';
 import { Described, Moves } from './MoveLine';
+import { Player } from './Player';
 import { coveredTitle, Piece } from './Solution';
 import { useDevicePart } from './useApp';
 import { useWalk } from './useWalk';
@@ -80,14 +81,17 @@ export function ScramblePhase({ app, then, onFromHere, fromHere, children }: Scr
 export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; lesson: Course }) {
   const { done, undo, shown, step: now } = useLesson(tutor, lesson);
   const { follows, isSolved } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
-  const { help } = useChoices();
+  const { help, spoken } = useChoices();
   const { event, plan, moves, steps, starts, isOver } = lesson;
   const step = steps[Math.min(now, steps.length - 1)];
   const much = shown[now] ?? 2;
   const end = starts[now + 1] ?? moves.length;
   const isStepDone = done === end;
 
-  const { playing, play, go } = useWalk(lesson, tutor, { done, step: now }, follows);
+  const walker = useMemo(() => ({
+    goTo: (done: number, step?: number) => tutor.goTo(done, step), next: () => tutor.next(), end: () => tutor.next(), reveal: () => tutor.reveal(),
+  }), [tutor]);
+  const { playing, play, go, stop } = useWalk(lesson, walker, { done, step: now }, follows);
 
   const name = much > 0 ? caseNameOf(step) : undefined;
   const canForget = much === 2 && step.caseId && step.set && !basics(event).includes(step.set);
@@ -108,7 +112,7 @@ export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; les
             <div className="row">
               <button className="primary" onClick={() => app.nextScramble()}>Next scramble</button>
               <button onClick={() => app.go('timer')}><Icon name="timer" /> Time this one</button>
-              {!follows && <button className="quiet" onClick={() => tutor.goTo(0, 0)}>From the start</button>}
+              {!follows && <button className="quiet" onClick={play}><Icon name="play" /> Watch it again</button>}
             </div>
           </>
         ) : (
@@ -122,7 +126,13 @@ export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; les
                 <Undo undo={undo} tutor={tutor} isGuided={help === 'guide'} />
               ) : much === 2 ? (
                 <>
-                  <Moves moves={step.moves} start={starts[now]} done={done} onPick={follows ? undefined : (at) => tutor.goTo(at, now)} />
+                  <Moves
+                    moves={step.moves} start={starts[now]} done={done} acts={step.facts.acts}
+                    onPick={follows ? undefined : (at) => {
+                      stop();
+                      tutor.goTo(at, now);
+                    }}
+                  />
                   <Described next={next} event={event} isStart={done === starts[now]} onGo={follows ? undefined : go} />
                 </>
               ) : (
@@ -143,13 +153,18 @@ export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; les
         )}
       </div>
       {!follows && !isOver && (
-        <div className="lesson-player" role="group" aria-label="Go through the solution">
-          <button className="quiet" disabled={done === 0 && now === 0} onClick={() => tutor.back()}><Icon name="previous" /> Back</button>
-          <button disabled={much < 2} onClick={play}>
-            <Icon name={playing ? 'pause' : 'play'} /> {playing ? 'Pause' : isStepDone ? 'Play again' : 'Play'}
-          </button>
-          <button className="primary" onClick={() => tutor.next()}>{now === steps.length - 1 ? 'Finish' : 'Next step'} <Icon name="next" /></button>
-        </div>
+        <Player
+          lesson={lesson} label="Go through the solution" done={done} isLast={now === steps.length - 1} isStart={done === 0 && now === 0}
+          playing={playing} onPlay={play} isSpoken={spoken}
+          onBack={() => {
+            stop();
+            tutor.back();
+          }}
+          onNext={() => {
+            stop();
+            tutor.next();
+          }}
+        />
       )}
     </>
   );

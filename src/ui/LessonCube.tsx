@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { Course } from '../coach/course';
+import { choices } from '../coach/choices';
 import type { CoachEvent } from '../coach/sets';
 import { keepDrawing } from './arrowCube';
 import { CubeView, useCubeScreen, type Shape } from './CubeScreen';
@@ -23,7 +24,7 @@ export function LessonCube({ lesson, hasArrow, isLive }: Props) {
   useEffect(() => {
     screen.setShape(SHAPES[lesson.event]);
     const { wake, stop } = keepDrawing(screen, {
-      advance: (ms) => lesson.advance(ms * (isLive ? 1 : TEACHING_PACE)),
+      advance: (ms) => lesson.advance(ms * (isLive ? 1 : TEACHING_PACE * Math.max(0.7, choices.get().speed))),
       isStill: () => lesson.isStill,
       next: () => {
         const { undo, done } = lesson.state.get();

@@ -1,6 +1,7 @@
 import { SIDE_COLOURS } from '../core/pyraminx';
 import { recall, remember } from '../core/settings';
 import { LiveState } from '../core/liveState';
+import type { Method } from './reduce';
 import { basics, LEVELS, OPTIONAL, type CoachEvent, type SetId } from './sets';
 
 export interface Choices {
@@ -11,6 +12,12 @@ export interface Choices {
   sets: Record<CoachEvent, SetId[]>;
   /** Cases left out of the sets, as "list:name". */
   unknown: string[];
+  /** How to get to a 3x3 on a 4x4. */
+  method: Method;
+  /** 4x4: pair the last eight edges as three, two and three, and not in whatever order is easiest. */
+  inRounds: boolean;
+  /** How fast solutions play, 1 being normal. */
+  speed: number;
   /** Solutions stay covered, step by step, until asked for. */
   covered: boolean;
   /** What to do with a smart cube: show each turn, help only after a pause, or nothing. */
@@ -19,6 +26,8 @@ export interface Choices {
   spoken: boolean;
 }
 
+export const SPEEDS = [0.5, 1, 1.5, 2];
+
 const setsAt = (event: CoachEvent, level: string) => [...LEVELS[event].find(({ id }) => id === level)!.sets];
 const DEFAULTS: Choices = {
   colours: [0],
@@ -26,6 +35,9 @@ const DEFAULTS: Choices = {
   sides: [...SIDE_COLOURS],
   sets: { '333': setsAt('333', 'full'), '222': setsAt('222', 'cll'), '444': setsAt('444', 'full'), pyram: setsAt('pyram', 'layer') },
   unknown: [],
+  method: 'yau',
+  inRounds: true,
+  speed: 1,
   covered: false,
   help: 'guide',
   spoken: false,
@@ -47,6 +59,9 @@ export function readChoices(value: unknown): Choices {
     sides: sides.length > 0 ? sides : DEFAULTS.sides,
     sets: { '333': setsOf('333'), '222': setsOf('222'), '444': setsOf('444'), pyram: setsOf('pyram') },
     unknown: list(given.unknown).filter((name) => typeof name === 'string'),
+    method: given.method === 'redux' ? 'redux' : 'yau',
+    inRounds: given.inRounds !== false,
+    speed: SPEEDS.includes(given.speed as number) ? (given.speed as number) : 1,
     covered: given.covered === true,
     help: ['guide', 'hint', 'off'].includes(given.help as string) ? (given.help as Choices['help']) : DEFAULTS.help,
     spoken: given.spoken === true,

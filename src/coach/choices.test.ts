@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { readChoices } from './choices';
 
 test('starts with something useful for most people', () => {
-  expect(readChoices(null)).toMatchObject({ colours: [0], covered: false, help: 'guide', spoken: false });
+  expect(readChoices(null)).toMatchObject({ colours: [0], covered: false, help: 'guide', spoken: false, method: 'yau', inRounds: true, speed: 1 });
   expect(readChoices(undefined).sets['333']).toContain('full-pll');
 });
 
@@ -13,5 +13,7 @@ test('keeps what is valid and drops the rest', () => {
   expect(read.sets['222']).toEqual(['ortega', 'cll']);
   expect(read.unknown).toEqual(['zbll:ZBLL U 1']);
   expect(read).toMatchObject({ help: 'guide', spoken: false, covered: true });
+  expect(readChoices({ method: 'redux', inRounds: false, speed: 2 })).toMatchObject({ method: 'redux', inRounds: false, speed: 2 });
+  expect(readChoices({ method: 'k4', inRounds: 1, speed: 9 })).toMatchObject({ method: 'yau', inRounds: true, speed: 1 });
   expect(readChoices({ colours: [] }).colours).toEqual([0]);
 });

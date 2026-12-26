@@ -3,7 +3,7 @@ import { still, type Pose } from '../core/replay';
 import { parseAlg, SOLVED, type Stickers } from '../core/cube3';
 import { parseAlg4, SOLVED4, takes4 } from '../core/cube4';
 import { parsePyraminx, PYRAMINX } from '../core/pyraminx';
-import { drawArrow, drawCube, FRONT_VIEW, type Band, type CubeAngle, type CubeSize, type Ink } from './cubeCanvas';
+import { drawArrow, drawCube, FRONT_VIEW, FRONT_VIEW4, type Band, type CubeAngle, type CubeSize, type Ink } from './cubeCanvas';
 import { drawPyraminx, drawPyraminxArrow, PYRAMINX_VIEW } from './pyraminxCanvas';
 
 const RESET_MS = 380;
@@ -46,10 +46,10 @@ function bandOf4(move: string): Band {
   const { axis, way } = turn;
   const own = [0, 1, 2, 3].filter((layer) => takes4(turn, layer));
   if (own.length === 4) return { axis, way, place: 0, wide: 0.56 };
-  return { axis, way, place: (own[0] + own.at(-1)!) / 2 - 1.5, wide: own.length / 2 - 0.24 };
+  return { axis, way, place: (own[0] + own.at(-1)!) / 2 - 1.5, wide: own.length / 2 - 0.27 };
 }
 const cubeLook = (size: CubeSize): Look => ({
-  view: FRONT_VIEW,
+  view: size === 4 ? FRONT_VIEW4 : FRONT_VIEW,
   solved: size === 4 ? SOLVED4 : SOLVED,
   layers: size === 4 ? 4 : 3,
   draw: (ctx, pose, view, cx, cy, across) => drawCube(ctx, pose, view, cx, cy, across, size),

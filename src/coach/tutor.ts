@@ -160,6 +160,15 @@ export class Tutor {
     this.speak();
   }
 
+  /** Uncovers everything up to the step on screen, for watching it. */
+  reveal() {
+    const { shown, lesson } = this.state.get();
+    if (!lesson || shown.slice(0, lesson.step + 1).every((much) => much === 2)) return;
+    this.state.set({ shown: shown.map((much, i) => (i <= lesson.step ? 2 : much)) });
+    this.options.onSeen?.();
+    this.speak();
+  }
+
   /** Moves can be gone through up to here, the end of what is uncovered. */
   get limit() {
     const { lesson, shown } = this.state.get();
@@ -238,11 +247,11 @@ export class Tutor {
     const id = ++this.asked;
     this.rest();
     this.state.set({ status: 'thinking' });
-    const { colours: faces, sides, sets, unknown } = this.options.choices();
+    const { colours: faces, sides, sets, unknown, method, inRounds } = this.options.choices();
     const colours = this.event === 'pyram' ? sides : faces;
     try {
       const cube = this.cube;
-      const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, ...more });
+      const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, method, inRounds, ...more });
       if (id !== this.asked) return;
       this.state.set({ status: 'ready', plans, ...(plans.length === 0 && { lesson: null }) });
       const plan = plans.find(({ style }) => style === this.style) ?? plans[0];

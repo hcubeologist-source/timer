@@ -1,7 +1,7 @@
 import { pieceAt, type Stickers } from '../core/cube3';
 import { applyTurn4, asCube3, parseAlg4, SOLVED4 } from '../core/cube4';
 import { FACES } from '../core/cubeNet';
-import { PYRAMINX_SPOTS } from '../core/pyraminx';
+import { PYRAMINX_SPOTS, SIDE_COLOURS } from '../core/pyraminx';
 import { after, movesOf, split, undone, uprightAfter, type Cube } from './cube';
 import { upright } from './guide';
 import { is4x4, isPyraminx, isSmall, looksOf, type ListId } from './lists';
@@ -64,29 +64,94 @@ const fromCorner: [number, string][] = Array.from({ length: 9 }, (_, i) => i).fl
 
 const ABOVE = { 2: fromAbove(2), 3: fromAbove(3) };
 
-/** U in the middle, L, R and B around it, as a Pyraminx looks from above. They lie outside, as the tips are left out. */
-const PYRAMINX_CORNERS: Point[] = [[50, 60], [-16, 98], [116, 98], [50, -16]];
+/** How wide a drawing is. All are 100 across, and as high as they have to be. */
+export const boxOf = (list: ListId) => (isPyraminx(list) ? '0 0 100 45' : '0 0 100 100');
+
+/** The left, front and right side of a Pyraminx laid flat, side by side. They hang from the corner on top. */
+const FAN: Record<number, Point[]> = (() => {
+  const [top, reach] = [[50, 1.5], 49] as const;
+  const rim = [180, 120, 60, 0].map((degrees): Point => [top[0] + reach * Math.cos((degrees * Math.PI) / 180), top[1] + reach * Math.sin((degrees * Math.PI) / 180)]);
+  // For the side across from R, F's side and the side across from L: the places of U, L, R and B.
+  const none: Point = [0, 0];
+  const up: Point = [top[0], top[1]];
+  return { 2: [up, rim[1], none, rim[0]], 3: [up, rim[1], rim[2], none], 1: [up, none, rim[2], rim[3]] };
+})();
 /** How far a sticker is drawn in from its edge. */
-const INSET = 0.1;
-const fromAbovePyraminx = PYRAMINX_SPOTS.map(({ side, near, outline }) => {
-  if (side === 0 || Math.max(...near) > 2) return null; // underneath, or a tip
-  const points = outline.map((point): Point => [0, 1].map((i) => point.reduce((sum, n, corner) => sum + (n / 3) * PYRAMINX_CORNERS[corner][i], 0)) as Point);
+const INSET = 0.12;
+const flatPyraminx = PYRAMINX_SPOTS.map(({ side, outline }) => {
+  if (side === 0) return null; // underneath
+  const points = outline.map((point): Point => [0, 1].map((i) => point.reduce((sum, n, corner) => sum + (n / 3) * FAN[side][corner][i], 0)) as Point);
   const middle = [0, 1].map((i) => points.reduce((sum, point) => sum + point[i] / 3, 0));
   return quad(points.map(([x, y]) => [x + (middle[0] - x) * INSET, y + (middle[1] - y) * INSET]));
 });
 
-/** What to fill in which colour, a face letter. An empty one is for stickers that say nothing about the case. */
-export function pictureOf(list: ListId, alg: string): [string, string][] {
+/** The top of a 4x4 with the sides around it. Its edges are whole, so both halves show the same. */
+const ABOVE4 = (() => {
+  const cell = 17;
+  const gap = 0.35;
+  const four = [0, 1, 2, 3];
+  /** The place on a 3x3 for each of four in a row. */
+  const at = [0, 1, 1, 2];
+  const to = (i: number) => 16 + i * cell + gap;
+  const size = cell - 2 * gap;
+  return four.flatMap((i): [number, string][] => [
+    ...four.map((k): [number, string] => [at[i] * 3 + at[k], box(to(k), to(i), size, size)]),
+    [B * 9 + 2 - at[i], box(to(i), 6, size, 7.5)], [F * 9 + at[i], box(to(i), 86.5, size, 7.5)],
+    [L * 9 + at[i], box(6, to(i), 7.5, size)], [R * 9 + 2 - at[i], box(86.5, to(i), 7.5, size)],
+  ]);
+})();
+/** Round the top: the sides from the back on clockwise, and where the edges and corners between them are on paper. */
+const RING = [B, R, F, L];
+const EDGE_AT: Point[] = [[50, 24.5], [75.5, 50], [50, 75.5], [24.5, 50]];
+const CORNER_AT: Point[] = [[75.5, 24.5], [75.5, 75.5], [24.5, 75.5], [24.5, 24.5]];
+
+/** Arrows from every piece on top to where it goes, for whichever turn of the top moves the fewest. */
+function arrowsOf(cube: Stickers): string {
+  const centre = (side: number) => RING.findIndex((own) => cube[own * 9 + 4] === cube[side * 9 + 1]);
+  const edges = RING.map(centre);
+  // A corner is known by the colour on the side before it, going clockwise.
+  const corners = RING.map((side) => RING.findIndex((own) => cube[own * 9 + 4] === cube[side * 9]));
+  const ways = [0, 1, 2, 3].map((turn) => [edges, corners].map((goes) => goes.map((to) => (to + turn) % 4)));
+  // Corners that stay are the easier way to see a case.
+  const moved = ([edges, corners]: number[][]) => [...edges, ...corners, ...corners].filter((to, i) => to !== i % 4).length;
+  const [edgesTo, cornersTo] = ways.reduce((a, b) => (moved(b) < moved(a) ? b : a));
+  const lines = ([[edgesTo, EDGE_AT], [cornersTo, CORNER_AT]] as const).flatMap(([goes, at]) => goes.flatMap((to, from) => {
+    if (to === from) return [];
+    // Two that change places share one line with a head at each end.
+    const isSwap = goes[to] === from;
+    if (isSwap && to < from) return [];
+    const [a, b] = [at[from], at[to]];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [x, y] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const head = ([px, py]: Point, way: 1 | -1) =>
+      [1, -1].map((side) => `M${(px - way * x * 7 - side * y * 5.5).toFixed(1)} ${(py - way * y * 7 + side * x * 5.5).toFixed(1)}L${px.toFixed(1)} ${py.toFixed(1)}`).join('');
+    return [`M${a.map((n) => n.toFixed(1)).join(' ')}L${b.map((n) => n.toFixed(1)).join(' ')}${head(b, 1)}${isSwap ? head(a, -1) : ''}`];
+  }));
+  return lines.join('');
+}
+
+/** One colour of a drawing, a face letter. An empty one is for stickers that say nothing about the case. */
+export type Paint = [face: string, d: string, kind?: 'home' | 'arrows'];
+
+/** What to draw for a case. On a Pyraminx, what is home already is marked, and on a 4x4 there are arrows over it all. */
+export function pictureOf(list: ListId, alg: string): Paint[] {
   const paths = new Map<string, string>();
   const fill = (colour: string, d: string) => paths.set(colour, (paths.get(colour) ?? '') + d);
   if (isPyraminx(list)) {
-    pyraminxCase(alg).forEach((colour, place) => fromAbovePyraminx[place] && fill(FACES[colour], fromAbovePyraminx[place]));
-    return [...paths];
+    const home = new Map<string, string>();
+    pyraminxCase(alg).forEach((colour, place) => {
+      const d = flatPyraminx[place];
+      if (!d) return;
+      const isHome = PYRAMINX_SPOTS[place].side === SIDE_COLOURS.indexOf(colour as (typeof SIDE_COLOURS)[number]);
+      const own = isHome ? home : paths;
+      own.set(FACES[colour], (own.get(FACES[colour]) ?? '') + d);
+    });
+    return [...[...home].map(([face, d]): Paint => [face, d, 'home']), ...paths];
   }
   if (is4x4(list)) {
     const cube = bigCaseOf(alg);
-    for (const [place, d] of ABOVE[3]) fill(COLOUR_OF[cube[place]], d);
-    return [...paths];
+    for (const [place, d] of ABOVE4) fill(COLOUR_OF[cube[place]], d);
+    return [...paths, ['', arrowsOf(cube), 'arrows']];
   }
   const cube = caseOf(alg);
   const looks = looksOf(list);
@@ -110,5 +175,5 @@ export const SIDES_SEEN = {
     quad([onPaper(3, 3, 3), onPaper(3, 3, 0), onPaper(3, 0, 0), onPaper(3, 0, 3)]),
   ],
   /** Only the front and the right can be seen. */
-  pyraminx: [quad([[48, 8], [6, 70], [54, 92]]), quad([[48, 8], [54, 92], [94, 66]])],
+  pyraminx: [quad([[49, 6], [5, 68], [57, 94]]), quad([[49, 6], [57, 94], [95, 64]])],
 };

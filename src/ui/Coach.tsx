@@ -13,7 +13,7 @@ import { FACES } from '../core/cubeNet';
 import { eventInfo } from '../core/events';
 import { IconButton } from './Controls';
 import { EventIcon } from './Icon';
-import { KnowButton, listOfWords, useChoices } from './Know';
+import { KnowButton, listOfWords, MethodChoice, useChoices } from './Know';
 import { LessonView, ScramblePhase } from './LessonView';
 import { ConnectButton } from './Mode';
 import { OwnSolve } from './OwnSolve';
@@ -43,7 +43,7 @@ export function CoachView({ app }: { app: App }) {
 /** The coach for what is on screen, with the smart cube at its side if there is one. */
 function useTutor(app: App, event: CoachEvent) {
   const { scramble } = useAppState(app);
-  const { colours, sides, sets, unknown, covered, help } = useChoices();
+  const { colours, sides, sets, unknown, covered, help, method, inRounds } = useChoices();
   const ask = async (question: Question) => {
     try {
       return await askCoach(question);
@@ -83,7 +83,7 @@ function useTutor(app: App, event: CoachEvent) {
   }, [tutor, event, scramble]);
 
   // The first question already goes out with all of these.
-  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help]);
+  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help, event === '444' && [method, inRounds]]);
   const before = useRef(asked);
   useEffect(() => {
     if (before.current === asked) return;
@@ -167,6 +167,7 @@ function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactN
       </section>
       <aside className="solution" aria-label="Solution">
         <KnowButton app={app} event={event} />
+        {event === '444' && <MethodChoice />}
         {lesson && plans.length > 0 && (
           <>
             {isOnward && !isSolved ? (
@@ -189,10 +190,9 @@ function CubeLine({ app, event, follows, isOwn = false }: { app: App; event: Coa
   const presence = useCubePresence(app);
   const device = useDevicePart(app, (devices) => devices['smart-cube']);
   const { help, spoken } = useChoices();
-  let what: ReactNode = null;
-  if (event !== '333') {
-    what = null;
-  } else if (presence === null) {
+  if (event !== '333') return null;
+  let what: ReactNode;
+  if (presence === null) {
     what = (
       <button
         className="link"
@@ -234,7 +234,7 @@ function CubeLine({ app, event, follows, isOwn = false }: { app: App; event: Coa
     <div className="cube-line">
       {what}
       <span className="spacer" />
-      {!isOwn && <IconButton icon={spoken ? 'sound' : 'silent'} label={spoken ? 'Stop reading the steps out' : 'Read the steps out'} onClick={() => choose({ spoken: !spoken })} />}
+      {!isOwn && follows && <IconButton icon={spoken ? 'sound' : 'silent'} label={spoken ? 'Stop reading the steps out' : 'Read the steps out'} onClick={() => choose({ spoken: !spoken })} />}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { Icon } from './Icon';
 import { useChoices } from './Know';
 import { LessonCube } from './LessonCube';
 import { Described, Moves } from './MoveLine';
+import { Player } from './Player';
 import { useWalk } from './useWalk';
 
 /** Somebody's own way through a step, the same thing done easier, or something else the coach would have done. */
@@ -115,7 +116,7 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
     else close();
   };
   const now = lesson === own ? at : 0;
-  const { playing, play, go } = useWalk(lesson, walker, { done, step: now }, isSummary);
+  const { playing, play, go, stop } = useWalk(lesson, walker, { done, step: now }, isSummary);
   const start = lesson.starts[now] ?? 0;
   const isStepDone = done === (lesson.starts[now + 1] ?? lesson.moves.length);
 
@@ -170,7 +171,10 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
             <div className="now-moves">
               <Moves
                 moves={instead?.moves ?? line!.step.moves} start={start} done={done}
-                onPick={(to) => lesson.goTo(to, now)} isIdle={instead ? undefined : isIdle}
+                onPick={(to) => {
+                  stop();
+                  lesson.goTo(to, now);
+                }} isIdle={instead ? undefined : isIdle}
               />
               <Described next={isStepDone ? undefined : lesson.moves[done]} isStart={done === start} onGo={go} />
             </div>
@@ -178,11 +182,17 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
           </div>
         )}
         {!isSummary && (
-          <div className="lesson-player" role="group" aria-label="Go through your solve">
-            <button className="quiet" onClick={back}><Icon name="previous" /> Back</button>
-            <button onClick={play}><Icon name={playing ? 'pause' : 'play'} /> {playing ? 'Pause' : isStepDone ? 'Play again' : 'Play'}</button>
-            <button className="primary" onClick={walker.next}>{at === walked.length - 1 ? 'Finish' : 'Next step'} <Icon name="next" /></button>
-          </div>
+          <Player
+            lesson={lesson} label="Go through your solve" done={done} isLast={at === walked.length - 1} isStart={false} playing={playing} onPlay={play}
+            onBack={() => {
+              stop();
+              back();
+            }}
+            onNext={() => {
+              stop();
+              walker.next();
+            }}
+          />
         )}
       </section>
       <aside className="solution" aria-label="What the coach says">

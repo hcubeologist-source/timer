@@ -1,4 +1,5 @@
 import type { Stickers } from '../core/cube3';
+import type { Act, Method, ReduceStep } from './reduce';
 import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
@@ -12,6 +13,10 @@ export interface Question {
   unknown: readonly string[];
   /** The way the cube is held, as a place in HOLDS, when a solve is under way. Otherwise the best one is chosen. */
   hold?: number;
+  /** 4x4: Yau, unless told otherwise. */
+  method?: Method;
+  /** 4x4: pairs the last eight edges as three, two and three, unless told otherwise. */
+  inRounds?: boolean;
 }
 
 /** What can be said about a step, for a person to learn from. */
@@ -37,6 +42,10 @@ export interface Facts {
   isLast?: boolean;
   /** 4x4: the upper half is still turned after it. */
   isTurned?: boolean;
+  /** 4x4: how a round of pairing goes, and its parts. */
+  round?: ReduceStep['round'];
+  acts?: Act[];
+  method?: Method;
   /** One look does what usually takes two. */
   skips?: 'oll' | 'edges';
 }

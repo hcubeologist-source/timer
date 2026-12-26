@@ -4,7 +4,7 @@ import { COLOURS, CORE, INSIDE, LIGHT, mix, turned, type CubeAngle, type Ink, ty
 
 /* A Pyraminx in space, in the same light as the cubes. Its corners are one away from its middle. */
 
-export const PYRAMINX_VIEW: CubeAngle = { x: -20, y: -50 };
+export const PYRAMINX_VIEW: CubeAngle = { x: -23, y: -51 };
 
 const FAR = Math.sqrt(8) / 3;
 /** U, L, R and B, with x to the right, y down and z towards the viewer. */
@@ -15,15 +15,17 @@ const CORNERS: Point[] = [[0, -1, 0], ...[-60, 60, 180].map((degrees): Point => 
 /** How far away the eye is. */
 const DISTANCE = 5.4;
 /** How wide the drawing is, and how far down the middle has to be for it to stand in the centre. */
-const WIDEST = 2.16;
-const LOWER = 0.27;
+const WIDEST = 1.98;
+const LOWER = 0.24;
 
 const RISE = 0.016;
-/** How much of its triangle a tile fills where it meets the core, and at its top. */
-const FOOT = 0.93;
-const TOP = 0.86;
+/** How much of its triangle a tile fills where it meets the core, and at its top. The core goes a little past it. */
+const BASE = 1.05;
+const BLUNT = 0.86;
+const FOOT = 0.9;
+const TOP = 0.84;
 /** How round the corners of a tile are, as a part of its sides, and at a tip of the puzzle. */
-const ROUND = { inner: 0.16, tip: 0.24 };
+const ROUND = { inner: 0.15, tip: 0.2 };
 
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -48,7 +50,7 @@ const TILES = PYRAMINX_SPOTS.map(({ side, near, outline }, sticker) => {
   const points = outline.map(placeOf);
   const sized = (size: number, height: number) =>
     points.map((point) => plus(plus(middle, plus(point, middle, -1), size), CORNERS[side], -height));
-  return { side, near, sticker, foot: sized(FOOT, -RISE), top: sized(TOP, 0), tips: outline.map((point) => Math.max(...point) === 3) };
+  return { side, near, sticker, base: sized(BASE, -RISE), foot: sized(FOOT, -RISE), top: sized(TOP, 0), tips: outline.map((point) => Math.max(...point) === 3) };
 });
 
 interface Eye {
@@ -107,7 +109,9 @@ export function drawPyraminx(ctx: Ink, { stickers, axis, angles }: Pose, view: C
       const place = [0, 0, 0, 0];
       place[axis] = near;
       place[corner] += 3 - near;
-      return placeOf(place);
+      const point = placeOf(place);
+      // The core stays under the tiles where a tip of the puzzle is.
+      return Math.max(...place) === 3 ? [point[0] * BLUNT, point[1] * BLUNT, point[2] * BLUNT] as Point : point;
     };
 
     // Where it is cut through, seen while a layer turns.
@@ -121,9 +125,16 @@ export function drawPyraminx(ctx: Ink, { stickers, axis, angles }: Pose, view: C
       if (shade === null || (side === axis && from > 0)) continue;
       const ends = others.filter((corner) => corner !== side);
       const body = side === axis ? others.map((corner) => at(0, corner)) : [at(from, ends[0]), at(from, ends[1]), at(to, ends[1]), at(to, ends[0])];
-      shape(body.map((point) => plus(point, CORNERS[side], RISE)), mix(CORE, shade));
-      for (const { side: own, near, sticker, foot, top, tips } of TILES) {
-        if (own !== side || near[axis] < from || near[axis] > to) continue;
+      const own = TILES.filter((tile) => tile.side === side && tile.near[axis] >= from && tile.near[axis] <= to);
+      const isWhole = own.length === 9;
+      // The core is as round at the tips as what lies on it.
+      ctx.fillStyle = mix(CORE, shade);
+      if (!isWhole) shape(body.map((point) => plus(point, CORNERS[side], RISE)), ctx.fillStyle);
+      for (const { base, tips } of own) {
+        rounded(ctx, base.map((point) => onPaper(place(point))), tips, 0);
+        ctx.fill();
+      }
+      for (const { sticker, foot, top, tips } of own) {
         const colour = COLOURS[stickers[sticker]];
         rounded(ctx, foot.map((point) => onPaper(place(point))), tips);
         ctx.fillStyle = mix(colour, shade * 0.62);
@@ -142,10 +153,10 @@ export function drawPyraminx(ctx: Ink, { stickers, axis, angles }: Pose, view: C
   }
 }
 
-function rounded(ctx: Ink, points: [number, number][], tips: readonly boolean[]) {
+function rounded(ctx: Ink, points: [number, number][], tips: readonly boolean[], inner = ROUND.inner) {
   ctx.beginPath();
   points.forEach(([x, y], i) => {
-    const round = tips[i] ? ROUND.tip : ROUND.inner;
+    const round = tips[i] ? ROUND.tip : inner;
     const [before, next] = [points[(i + 2) % 3], points[(i + 1) % 3]];
     ctx.lineTo(x + (before[0] - x) * round, y + (before[1] - y) * round);
     ctx.quadraticCurveTo(x, y, x + (next[0] - x) * round, y + (next[1] - y) * round);
@@ -171,14 +182,16 @@ function drawGround(ctx: Ink, view: CubeAngle, cx: number, cy: number, size: num
 }
 
 /** How far the arrow floats above the stickers. */
-const HOVER = 0.05;
-/** Half as long as the arrow is, in radians round the corner. */
-const REACH = 0.86;
-const ARROW_STEPS = 24;
+const HOVER = 0.045;
+/** Half as long as the arrow is at most, in radians round the corner. */
+const REACH = 1.12;
+const ARROW_STEPS = 48;
+/** How long its head is, in radians. */
+const HEAD = 0.42;
 /** How near to its corner the arrow lies, half its width, and how much wider its head is. */
-const BANDS = { tip: [2.45, 0.2, 0.18], two: [1.5, 0.26, 0.28], all: [1.05, 0.4, 0.36] } as const;
+const BANDS = { tip: [2.42, 0.13, 0.15], two: [1.5, 0.17, 0.2], all: [0.86, 0.24, 0.24] } as const;
 
-/** An arrow round the corner that is to be turned, flat on the side that is seen best. */
+/** An arrow round the corner that is to be turned, over the sides that can be seen. */
 export function drawPyraminxArrow(
   ctx: Ink, { axis, layer, way }: PyraminxTurn, view: CubeAngle, cx: number, cy: number, size: number, colour: string, grown = 1,
 ) {
@@ -188,19 +201,36 @@ export function drawPyraminxArrow(
   const [ring] = AROUND[axis];
   const first = plus(CORNERS[ring], up, 1 / 3).map((n) => n / FAR) as Point;
   const second = cross(up, first);
-  const side = [0, 1, 2, 3].filter((corner) => corner !== axis).reduce((a, b) => (seen(CORNERS[b])[2] < seen(CORNERS[a])[2] ? b : a));
-  const middle = Math.atan2(-dot(CORNERS[side], second), -dot(CORNERS[side], first));
   const [at, wide, head] = BANDS[layer ?? 'all'];
+  const sides = [0, 1, 2, 3].filter((corner) => corner !== axis).map((corner) => ({
+    middle: Math.atan2(-dot(CORNERS[corner], second), -dot(CORNERS[corner], first)),
+    isSeen: -seen(CORNERS[corner])[2] * DISTANCE > 1 / 3,
+  }));
+  const isSeen = (angle: number) => sides.reduce((a, b) => (Math.cos(angle - b.middle) > Math.cos(angle - a.middle) ? b : a)).isSeen;
+  /** Along the sides of a triangle with soft corners, so it lies on the puzzle. */
+  const outAt = (angle: number) => 1 / sides.reduce((sum, { middle }) => sum + Math.max(0, Math.cos(angle - middle)) ** 14, 0) ** (1 / 14);
+
+  // From where it faces the eye, as far as there is something to see.
+  const facing = Math.atan2(seen(second)[2], seen(first)[2]);
+  const until = (step: number) => {
+    let far = 0;
+    while (Math.abs(far) < 2 * REACH && isSeen(facing + far + step)) far += step;
+    return far;
+  };
+  const [low, high] = [until(-0.04), until(0.04)];
+  const middle = facing + Math.max(low + REACH, Math.min(high - REACH, 0));
+  const reach = Math.min(REACH, (high - low) / 2);
+  const centre = high - low < 2 * REACH ? facing + (low + high) / 2 : middle;
 
   const project = (angle: number, off: number) => {
     const near = at + off;
-    const out = ((1 - near / 3) * (FAR / 2) + HOVER) / Math.cos(angle - middle);
-    const point = plus(plus([up[0] * heightOf(near), up[1] * heightOf(near), up[2] * heightOf(near)], first, Math.cos(angle) * out), second, Math.sin(angle) * out);
-    return onPaper(seen(point));
+    const out = ((1 - near / 3) * (FAR / 2) + HOVER) * outAt(angle);
+    const height = heightOf(near);
+    return onPaper(seen(plus(plus([up[0] * height, up[1] * height, up[2] * height], first, Math.cos(angle) * out), second, Math.sin(angle) * out)));
   };
-  const from = middle - way * REACH;
-  const length = 2 * REACH * Math.max(0.12, grown);
-  const neck = Math.max(0, 1 - 0.5 / length);
+  const from = centre - way * reach;
+  const length = 2 * reach * Math.max(0.12, grown);
+  const neck = Math.max(0, 1 - HEAD / length);
   const edge = (off: number) => Array.from({ length: ARROW_STEPS + 1 }, (_, i) => project(from + way * length * ((neck * i) / ARROW_STEPS), off));
   const tipAt = from + way * length;
   const neckAt = from + way * length * neck;
@@ -209,7 +239,7 @@ export function drawPyraminxArrow(
   [...edge(wide), project(neckAt, wide + head), project(tipAt, 0), project(neckAt, -wide - head), ...edge(-wide).reverse()].forEach((point) => ctx.lineTo(...point));
   ctx.closePath();
   ctx.lineJoin = 'round';
-  ctx.lineWidth = scale * 0.045;
+  ctx.lineWidth = scale * 0.05;
   ctx.strokeStyle = 'rgb(8 10 14 / 0.85)';
   ctx.stroke();
   ctx.fillStyle = colour;
