@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { applyAlg, applyTurn, faceTurn, SOLVED, type Stickers } from '../core/cube3';
+import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
 import { QUICK } from '../core/quickSolvers';
+import { scramblePyraminx } from '../core/smallPuzzles';
 import { readChoices, type Choices } from './choices';
 import { answer } from './coach';
 import { Guide, holdWith, reportsOf, upright } from './guide';
 import type { Question } from './plan';
+import type { Lesson } from './lesson';
 import { LEVELS } from './sets';
-import { Tutor } from './tutor';
+import { Tutor, type TutorState } from './tutor';
+import { describe, holdOf, reasonOf, titleOf } from './words';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -30,9 +34,10 @@ function lessonOn(scramble: string, change: Partial<Choices> = {}) {
     real = applyTurn(real, faceTurn(face, amount));
     tutor.onCube(real, { face, amount });
   };
+  const get = () => tutor.state.get() as Omit<TutorState, 'lesson'> & { lesson: Lesson | null };
   /** Does the next move of the solution on the real cube, feeling for it where that is needed. */
   const doNext = () => {
-    const { lesson } = tutor.state.get();
+    const { lesson } = get();
     let { done } = lesson!.guide.progress;
     if (/^[xyz]/.test(lesson!.moves[done])) {
       vi.advanceTimersByTime(2700);
@@ -48,7 +53,7 @@ function lessonOn(scramble: string, change: Partial<Choices> = {}) {
     while (!lesson!.isStill) lesson!.advance(400);
     return lesson!.advance(0).stickers;
   };
-  return { tutor, questions, said, turn, doNext, shown, get real() { return real; }, begin: () => tutor.onCube(real), get: () => tutor.state.get() };
+  return { tutor, questions, said, turn, doNext, shown, get real() { return real; }, begin: () => tutor.onCube(real), get };
 }
 
 test.each(SCRAMBLES)('takes a smart cube to solved: %s', async (scramble) => {
@@ -105,7 +110,7 @@ test('one wrong turn is taken back, and a few lead to a new way from there', asy
 test.each(['guide', 'hint'] as const)('is never done before the cube is solved, with help: %s', async (help) => {
   const sets = LEVELS['333'][4].sets.slice();
   for (const scramble of SCRAMBLES) {
-    const l = lessonOn(scramble, { help, sets: { '333': sets, '222': [] } });
+    const l = lessonOn(scramble, { help, sets: { '333': sets, '222': [], pyram: [] } });
     await l.tutor.start('333', scramble);
     l.begin();
     const { lesson } = l.get();
@@ -264,4 +269,33 @@ test('a 2x2 has solutions too', async () => {
   expect(l.get().plans.length).toBeGreaterThan(0);
   l.tutor.goTo(1000);
   expect(l.get().lesson!.state.get().done).toBe(l.get().lesson!.moves.length);
+});
+
+test('goes through a Pyraminx, step by step', async () => {
+  const seen = new Set<string>();
+  for (let i = 0; i < 12; i++) {
+    const scramble = scramblePyraminx();
+    const l = lessonOn(scramble, { spoken: true });
+    await l.tutor.start('pyram', scramble);
+    const { lesson, plans } = l.tutor.state.get();
+    expect(lesson!.cubes[0].join()).toBe(applyPyraminx(PYRAMINX, scramble).join());
+    expect(plans[0].steps.every((step) => reasonOf(step, plans[0]).length > 10 && titleOf(step, plans[0]).length > 0)).toBe(true);
+    for (const step of lesson!.steps) {
+      seen.add(step.id);
+      expect(step.moves.every((move) => describe(move, 'pyram').length > 5)).toBe(true);
+      const at = lesson!.starts[lesson!.step];
+      for (let k = 1; k <= step.moves.length; k++) l.tutor.goTo(at + k, lesson!.step);
+      while (!lesson!.isStill) lesson!.advance(400);
+      expect(lesson!.advance(0).stickers.join()).toBe(lesson!.cubes[at + step.moves.length].join());
+      l.tutor.next();
+    }
+    expect(lesson!.isOver).toBe(true);
+    // Every side has one colour, and the one it was built on is underneath.
+    const end = lesson!.cubes.at(-1)!;
+    expect([0, 1, 2, 3].every((side) => new Set(end.slice(side * 9, side * 9 + 9)).size === 1)).toBe(true);
+    expect(end[0]).toBe(lesson!.plan.bottom);
+    expect(holdOf(end, 'pyram').toLowerCase()).toMatch(/^(yellow|blue|red|green) underneath, (yellow|blue|red|green) in front$/);
+    expect(l.said.join()).not.toMatch(/undefined|wide/);
+  }
+  expect([...seen]).toEqual(expect.arrayContaining(['hold', 'tips', 'v', 'll']));
 });

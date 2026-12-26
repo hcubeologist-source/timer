@@ -3,10 +3,10 @@ import type { App } from '../app';
 import { choices, choose } from '../coach/choices';
 import { countTurns } from '../coach/cube';
 import { holdWith } from '../coach/guide';
-import type { Lesson } from '../coach/lesson';
-import { basics, type CoachEvent } from '../coach/sets';
+import type { Course } from '../coach/course';
+import { basics } from '../coach/sets';
 import { FEW_WRONG, type Tutor } from '../coach/tutor';
-import { caseNameOf, describe, hintFor, reasonOf, titleOf } from '../coach/words';
+import { caseNameOf, describe, hasSides, hintFor, reasonOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
 import { applyTurn, HOLDS, SOLVED } from '../core/cube3';
 import { HoldCard } from './HoldCard';
@@ -19,7 +19,7 @@ import { coveredTitle, Piece } from './Solution';
 import { useDevicePart } from './useApp';
 import { useWalk } from './useWalk';
 
-export function useLesson(tutor: Tutor, lesson: Lesson) {
+export function useLesson(tutor: Tutor, lesson: Course) {
   const { shown } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
   const progress = useSyncExternalStore(lesson.state.subscribe, lesson.state.get);
   return { ...progress, shown };
@@ -77,11 +77,11 @@ export function ScramblePhase({ app, then, onFromHere, fromHere, children }: Scr
   );
 }
 
-export function LessonView({ app, tutor, lesson, event }: { app: App; tutor: Tutor; lesson: Lesson; event: CoachEvent }) {
+export function LessonView({ app, tutor, lesson }: { app: App; tutor: Tutor; lesson: Course }) {
   const { done, undo, shown, step: now } = useLesson(tutor, lesson);
   const { follows, isSolved } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
   const { help } = useChoices();
-  const { plan, moves, steps, starts, isOver } = lesson;
+  const { event, plan, moves, steps, starts, isOver } = lesson;
   const step = steps[Math.min(now, steps.length - 1)];
   const much = shown[now] ?? 2;
   const end = starts[now + 1] ?? moves.length;
@@ -96,8 +96,8 @@ export function LessonView({ app, tutor, lesson, event }: { app: App; tutor: Tut
   return (
     <>
       <div className="stage-cube">
-        {event === '333' && !isOver && <HoldCard cube={lesson.guide.cubes[done]} goesBy={step.id === 'hold' && !isStepDone ? 'top' : 'bottom'} />}
-        <LessonCube lesson={lesson} size={event === '222' ? 2 : 3} hasArrow={!isOver && much === 2 && (follows || !isStepDone)} isLive={follows} />
+        {hasSides(event) && !isOver && <HoldCard cube={lesson.cubes[done]} event={event} goesBy={step.id === 'hold' && !isStepDone ? 'top' : 'bottom'} />}
+        <LessonCube lesson={lesson} hasArrow={!isOver && much === 2 && (follows || !isStepDone)} isLive={follows} />
       </div>
       <div className="now" data-part={isOver ? undefined : step.part}>
         {isOver ? (
@@ -122,7 +122,7 @@ export function LessonView({ app, tutor, lesson, event }: { app: App; tutor: Tut
               ) : much === 2 ? (
                 <>
                   <Moves moves={step.moves} start={starts[now]} done={done} onPick={follows ? undefined : (at) => tutor.goTo(at, now)} />
-                  <Described next={next} isStart={done === starts[now]} onGo={follows ? undefined : go} />
+                  <Described next={next} event={event} isStart={done === starts[now]} onGo={follows ? undefined : go} />
                 </>
               ) : (
                 <div className="row">

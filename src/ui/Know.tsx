@@ -3,7 +3,7 @@ import type { App } from '../app';
 import { choices, choose, know } from '../coach/choices';
 import { caseId, casesOf, listsOf, type Case, type ListId } from '../coach/lists';
 import { pictureOf } from '../coach/pictures';
-import { basics, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
+import { basics, COACH_EVENTS, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
 import { COLOURS } from '../coach/words';
 import { count } from '../core/count';
 import { FACES } from '../core/cubeNet';
@@ -29,6 +29,7 @@ const ABOUT: Partial<Record<SetId, string>> = {
   'eg-2': 'And from a face with none that matches',
   'leg-1': 'EG-1 with the matching pair on the left',
   tcll: 'From a layer with one corner twisted',
+  'pyraminx-l4e': 'The last four edges at once, straight after the V',
 };
 
 const useKnown = () => {
@@ -39,12 +40,28 @@ const useKnown = () => {
   }, [unknown]);
 };
 
+/** The colours to begin on, which are not the same for every puzzle. */
+function useColours(event: CoachEvent) {
+  const { colours, sides } = useChoices();
+  return event === 'pyram'
+    ? { own: sides, all: [3, 2, 5, 1], set: (sides: number[]) => choose({ sides }) }
+    : { own: colours, all: [0, 3, 2, 5, 1, 4], set: (colours: number[]) => choose({ colours }) };
+}
+const COLOUR_NAME: Record<CoachEvent, string> = { '333': 'Cross colour', '222': 'First colour', pyram: 'First side' };
+
+/** What everything else falls back on, where there is only one way to do it. */
+const BASIC: Partial<Record<CoachEvent, { name: string; about: string }>> = {
+  '222': { name: 'Ortega', about: 'A face, then OLL and PBL. For when nothing else fits.' },
+  pyram: { name: 'Last layer', about: 'One side with everything round it, then the three edges on top.' },
+};
+
 /** In a few words, what the coach goes by. Opens the dialog below. */
 export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
-  const { colours, sets, unknown } = useChoices();
+  const { sets, unknown } = useChoices();
+  const { own: colours } = useColours(event);
   const own = sets[event];
   const extra = OPTIONAL[event].filter((set) => own.includes(set) && set !== 'full-oll' && set !== 'full-pll').map((set) => SETS[set]);
-  const main = event === '333' ? [own.includes('full-oll') ? 'Full OLL' : '2-look OLL', own.includes('full-pll') ? 'full PLL' : '2-look PLL'] : ['Ortega'];
+  const main = event === '333' ? [own.includes('full-oll') ? 'Full OLL' : '2-look OLL', own.includes('full-pll') ? 'full PLL' : '2-look PLL'] : [BASIC[event]!.name];
   const lists = own.flatMap(listsOf);
   const missing = unknown.filter((id) => lists.includes(id.slice(0, id.indexOf(':')) as ListId)).length;
   return (
@@ -63,7 +80,8 @@ export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
 
 /** Everything the coach should know about somebody, in one place. */
 export function Know({ event }: { event: CoachEvent }) {
-  const { colours, sets } = useChoices();
+  const { sets } = useChoices();
+  const { own: colours, all: everyColour, set: setColours } = useColours(event);
   const known = useKnown();
   const [open, setOpen] = useState<SetId | null>(null);
   const own = sets[event];
@@ -75,7 +93,7 @@ export function Know({ event }: { event: CoachEvent }) {
 
   const toggleColour = (face: number) => {
     const next = colours.includes(face) ? colours.filter((other) => other !== face) : [...colours, face];
-    if (next.length > 0) choose({ colours: next });
+    if (next.length > 0) setColours(next);
   };
   const casesButton = (set: SetId) => {
     const lists = listsOf(set);
@@ -93,11 +111,11 @@ export function Know({ event }: { event: CoachEvent }) {
     <div className="know">
       <section className="know-row">
         <div>
-          <b>{event === '333' ? 'Cross colour' : 'First colour'}</b>
+          <b>{COLOUR_NAME[event]}</b>
           <p className="muted">Pick more than one if you are colour neutral.</p>
         </div>
-        <div className="colours" role="group" aria-label={event === '333' ? 'Cross colours' : 'Colours to start on'}>
-          {[0, 3, 2, 5, 1, 4].map((face) => (
+        <div className="colours" role="group" aria-label={COLOUR_NAME[event]}>
+          {everyColour.map((face) => (
             <button key={face} aria-pressed={colours.includes(face)} aria-label={COLOURS[face]} title={COLOURS[face]} data-face={FACES[face]} onClick={() => toggleColour(face)}>
               <i />
             </button>
@@ -120,8 +138,8 @@ export function Know({ event }: { event: CoachEvent }) {
       ) : (
         <section className="know-row">
           <div>
-            <b>Ortega</b>
-            <p className="muted">A face, then OLL and PBL. For when nothing else fits.</p>
+            <b>{BASIC[event]!.name}</b>
+            <p className="muted">{BASIC[event]!.about}</p>
           </div>
           {casesButton(basics(event)[0])}
         </section>
@@ -158,7 +176,7 @@ export function CasePicture({ list, alg }: { list: ListId; alg: string }) {
 function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
   const { unknown } = useChoices();
   const out = new Set(unknown);
-  const isBasic = basics('333').includes(set) || basics('222').includes(set);
+  const isBasic = COACH_EVENTS.some((event) => basics(event).includes(set));
   const lists = listsOf(set).map((list) => {
     const groups = new Map<string, Case[]>();
     for (const one of casesOf(list)) groups.set(one.group, [...(groups.get(one.group) ?? []), one]);

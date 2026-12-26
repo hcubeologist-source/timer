@@ -15,7 +15,11 @@ export interface Case {
 }
 
 const lists = data as Record<ListId, string[][]>;
-export const LIST_IDS = Object.keys(data) as ListId[];
+/** The lists for cubes of 2 and 3. */
+export const LIST_IDS = (Object.keys(data) as ListId[]).filter((list) => !isPyraminx(list));
+export function isPyraminx(list: ListId): list is 'pyraminx-last-layer' | 'pyraminx-l4e' {
+  return list.startsWith('pyraminx');
+}
 export const casesOf = (list: ListId): Case[] => lists[list].map(([name, group, ...algs]) => ({ name, group, algs }));
 
 /** The lists a set is made of. */

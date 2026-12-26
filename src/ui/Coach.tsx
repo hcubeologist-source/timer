@@ -4,7 +4,7 @@ import { askCoach } from '../coach/ask';
 import { choices, choose, type Choices } from '../coach/choices';
 import { holdWith } from '../coach/guide';
 import type { Question } from '../coach/plan';
-import { isCoachEvent, type CoachEvent } from '../coach/sets';
+import { COACH_EVENTS, isCoachEvent, type CoachEvent } from '../coach/sets';
 import { Tutor } from '../coach/tutor';
 import { speak } from '../core/calls';
 import { count } from '../core/count';
@@ -13,7 +13,7 @@ import { FACES } from '../core/cubeNet';
 import { eventInfo } from '../core/events';
 import { IconButton } from './Controls';
 import { EventIcon } from './Icon';
-import { KnowButton, useChoices } from './Know';
+import { KnowButton, listOfWords, useChoices } from './Know';
 import { LessonView, ScramblePhase } from './LessonView';
 import { ConnectButton } from './Mode';
 import { OwnSolve } from './OwnSolve';
@@ -27,10 +27,10 @@ export function CoachView({ app }: { app: App }) {
   if (isCoachEvent(event)) return <Coach app={app} event={event} key={event} />;
   return (
     <div className="empty coach-empty">
-      <h1>The coach knows 3x3 and 2x2 so far</h1>
+      <h1>The coach knows {listOfWords(COACH_EVENTS.map((id) => eventInfo(id).name))} so far</h1>
       <p className="muted">{eventInfo(event).name} comes later.</p>
       <div className="row">
-        {(['333', '222'] as const).map((id) => (
+        {COACH_EVENTS.map((id) => (
           <button key={id} onClick={() => app.setEvent(id)}>
             <EventIcon event={id} /> {eventInfo(id).name}
           </button>
@@ -43,7 +43,7 @@ export function CoachView({ app }: { app: App }) {
 /** The coach for what is on screen, with the smart cube at its side if there is one. */
 function useTutor(app: App, event: CoachEvent) {
   const { scramble } = useAppState(app);
-  const { colours, sets, unknown, covered, help } = useChoices();
+  const { colours, sides, sets, unknown, covered, help } = useChoices();
   const ask = async (question: Question) => {
     try {
       return await askCoach(question);
@@ -83,7 +83,7 @@ function useTutor(app: App, event: CoachEvent) {
   }, [tutor, event, scramble]);
 
   // The first question already goes out with all of these.
-  const asked = JSON.stringify([colours, sets[event], unknown, covered, help]);
+  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help]);
   const before = useRef(asked);
   useEffect(() => {
     if (before.current === asked) return;
@@ -156,11 +156,11 @@ function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactN
               <button className="quiet" onClick={() => setLooking(true)}>Only look at the solution</button>
             </ScramblePhase>
           ) : (
-            <LessonView app={app} tutor={tutor} lesson={lesson} event={event} key={isOnward ? 'onward' : 'whole'} />
+            <LessonView app={app} tutor={tutor} lesson={lesson} key={isOnward ? 'onward' : 'whole'} />
           )
         ) : (
           <p className="muted thinking" role="status">
-            {status === 'failed' ? 'The coach could not work out this scramble. Try the next one.' : status === 'thinking' ? 'Looking for solutions…' : 'This cube is solved already.'}
+            {status === 'failed' ? 'The coach could not work out this scramble. Try the next one.' : status === 'thinking' ? 'Looking for solutions…' : 'This one is solved already.'}
           </p>
         )}
         <CubeLine app={app} event={event} follows={follows} />
@@ -174,7 +174,7 @@ function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactN
             ) : (
               <Ways plans={plans} plan={lesson.plan} onPick={(style) => tutor.pick(style)} />
             )}
-            <Steps tutor={tutor} lesson={lesson} follows={follows && !isSolved} isCube3={event === '333'} onLook={() => setLooking(true)} />
+            <Steps tutor={tutor} lesson={lesson} follows={follows && !isSolved} onLook={() => setLooking(true)} />
           </>
         )}
       </aside>

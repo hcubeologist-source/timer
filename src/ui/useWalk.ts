@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Lesson } from '../coach/lesson';
+import type { Course } from '../coach/course';
 
 /** Between two moves while a step plays, in milliseconds. */
 const PLAY_MS = 850;
@@ -12,7 +12,7 @@ export interface Walker {
 }
 
 /** Going through a step by hand, or letting it play. `isOff` while a smart cube does it. */
-export function useWalk(lesson: Lesson, walker: Walker, { done, step }: { done: number; step: number }, isOff: boolean) {
+export function useWalk(lesson: Course, walker: Walker, { done, step }: { done: number; step: number }, isOff: boolean) {
   const [playing, setPlaying] = useState(false);
   const end = lesson.starts[step + 1] ?? lesson.moves.length;
 

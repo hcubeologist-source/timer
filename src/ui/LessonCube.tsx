@@ -1,26 +1,27 @@
 import { useEffect } from 'react';
-import type { Lesson } from '../coach/lesson';
+import type { Course } from '../coach/course';
+import type { CoachEvent } from '../coach/sets';
 import { keepDrawing } from './arrowCube';
-import { CubeView, useCubeScreen } from './CubeScreen';
-import type { CubeSize } from './cubeCanvas';
+import { CubeView, useCubeScreen, type Shape } from './CubeScreen';
 
 /** Slower than a real cube, so that the eye can follow. */
 const TEACHING_PACE = 0.38;
 
+const SHAPES: Record<CoachEvent, Shape> = { '333': 3, '222': 2, pyram: 'pyraminx' };
+
 interface Props {
-  lesson: Lesson;
-  size: CubeSize;
+  lesson: Course;
   /** Points at the layer to turn next. */
   hasArrow: boolean;
   /** The real cube is being followed, which turns at its own speed. */
   isLive: boolean;
 }
 
-/** The lesson on a cube, with an arrow round the layer that comes next. */
-export function LessonCube({ lesson, size, hasArrow, isLive }: Props) {
+/** The lesson on its puzzle, with an arrow round the layer that comes next. */
+export function LessonCube({ lesson, hasArrow, isLive }: Props) {
   const screen = useCubeScreen();
   useEffect(() => {
-    screen.setCube(size);
+    screen.setShape(SHAPES[lesson.event]);
     const { wake, stop } = keepDrawing(screen, {
       advance: (ms) => lesson.advance(ms * (isLive ? 1 : TEACHING_PACE)),
       isStill: () => lesson.isStill,
@@ -36,6 +37,6 @@ export function LessonCube({ lesson, size, hasArrow, isLive }: Props) {
       unsubscribe();
       stop();
     };
-  }, [lesson, screen, size, hasArrow, isLive]);
-  return <CubeView screen={screen} label="The cube, with the next turn marked" className="lesson-cube" />;
+  }, [lesson, screen, hasArrow, isLive]);
+  return <CubeView screen={screen} label="The puzzle, with the next turn marked" className="lesson-cube" />;
 }

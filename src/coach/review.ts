@@ -466,6 +466,10 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
           const whole = planAt(at);
           const total = whole ? whole.steps.reduce((sum, step) => sum + step.cost!, 0) : Infinity;
           if (cost - total < lost) [lost, best] = [cost - total, total];
+        } else if (id === 'oll' && !own.has('full-oll')) {
+          // Of two ways in two looks, one may have been worth it for the PLL it leaves.
+          const all = (of: Plan | null | undefined) => (of ? of.steps.reduce((sum, step) => sum + step.cost!, 0) : 0);
+          lost = Math.min(lost, cost + all(topPlan(to)) - all(plan));
         }
         const isLong = !isKnown(moves.slice(at, to)) && parts.slice(first, last + 1).some(({ rest }) => countTurns(rest) > LONGEST);
         const steps = wanted(plan);

@@ -48,15 +48,20 @@ test('a keyhole puts in one pair and leaves the rest alone, and only comes up wh
     for (const plan of plans) {
       let held = applyAlg(cube, HOLDS[plan.hold].name);
       for (const step of plan.steps) {
-        const before = pairsIn(held);
+        const [before, hadCross] = [pairsIn(held), hasCross(held)];
         held = applyAlg(held, step.moves.join(' '));
         if (!step.facts.keyhole) continue;
         found++;
-        expect(hasCross(held)).toBe(true);
+        expect(reasonOf(step, plan)).toMatch(/ (Then the bottom turns back|The bottom stays like that for the next pair)\.$/);
+        // Two in a row can share a turn of the bottom, which is only back after the second.
+        if (!hasCross(held)) {
+          expect(plan.steps[plan.steps.indexOf(step) + 1].facts.keyhole).toBeDefined();
+          continue;
+        }
         // Now and then another one falls into place with it.
-        expect(pairsIn(held)).toBeGreaterThan(before);
-        expect(step.moves.filter((move) => move[0] === 'D')).toHaveLength(2);
-        expect(reasonOf(step, plan)).toMatch(/^The (corner|edge) is home already\. (Edge|Corner) .* Then the bottom turns back\.$/);
+        expect(pairsIn(held)).toBeGreaterThan(hadCross ? before : -1);
+        if (hadCross) expect(step.moves.filter((move) => move[0] === 'D')).toHaveLength(2);
+        expect(reasonOf(step, plan)).toMatch(/^The (corner|edge) is home already\. (Edge|Corner) /);
         expect(step.caseId).toBeUndefined();
       }
       expect(pairsIn(held)).toBe(4);

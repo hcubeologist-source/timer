@@ -248,7 +248,7 @@ function Typed({ cube, text, moves, wrong, review, onChange, onRead, children }:
     <>
       <div className="stage-cube">
         <HoldCard cube={lesson.guide.cubes[all.length]} goesBy="top" />
-        <LessonCube lesson={lesson} size={3} hasArrow={false} isLive={false} />
+        <LessonCube lesson={lesson} hasArrow={false} isLive={false} />
       </div>
       <form
         className="now typed"

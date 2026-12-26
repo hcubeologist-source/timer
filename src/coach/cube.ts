@@ -77,7 +77,8 @@ export function joined(first: readonly string[], second: readonly string[]): str
   return [...first.slice(0, -1), last[0] + ['', '', '2', "'"][amount], ...rest];
 }
 
-export const isRotation = (name: string) => 'xyz'.includes(name[0]);
+/** Turns everything. On a Pyraminx that can be about any corner, written in brackets. */
+export const isRotation = (name: string) => 'xyz['.includes(name[0]);
 /** A slice or a half turn counts as one. */
 export const countTurns = (moves: readonly string[]) => moves.filter((name) => !isRotation(name)).length;
 

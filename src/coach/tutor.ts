@@ -1,11 +1,13 @@
 import { applyAlg, SOLVED, type Stickers } from '../core/cube3';
 import { LiveState } from '../core/liveState';
+import { applyPyraminx, PYRAMINX } from '../core/pyraminx';
 import type { Choices } from './choices';
+import { pyraminxCourse, type Course } from './course';
 import { isRotation } from './cube';
 import { Lesson } from './lesson';
 import type { Answer, Plan, Question, Style } from './plan';
 import type { CoachEvent } from './sets';
-import { holdOf, spell, titleOf } from './words';
+import { hasSides, holdOf, spell, titleOf } from './words';
 
 /** A smart cube that has not been turned for this long, in milliseconds, is being looked at. */
 const LOST_MS = 900;
@@ -25,7 +27,7 @@ export type Shown = 0 | 1 | 2;
 export interface TutorState {
   status: 'thinking' | 'ready' | 'failed';
   plans: Plan[];
-  lesson: Lesson | null;
+  lesson: Course | null;
   /** The smart cube is being solved along with the lesson. */
   follows: boolean;
   /** The solution goes on from the middle of a solve. */
@@ -51,7 +53,7 @@ export class Tutor {
     status: 'thinking', plans: [], lesson: null, follows: false, isOnward: false, isSolved: false, shown: [],
   });
   private event: CoachEvent = '333';
-  /** What the solutions are for, white on top and green in front. */
+  /** What the solutions are for, held as it is scrambled. */
   private cube: Stickers = SOLVED;
   /** The cube after the scramble, held the same. */
   private scrambled: Stickers = SOLVED;
@@ -84,7 +86,7 @@ export class Tutor {
       return this.dispose();
     }
     try {
-      this.cube = this.scrambled = applyAlg(SOLVED, scramble);
+      this.cube = this.scrambled = event === 'pyram' ? applyPyraminx(PYRAMINX, scramble) : applyAlg(SOLVED, scramble);
     } catch {
       return this.state.set({ status: 'failed', plans: [], lesson: null }); // an imported scramble can be in another notation
     }
@@ -105,7 +107,7 @@ export class Tutor {
       this.cube = this.scrambled;
       this.held = 0;
       this.state.set({ follows: false, isSolved: false, isOnward: false });
-    } else if (follows && lesson && this.real) return this.goOn(lesson);
+    } else if (follows && lesson instanceof Lesson && this.real) return this.goOn(lesson);
     await this.think({});
   }
 
@@ -186,7 +188,7 @@ export class Tutor {
       if (plan) this.teach(plan);
       return;
     }
-    if (!lesson) return;
+    if (!(lesson instanceof Lesson)) return;
     lesson.follow(real, turned);
     if (lesson.guide.isDone) {
       this.rest();
@@ -210,7 +212,7 @@ export class Tutor {
   /** Finds the way on from where the cube is now. */
   goOnFromHere() {
     const { lesson } = this.state.get();
-    if (lesson && this.real) void this.goOn(lesson);
+    if (lesson instanceof Lesson && this.real) void this.goOn(lesson);
   }
 
   private async goOn({ plan, guide, steps, starts }: Lesson) {
@@ -231,7 +233,8 @@ export class Tutor {
     const id = ++this.asked;
     this.rest();
     this.state.set({ status: 'thinking' });
-    const { colours, sets, unknown } = this.options.choices();
+    const { colours: faces, sides, sets, unknown } = this.options.choices();
+    const colours = this.event === 'pyram' ? sides : faces;
     try {
       const cube = this.cube;
       const { plans } = await this.options.ask({ event: this.event, cube, colours, sets: sets[this.event], unknown, ...more });
@@ -249,13 +252,13 @@ export class Tutor {
   private teach(plan: Plan) {
     const { covered, help } = this.options.choices();
     const { follows } = this.state.get();
-    const lesson = new Lesson(plan, this.cube, this.held);
+    const lesson = this.event === 'pyram' ? pyraminxCourse(plan, this.cube) : new Lesson(plan, this.cube, this.held, this.event);
     const isCovered = covered || (follows && help === 'hint');
     this.said = -1;
     this.state.set({ lesson, shown: lesson.steps.map(({ id }) => (isCovered && id !== 'hold' ? 0 : 2)) });
     if (!isCovered) this.options.onSeen?.();
     // The cube may have been turned while the coach was thinking.
-    if (follows && this.real && !isSame(this.real, this.cube)) lesson.follow(this.real);
+    if (lesson instanceof Lesson && follows && this.real && !isSame(this.real, this.cube)) lesson.follow(this.real);
     if (follows) this.wait();
     this.speak();
   }
@@ -269,7 +272,7 @@ export class Tutor {
   private wait() {
     this.rest();
     const { lesson } = this.state.get();
-    if (!lesson) return;
+    if (!(lesson instanceof Lesson)) return;
     const { undo, half, done, isLost } = lesson.guide.progress;
     const { help } = this.options.choices();
     const after = (ms: number, action: () => void) => this.timers.push(setTimeout(action, ms));
@@ -300,7 +303,7 @@ export class Tutor {
     if (!lesson || !say || !choices().spoken) return;
     const { undo } = lesson.state.get();
     if (undo.length > 0) {
-      if (choices().help === 'guide' && undo.length <= FEW_WRONG) say(`Go back: ${spell(undo)}`);
+      if (choices().help === 'guide' && undo.length <= FEW_WRONG) say(`Go back: ${spell(undo, this.event)}`);
       this.said = -1;
       return;
     }
@@ -308,11 +311,11 @@ export class Tutor {
     if (lesson.isOver) return;
     const much = shown[step];
     const id = step * 3 + much;
-    if (id === this.said || (follows && lesson.guide.isDone)) return;
+    if (id === this.said || (follows && lesson instanceof Lesson && lesson.guide.isDone)) return;
     this.said = id;
     const what = lesson.steps[step];
     const title = titleOf(what, lesson.plan);
-    if (what.id === 'hold' && this.event === '333') return say(`${title}. ${holdOf(lesson.guide.cubes[lesson.starts[1]])}`);
-    say(much === 2 ? `${title}. ${spell(what.moves.slice(Math.max(0, lesson.state.get().done - lesson.starts[step])))}` : title);
+    if (what.id === 'hold' && hasSides(this.event)) return say(`${title}. ${holdOf(lesson.cubes[lesson.starts[1]], this.event)}`);
+    say(much === 2 ? `${title}. ${spell(what.moves.slice(Math.max(0, lesson.state.get().done - lesson.starts[step])), this.event)}` : title);
   }
 }

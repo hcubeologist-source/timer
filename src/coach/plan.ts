@@ -3,7 +3,7 @@ import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
   event: CoachEvent;
-  /** The colours as they are now, faces in the order URFDLB. */
+  /** The colours as they are now: faces in the order URFDLB, or the stickers of a Pyraminx. */
   cube: Stickers;
   /** Colours to build on, as faces. */
   colours: readonly number[];
@@ -18,6 +18,8 @@ export interface Question {
 export interface Facts {
   /** Cross: the fewest turns it could have been done in. */
   shortest?: number;
+  /** The colours of the edges a start on a Pyraminx puts in. */
+  edges?: number[][];
   /** Cross: how many pairs came along with it. */
   extra?: number;
   /** Where the corner and the edge of the pair are, as they lie in the hands. */
@@ -39,8 +41,8 @@ export interface Spot {
 }
 
 export interface PlanStep {
-  /** `hold` is turning the whole cube before the first turn. */
-  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer';
+  /** `hold` is turning the whole puzzle before the first turn. */
+  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer' | 'tips' | 'v' | 'edge';
   /** Its place among the parts of a solve, for the colour. -1 for none of them. */
   part: number;
   name: string;
@@ -61,7 +63,7 @@ export type Style = 'easy' | 'short' | 'next';
 
 export interface Plan {
   style: Style;
-  /** How to take the cube before the first move, as a place in HOLDS. */
+  /** How to take the puzzle before the first move, as a place in HOLDS or PYRAMINX_HOLDS. */
   hold: number;
   /** The colour underneath. */
   bottom: number;

@@ -2,6 +2,7 @@ import { solveCfop, type Search } from './cfop';
 import { fromColours, isRotation } from './cube';
 import { listsOf } from './lists';
 import type { Answer, Plan, Question } from './plan';
+import { solvePyraminx } from './pyraminx';
 import { nextSets, type SetId } from './sets';
 import { solveTwo, type Wish } from './twoByTwo';
 
@@ -27,6 +28,7 @@ const cheapest = (plans: (Plan | null)[]) =>
  * are none for a solved cube, and only for that.
  */
 export function answer(question: Question): Answer {
+  if (question.event === 'pyram') return solvePyraminx(question);
   const { event, cube: colours, colours: bottoms, sets, unknown, hold } = question;
   const cube = fromColours(colours);
   if (!cube) throw new Error('No cube looks like this');

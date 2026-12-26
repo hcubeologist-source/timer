@@ -1,24 +1,34 @@
 import { SIDES_SEEN } from '../coach/pictures';
-import { COLOURS } from '../coach/words';
-import type { Stickers } from '../core/cube3';
+import type { CoachEvent } from '../coach/sets';
+import { COLOURS, sidesOf } from '../coach/words';
+import { opposite, type Stickers } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
 
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-/** The centres on top, in front and on the right. */
-const SEEN = [4, 22, 13];
 
-/** How to hold a 3x3 right now, as a picture and in words. `cube` is held like that. */
-export function HoldCard({ cube, goesBy }: { cube: Stickers; goesBy: 'top' | 'bottom' }) {
-  const face = cube[goesBy === 'top' ? 4 : 31];
+interface Props {
+  /** The puzzle as it is in the hands. */
+  cube: Stickers;
+  event?: CoachEvent;
+  /** Which side to name, next to the front. A Pyraminx has a corner on top, so there it is always the bottom. */
+  goesBy: 'top' | 'bottom';
+}
+
+/** How to hold a puzzle right now, as a picture and in words. */
+export function HoldCard({ cube, event = '333', goesBy }: Props) {
+  const { bottom, front, right } = sidesOf(cube, event);
+  const top = event === 'pyram' ? [] : [opposite(bottom)];
+  const isTop = goesBy === 'top' && top.length > 0;
+  const face = isTop ? top[0] : bottom;
   return (
     <div className="hold-card">
       <svg viewBox="0 0 100 100" aria-hidden="true">
-        {SIDES_SEEN.map((d, i) => <path key={i} data-face={FACES[cube[SEEN[i]]]} d={d} />)}
+        {[...top, front, right].map((side, i) => <path key={i} data-face={FACES[side]} d={SIDES_SEEN[event === 'pyram' ? 'pyraminx' : 'cube'][i]} />)}
       </svg>
       <p>
         <span className="muted">Hold it with</span>
-        <span className="swatch"><i data-face={FACES[face]} /> {capital(COLOURS[face])} {goesBy === 'top' ? 'on top' : 'underneath'}</span>
-        <span className="swatch"><i data-face={FACES[cube[22]]} /> {capital(COLOURS[cube[22]])} in front</span>
+        <span className="swatch"><i data-face={FACES[face]} /> {capital(COLOURS[face])} {isTop ? 'on top' : 'underneath'}</span>
+        <span className="swatch"><i data-face={FACES[front]} /> {capital(COLOURS[front])} in front</span>
       </p>
     </div>
   );

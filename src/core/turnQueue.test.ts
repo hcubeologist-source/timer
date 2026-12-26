@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { applyAlg, faceTurn, SOLVED } from './cube3';
 import { FACES } from './cubeNet';
-import { TurnQueue } from './turnQueue';
+import { CUBE, TurnQueue } from './turnQueue';
 
 const turn = (name: string) => faceTurn(FACES.indexOf(name[0]), name.endsWith("'") ? -1 : 1);
 const FRAME = 1000 / 60;
 
 describe('TurnQueue', () => {
   it('shows one turn in about a tenth of a second, without a jump', () => {
-    const queue = new TurnQueue(SOLVED);
+    const queue = new TurnQueue(SOLVED, CUBE);
     queue.add(turn('R'));
     const angles = [0];
     while (!queue.isStill) angles.push(queue.advance(FRAME).angles[2]);
@@ -19,7 +19,7 @@ describe('TurnQueue', () => {
     expect(queue.advance(FRAME).stickers.join()).toBe(applyAlg(SOLVED, 'R').join());
   });
   it('keeps up at sixteen turns a second and never runs far behind', () => {
-    const queue = new TurnQueue(SOLVED);
+    const queue = new TurnQueue(SOLVED, CUBE);
     const alg = "R U R' U' F' L D' B U R' F L' U' B' D R U' F".split(' ');
     let most = 0;
     let clock = 0;
@@ -34,7 +34,7 @@ describe('TurnQueue', () => {
     expect(queue.isStill).toBe(true);
   });
   it('runs a double turn and opposite sides together', () => {
-    const queue = new TurnQueue(SOLVED);
+    const queue = new TurnQueue(SOLVED, CUBE);
     ['U', 'U', 'D'].forEach((name) => queue.add(turn(name)));
     const pose = queue.advance(40);
     expect(pose.angles.filter((angle) => angle !== 0)).toHaveLength(2);
@@ -44,7 +44,7 @@ describe('TurnQueue', () => {
     expect(queue.end.join()).toBe(applyAlg(SOLVED, 'U2 D').join());
   });
   it('catches up at once after the page was away', () => {
-    const queue = new TurnQueue(SOLVED);
+    const queue = new TurnQueue(SOLVED, CUBE);
     const alg = "R U F L D B R U F L D B R U".split(' ');
     alg.forEach((name) => queue.add(turn(name)));
     for (let i = 0; i < 12; i++) queue.advance(FRAME);

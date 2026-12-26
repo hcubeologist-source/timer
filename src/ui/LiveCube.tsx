@@ -4,7 +4,7 @@ import { holdWith } from '../coach/guide';
 import { applyTurn, faceTurn, HOLDS, type Stickers } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
 import { still } from '../core/replay';
-import { TurnQueue } from '../core/turnQueue';
+import { CUBE, TurnQueue } from '../core/turnQueue';
 import { keepDrawing } from './arrowCube';
 import { CubeView, useCubeScreen } from './CubeScreen';
 
@@ -18,7 +18,7 @@ export function LiveCube({ app, scramble }: { app: App; scramble?: string }) {
     /** Held as somebody holds it for the scramble, or the arrows would point at the wrong sides. */
     const hold = () => HOLDS[scramble === undefined ? 0 : holdWith(tracker.held)];
     const now = (): Stickers => hold().turns.reduce(applyTurn, Uint8Array.from(tracker.facelets, (face) => FACES.indexOf(face)));
-    const queue = new TurnQueue(now());
+    const queue = new TurnQueue(now(), CUBE);
     const { wake, stop } = keepDrawing(screen, {
       advance: (ms) => {
         const pose = queue.advance(ms);

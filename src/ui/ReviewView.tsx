@@ -143,7 +143,7 @@ export function ReviewView({ review, cube, ms, note, head, aside, children, onSe
         {head}
         <div className="stage-cube">
           <HoldCard cube={lesson.guide.cubes[done]} goesBy={isSummary || line?.step.id === 'hold' ? 'top' : 'bottom'} />
-          <LessonCube lesson={lesson} size={3} hasArrow={!isSummary && !isStepDone} isLive={false} />
+          <LessonCube lesson={lesson} hasArrow={!isSummary && !isStepDone} isLive={false} />
         </div>
         {isSummary ? (
           <div className="now review-now">

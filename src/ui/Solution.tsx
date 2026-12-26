@@ -1,10 +1,10 @@
 import { choose } from '../coach/choices';
 import { countTurns } from '../coach/cube';
-import type { Lesson } from '../coach/lesson';
+import type { Course } from '../coach/course';
 import type { Plan, PlanStep, Style } from '../coach/plan';
-import { SETS } from '../coach/sets';
+import { SETS, type CoachEvent } from '../coach/sets';
 import type { Tutor } from '../coach/tutor';
-import { caseNameOf, holdOf, titleOf } from '../coach/words';
+import { caseNameOf, hasSides, holdOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
 import { FACES } from '../core/cubeNet';
 import { Switch } from './Controls';
@@ -26,9 +26,14 @@ export const Ways = ({ plans, plan, onPick }: { plans: Plan[]; plan: Plan; onPic
 );
 
 /** What is awkward about it, in one line. */
-function awkward(plan: Plan): string {
+function awkward(plan: Plan, event: CoachEvent): string {
   const moves = plan.steps.flatMap((step) => step.moves);
   const of = (letters: string) => moves.filter((move) => letters.includes(move[0])).length;
+  if (event === 'pyram') {
+    const [turns, backs] = [plan.rotations, of('B')];
+    const parts = [...(turns > 0 ? [count(turns, 'turn') + ' of the whole puzzle'] : []), ...(backs > 0 ? [count(backs, 'B turn')] : [])];
+    return parts.length > 0 ? `On the way: ${listOfWords(parts)}.` : 'Only R, U and L turns, without turning the puzzle.';
+  }
   const parts = ([['cube rotation', plan.rotations], ['F turn', of('Ff')], ['B turn', of('Bb')], ['slice', of('MES')]] as const).flatMap(([what, n]) => (n > 0 ? [count(n, what)] : []));
   return parts.length > 0 ? `On the way: ${listOfWords(parts)}.` : 'Only R, U, L and D turns, without turning the cube.';
 }
@@ -41,12 +46,12 @@ export const Piece = ({ step }: { step: PlanStep }) =>
   ) : null;
 
 /** Says what a covered step is without giving away how it is done. */
-export const coveredTitle = (step: PlanStep) => (step.id === 'cross' ? 'Cross' : step.id === 'pair' ? 'Next pair' : step.name);
+export const coveredTitle = (step: PlanStep) => (step.id === 'cross' ? 'Cross' : step.id === 'pair' ? 'Next pair' : step.id === 'v' ? 'First side' : step.name);
 
-export function Steps({ tutor, lesson, follows, isCube3, onLook }: { tutor: Tutor; lesson: Lesson; follows: boolean; isCube3: boolean; onLook: () => void }) {
+export function Steps({ tutor, lesson, follows, onLook }: { tutor: Tutor; lesson: Course; follows: boolean; onLook: () => void }) {
   const { done, shown, step: now } = useLesson(tutor, lesson);
   const { covered } = useChoices();
-  const { plan, starts, steps } = lesson;
+  const { event, plan, starts, steps } = lesson;
   const goTo = (step: number) => {
     // A cube in the hands says itself where it is.
     if (follows) return;
@@ -56,7 +61,7 @@ export function Steps({ tutor, lesson, follows, isCube3, onLook }: { tutor: Tuto
   return (
     <>
       <div className="steps-head">
-        <p className="muted">{awkward(plan)}</p>
+        <p className="muted">{awkward(plan, event)}</p>
         <label>
           <span>Hide until I ask</span>
           <Switch label="Hide the moves until I ask" value={covered} onChange={(covered) => choose({ covered })} />
@@ -66,7 +71,7 @@ export function Steps({ tutor, lesson, follows, isCube3, onLook }: { tutor: Tuto
         {steps.map((step, i) => {
           const much = shown[i];
           const name = much > 0 && step.id !== 'pair' ? caseNameOf(step) : undefined;
-          const small = step.id === 'hold' && isCube3 ? holdOf(lesson.guide.cubes[starts[1]]) : name;
+          const small = step.id === 'hold' && hasSides(event) ? holdOf(lesson.cubes[starts[1]], event) : name;
           const isNow = i === now;
           return (
             <li key={i} data-part={step.part} data-now={isNow}>

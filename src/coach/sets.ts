@@ -20,6 +20,8 @@ export const SETS = {
   'eg-2': 'EG-2',
   'leg-1': 'LEG-1',
   tcll: 'TCLL',
+  'pyraminx-last-layer': 'Last layer',
+  'pyraminx-l4e': 'L4E',
 } as const;
 export type SetId = keyof typeof SETS;
 
@@ -29,8 +31,9 @@ export interface Level {
   sets: readonly SetId[];
 }
 
-export type CoachEvent = '333' | '222';
-export const isCoachEvent = (event: EventId): event is CoachEvent => event === '333' || event === '222';
+export const COACH_EVENTS = ['333', '222', 'pyram'] as const;
+export type CoachEvent = (typeof COACH_EVENTS)[number];
+export const isCoachEvent = (event: EventId): event is CoachEvent => (COACH_EVENTS as readonly EventId[]).includes(event);
 
 const TWO_LOOK: SetId[] = ['2-look-oll', '2-look-pll'];
 const FULL: SetId[] = [...TWO_LOOK, 'full-oll', 'full-pll'];
@@ -50,12 +53,17 @@ export const LEVELS: Record<CoachEvent, readonly Level[]> = {
     { id: 'eg', sets: ['ortega', 'cll', 'eg-1', 'eg-2'] },
     { id: 'all', sets: ['ortega', 'cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'] },
   ],
+  pyram: [
+    { id: 'layer', sets: ['pyraminx-last-layer'] },
+    { id: 'l4e', sets: ['pyraminx-last-layer', 'pyraminx-l4e'] },
+  ],
 };
 
 /** Sets that can be switched off. The others are what everything else falls back on. */
 export const OPTIONAL: Record<CoachEvent, readonly SetId[]> = {
   '333': ['full-oll', 'full-pll', 'keyhole', 'xcross', 'coll', 'wv', 'sv', 'zbls', 'zbll', 'vls'],
   '222': ['cll', 'eg-1', 'eg-2', 'leg-1', 'tcll'],
+  pyram: ['pyraminx-l4e'],
 };
 export const basics = (event: CoachEvent): readonly SetId[] => LEVELS[event][0].sets;
 

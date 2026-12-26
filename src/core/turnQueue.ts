@@ -1,6 +1,24 @@
 import { applyTurn, takes, type LayerTurn, type Stickers } from './cube3';
 import { still, type Pose } from './replay';
 
+/** What the layers of a puzzle can do. */
+export interface Mechanism<T> {
+  /** How many layers lie along an axis. */
+  layers: number;
+  /** Radians of one turn. */
+  angle: number;
+  /** Whether a layer, counted from the far end, moves along with a turn. */
+  takes(turn: T, layer: number): boolean;
+  apply(stickers: Stickers, turn: T): Stickers;
+}
+/** A turn about an axis, one way or the other. */
+export interface AnyTurn {
+  axis: number;
+  way: 1 | -1;
+}
+
+export const CUBE: Mechanism<LayerTurn> = { layers: 3, angle: Math.PI / 2, takes: ({ layer }, place) => takes(layer, place - 1), apply: applyTurn };
+
 const QUARTER = Math.PI / 2;
 /** Slows down over this long towards the end of a turn. */
 const SETTLE_MS = 42;
@@ -13,11 +31,11 @@ const HURRY = 1.4;
 /** With more turns than this waiting, for instance after the page was in the background, the oldest are skipped. */
 const MOST_WAITING = 6;
 
-interface Sweep {
-  axis: 0 | 1 | 2;
-  turns: LayerTurn[];
-  /** Radians for the layers at -1, 0 and 1. */
-  goal: [number, number, number];
+interface Sweep<T> {
+  axis: number;
+  turns: T[];
+  /** Radians for each layer. */
+  goal: number[];
 }
 
 /**
@@ -25,12 +43,14 @@ interface Sweep {
  * report comes before the last turn could be shown. So turns wait their turn, everything goes faster while
  * some are waiting, and turns of the same or the opposite side run on into each other without stopping.
  */
-export class TurnQueue {
-  private sweeps: Sweep[] = [];
-  private angles: Pose['angles'] = [0, 0, 0];
-  private speeds: Pose['angles'] = [0, 0, 0];
+export class TurnQueue<T extends AnyTurn> {
+  private sweeps: Sweep<T>[] = [];
+  private angles: number[] = [];
+  private speeds: number[] = [];
 
-  constructor(private stickers: Stickers) {}
+  constructor(private stickers: Stickers, private readonly how: Mechanism<T>) {
+    this.stop();
+  }
 
   /** Shows a position at once. */
   set(stickers: Stickers) {
@@ -39,11 +59,11 @@ export class TurnQueue {
     this.stop();
   }
 
-  add(turn: LayerTurn) {
+  add(turn: T) {
     let sweep = this.sweeps.at(-1);
-    if (sweep?.axis !== turn.axis) this.sweeps.push((sweep = { axis: turn.axis, turns: [], goal: [0, 0, 0] }));
+    if (sweep?.axis !== turn.axis) this.sweeps.push((sweep = { axis: turn.axis, turns: [], goal: this.still() }));
     sweep!.turns.push(turn);
-    sweep!.goal = sweep!.goal.map((goal, i) => (takes(turn.layer, i - 1) ? goal + turn.way * QUARTER : goal)) as Sweep['goal'];
+    sweep!.goal = sweep!.goal.map((goal, i) => (this.how.takes(turn, i) ? goal + turn.way * this.how.angle : goal));
     while (this.sweeps.length > MOST_WAITING) this.finish();
   }
 
@@ -58,7 +78,7 @@ export class TurnQueue {
 
   /** The position once every waiting turn is done. */
   get end(): Stickers {
-    return this.sweeps.flatMap(({ turns }) => turns).reduce(applyTurn, this.stickers);
+    return this.sweeps.flatMap(({ turns }) => turns).reduce(this.how.apply, this.stickers);
   }
 
   /** Lets time pass and says what to draw. */
@@ -66,7 +86,7 @@ export class TurnQueue {
     // In small steps, so a slow screen shows the same movement as a fast one.
     for (let left = Math.min(ms, 400); left > 0 && this.sweeps.length > 0; left -= 4) this.move(Math.min(4, left));
     const [sweep] = this.sweeps;
-    return sweep ? { stickers: this.stickers, axis: sweep.axis, angles: [...this.angles] } : still(this.stickers);
+    return sweep ? { stickers: this.stickers, axis: sweep.axis, angles: [...this.angles] } : still(this.stickers, this.how.layers);
   }
 
   private move(ms: number) {
@@ -92,12 +112,14 @@ export class TurnQueue {
   }
 
   private finish() {
-    this.stickers = this.sweeps.shift()!.turns.reduce(applyTurn, this.stickers);
+    this.stickers = this.sweeps.shift()!.turns.reduce(this.how.apply, this.stickers);
     this.stop();
   }
 
   private stop() {
-    this.angles = [0, 0, 0];
-    this.speeds = [0, 0, 0];
+    this.angles = this.still();
+    this.speeds = this.still();
   }
+
+  private still = (): number[] => Array(this.how.layers).fill(0);
 }

@@ -1,7 +1,9 @@
 import { pieceAt } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
+import { PYRAMINX_SPOTS } from '../core/pyraminx';
 import { after, movesOf, split, undone, uprightAfter, type Cube } from './cube';
-import { isSmall, looksOf, type ListId } from './lists';
+import { isPyraminx, isSmall, looksOf, type ListId } from './lists';
+import { pyraminxCase } from './pyraminx';
 
 /*
  * Small drawings of cases, the way algorithm sheets show them: the top seen from above with the sides
@@ -56,8 +58,25 @@ const fromCorner: [number, string][] = Array.from({ length: 9 }, (_, i) => i).fl
 
 const ABOVE = { 2: fromAbove(2), 3: fromAbove(3) };
 
+/** U in the middle, L, R and B around it, as a Pyraminx looks from above. They lie outside, as the tips are left out. */
+const PYRAMINX_CORNERS: Point[] = [[50, 60], [-16, 98], [116, 98], [50, -16]];
+/** How far a sticker is drawn in from its edge. */
+const INSET = 0.1;
+const fromAbovePyraminx = PYRAMINX_SPOTS.map(({ side, near, outline }) => {
+  if (side === 0 || Math.max(...near) > 2) return null; // underneath, or a tip
+  const points = outline.map((point): Point => [0, 1].map((i) => point.reduce((sum, n, corner) => sum + (n / 3) * PYRAMINX_CORNERS[corner][i], 0)) as Point);
+  const middle = [0, 1].map((i) => points.reduce((sum, point) => sum + point[i] / 3, 0));
+  return quad(points.map(([x, y]) => [x + (middle[0] - x) * INSET, y + (middle[1] - y) * INSET]));
+});
+
 /** What to fill in which colour, a face letter. An empty one is for stickers that say nothing about the case. */
 export function pictureOf(list: ListId, alg: string): [string, string][] {
+  const paths = new Map<string, string>();
+  const fill = (colour: string, d: string) => paths.set(colour, (paths.get(colour) ?? '') + d);
+  if (isPyraminx(list)) {
+    pyraminxCase(alg).forEach((colour, place) => fromAbovePyraminx[place] && fill(FACES[colour], fromAbovePyraminx[place]));
+    return [...paths];
+  }
   const cube = caseOf(alg);
   const looks = looksOf(list);
   const isTold = (place: number) => {
@@ -66,17 +85,19 @@ export function pictureOf(list: ListId, alg: string): [string, string][] {
     if (looks === 'layer') return true;
     return looks === 'corners' ? isCorner(place) : looks === 'slot' && PAIR.has(sticker);
   };
-  const paths = new Map<string, string>();
   for (const [place, d] of looks === 'slot' ? fromCorner : ABOVE[isSmall(list) ? 2 : 3]) {
-    const colour = isTold(place) ? COLOUR_OF[faceOf(cube[place])] : '';
-    paths.set(colour, (paths.get(colour) ?? '') + d);
+    fill(isTold(place) ? COLOUR_OF[faceOf(cube[place])] : '', d);
   }
   return [...paths];
 }
 
-/** The three sides somebody sees of a cube, as one drawing each: top, front and right. */
-export const SIDES_SEEN = [
-  quad([onPaper(0, 3, 0), onPaper(3, 3, 0), onPaper(3, 3, 3), onPaper(0, 3, 3)]),
-  quad([onPaper(0, 3, 3), onPaper(3, 3, 3), onPaper(3, 0, 3), onPaper(0, 0, 3)]),
-  quad([onPaper(3, 3, 3), onPaper(3, 3, 0), onPaper(3, 0, 0), onPaper(3, 0, 3)]),
-];
+/** The sides somebody sees of a puzzle, as one drawing each: top, front and right. */
+export const SIDES_SEEN = {
+  cube: [
+    quad([onPaper(0, 3, 0), onPaper(3, 3, 0), onPaper(3, 3, 3), onPaper(0, 3, 3)]),
+    quad([onPaper(0, 3, 3), onPaper(3, 3, 3), onPaper(3, 0, 3), onPaper(0, 0, 3)]),
+    quad([onPaper(3, 3, 3), onPaper(3, 3, 0), onPaper(3, 0, 0), onPaper(3, 0, 3)]),
+  ],
+  /** Only the front and the right can be seen. */
+  pyraminx: [quad([[48, 8], [6, 70], [54, 92]]), quad([[48, 8], [54, 92], [94, 66]])],
+};

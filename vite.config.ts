@@ -48,5 +48,6 @@ export default defineConfig({
       output: { codeSplitting: { groups: [{ name: 'preload-helper', test: /vite[\\/]preload-helper/ }] } },
     },
   },
-  test: { include: ['src/**/*.test.ts'] },
+  // Finding solutions takes a while when everything is tested at once.
+  test: { include: ['src/**/*.test.ts'], testTimeout: 20_000 },
 });

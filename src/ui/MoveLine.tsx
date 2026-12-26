@@ -1,3 +1,4 @@
+import type { CoachEvent } from '../coach/sets';
 import { describe } from '../coach/words';
 import { IconButton } from './Controls';
 
@@ -29,10 +30,10 @@ export const Moves = ({ moves, start, done, onPick, isIdle }: MovesProps) => (
 );
 
 /** The next move in words. `onGo` goes one turn on or back by hand. */
-export const Described = ({ next, isStart, onGo }: { next?: string; isStart: boolean; onGo?: (by: 1 | -1) => void }) => (
+export const Described = ({ next, event, isStart, onGo }: { next?: string; event?: CoachEvent; isStart: boolean; onGo?: (by: 1 | -1) => void }) => (
   <div className="described">
     {onGo && <IconButton icon="previous" label="One turn back" disabled={isStart} onClick={() => onGo(-1)} />}
-    <span role="status">{next ? describe(next) : 'Done'}</span>
+    <span role="status">{next ? describe(next, event) : 'Done'}</span>
     {onGo && <IconButton icon="next" label="One turn on" disabled={!next} onClick={() => onGo(1)} />}
   </div>
 );

@@ -4,12 +4,12 @@ import { isRotation, type Move } from './recording';
 /** The cube at one moment: its stickers, and how far each layer along one axis has turned from there. */
 export interface Pose {
   stickers: Stickers;
-  axis: 0 | 1 | 2;
-  /** Radians for the layers at -1, 0 and 1. */
-  angles: [number, number, number];
+  axis: number;
+  /** Radians for each layer along it, from the far end to the near one. */
+  angles: number[];
 }
 
-export const still = (stickers: Stickers): Pose => ({ stickers, axis: 0, angles: [0, 0, 0] });
+export const still = (stickers: Stickers, layers = 3): Pose => ({ stickers, axis: 0, angles: Array(layers).fill(0) });
 
 /** How long a quarter turn is shown to take. The cube reports only when one is done. */
 const TURN_MS = 130;
@@ -53,7 +53,7 @@ export class Timeline {
       if (i > done && axis !== pose.axis) break;
       pose.axis = axis;
       const angle = way * (Math.PI / 2) * ease((time - this.begins[i]) / (at - this.begins[i]));
-      pose.angles = pose.angles.map((old, place) => (takes(layer, place - 1) ? angle : old)) as Pose['angles'];
+      pose.angles = pose.angles.map((old, place) => (takes(layer, place - 1) ? angle : old));
     }
     return pose;
   }

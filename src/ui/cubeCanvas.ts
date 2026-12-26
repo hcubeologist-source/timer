@@ -9,17 +9,17 @@ export interface CubeAngle {
 }
 export const FRONT_VIEW: CubeAngle = { x: -27, y: -33 };
 
-type Ink = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-type Point = [number, number, number];
+export type Ink = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export type Point = [number, number, number];
 
 /** Colours for U, R, F, D, L and B. */
-const COLOURS: Point[] = [[246, 247, 249], [230, 38, 40], [14, 186, 92], [255, 211, 20], [255, 124, 8], [30, 98, 246]];
+export const COLOURS: Point[] = [[246, 247, 249], [230, 38, 40], [14, 186, 92], [255, 211, 20], [255, 124, 8], [30, 98, 246]];
 /** The core, seen in the gaps, and the inside of a layer while it turns. */
-const CORE: Point = [19, 21, 25];
-const INSIDE: Point = [47, 51, 60];
+export const CORE: Point = [19, 21, 25];
+export const INSIDE: Point = [47, 51, 60];
 
 /** From the upper left, well in front. */
-const LIGHT: Point = [-0.42, -0.5, 0.76];
+export const LIGHT: Point = [-0.42, -0.5, 0.76];
 /** How far away the eye is, in small cubes. */
 const DISTANCE = 11;
 
@@ -55,7 +55,7 @@ const AXES: Point[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 /** The corners of a tile in order, each with the way on to the next one. */
 const CORNERS = [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]];
 
-const turned = ([x, y, z]: Point, axis: number, angle: number): Point => {
+export const turned = ([x, y, z]: Point, axis: number, angle: number): Point => {
   if (angle === 0) return [x, y, z];
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   if (axis === 0) return [x, y * c - z * s, y * s + z * c];
@@ -63,7 +63,7 @@ const turned = ([x, y, z]: Point, axis: number, angle: number): Point => {
   return [x * c - y * s, x * s + y * c, z];
 };
 
-const mix = (colour: Point, strength: number) =>
+export const mix = (colour: Point, strength: number) =>
   `rgb(${colour.map((c) => Math.round(strength <= 1 ? c * strength : c + (255 - c) * (strength - 1))).join(' ')})`;
 
 /** Draws the cube around a point, `size` across at its widest. */

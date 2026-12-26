@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { still, type Pose } from '../core/replay';
-import { SOLVED, type LayerTurn } from '../core/cube3';
-import { drawArrow, drawCube, FRONT_VIEW, type CubeAngle, type CubeSize } from './cubeCanvas';
+import { parseAlg, SOLVED, type Stickers } from '../core/cube3';
+import { parsePyraminx, PYRAMINX } from '../core/pyraminx';
+import { drawArrow, drawCube, FRONT_VIEW, type CubeAngle, type CubeSize, type Ink } from './cubeCanvas';
+import { drawPyraminx, drawPyraminxArrow, PYRAMINX_VIEW } from './pyraminxCanvas';
 
 const RESET_MS = 380;
 /** Neither is the colour of a sticker, and the dark edge around them sets them apart from all of those. */
@@ -9,18 +11,48 @@ const ARROW_COLOURS = { on: '#ffffff', back: '#ff3d8b' };
 
 /** Points out which layer to turn next. */
 export interface Arrow {
-  turn: LayerTurn;
-  isHalf: boolean;
+  move: string;
   /** On with the solution, or back after a wrong turn. */
   tone: 'on' | 'back';
   /** How much of it is drawn, from 0 to 1. */
   grown: number;
 }
 
-/** A canvas that keeps showing one cube. Changing the pose or the angle draws it again. */
+export type Shape = CubeSize | 'pyraminx';
+
+/** How a puzzle is drawn. */
+interface Look {
+  /** The way it is seen at first. */
+  view: CubeAngle;
+  solved: Stickers;
+  draw(ctx: Ink, pose: Pose, view: CubeAngle, cx: number, cy: number, size: number): void;
+  point(ctx: Ink, move: string, view: CubeAngle, cx: number, cy: number, size: number, colour: string, grown: number): void;
+}
+const cubeLook = (size: CubeSize): Look => ({
+  view: FRONT_VIEW,
+  solved: SOLVED,
+  draw: (ctx, pose, view, cx, cy, across) => drawCube(ctx, pose, view, cx, cy, across, size),
+  point: (ctx, move, view, cx, cy, across, colour, grown) => {
+    const [turn] = parseAlg(move);
+    const layer = turn.layer !== null && /^[urfdlb]/.test(move) ? ((turn.layer / 2) as 0.5 | -0.5) : turn.layer;
+    drawArrow(ctx, { ...turn, layer }, move[1] === '2', view, cx, cy, across, colour, grown, size);
+  },
+});
+const LOOKS: Record<Shape, Look> = {
+  2: cubeLook(2),
+  3: cubeLook(3),
+  pyraminx: {
+    view: PYRAMINX_VIEW,
+    solved: PYRAMINX,
+    draw: drawPyraminx,
+    point: (ctx, move, ...rest) => drawPyraminxArrow(ctx, parsePyraminx(move)[0], ...rest),
+  },
+};
+
+/** A canvas that keeps showing one puzzle. Changing the pose or the angle draws it again. */
 export class CubeScreen {
-  private pose: Pose = still(SOLVED);
-  private angle: CubeAngle = { ...FRONT_VIEW };
+  private pose: Pose;
+  private angle: CubeAngle;
   private canvas: HTMLCanvasElement | null = null;
   private observer: ResizeObserver | null = null;
   private frame = 0;
@@ -28,7 +60,14 @@ export class CubeScreen {
   /** Kept, because asking the page on every frame would make it lay itself out again each time. */
   private size = { width: 0, height: 0 };
 
-  constructor(private cube: CubeSize = 3) {}
+  constructor(private shape: Shape = 3) {
+    this.pose = still(this.look.solved);
+    this.angle = { ...this.look.view };
+  }
+
+  private get look() {
+    return LOOKS[this.shape];
+  }
 
   attach = (canvas: HTMLCanvasElement | null) => {
     this.observer?.disconnect();
@@ -47,8 +86,12 @@ export class CubeScreen {
     this.draw();
   }
 
-  setCube(cube: CubeSize) {
-    this.cube = cube;
+  /** Another puzzle, seen from its own front. */
+  setShape(shape: Shape) {
+    if (shape === this.shape) return;
+    this.shape = shape;
+    this.pose = still(this.look.solved);
+    this.angle = { ...this.look.view };
   }
 
   turn(dx: number, dy: number) {
@@ -63,11 +106,12 @@ export class CubeScreen {
   /** Turns back to the usual side, the short way round. */
   resetAngle() {
     cancelAnimationFrame(this.frame);
-    const from = { x: this.angle.x, y: FRONT_VIEW.y + ((((this.angle.y - FRONT_VIEW.y + 180) % 360) + 360) % 360) - 180 };
+    const { view } = this.look;
+    const from = { x: this.angle.x, y: view.y + ((((this.angle.y - view.y + 180) % 360) + 360) % 360) - 180 };
     const began = performance.now();
     const step = (time: number) => {
       const left = (1 - Math.min(1, Math.max(0, time - began) / RESET_MS)) ** 3;
-      this.angle = { x: FRONT_VIEW.x + (from.x - FRONT_VIEW.x) * left, y: FRONT_VIEW.y + (from.y - FRONT_VIEW.y) * left };
+      this.angle = { x: view.x + (from.x - view.x) * left, y: view.y + (from.y - view.y) * left };
       this.draw();
       if (left > 0) this.frame = requestAnimationFrame(step);
     };
@@ -86,10 +130,10 @@ export class CubeScreen {
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
     else ctx.clearRect(0, 0, w, h);
     const size = Math.min(w, h);
-    drawCube(ctx, this.pose, this.angle, w / 2, h / 2, size, this.cube);
+    this.look.draw(ctx, this.pose, this.angle, w / 2, h / 2, size);
     if (!this.arrow) return;
-    const { turn, isHalf, tone, grown } = this.arrow;
-    drawArrow(ctx, turn, isHalf, this.angle, w / 2, h / 2, size, ARROW_COLOURS[tone], grown, this.cube);
+    const { move, tone, grown } = this.arrow;
+    this.look.point(ctx, move, this.angle, w / 2, h / 2, size, ARROW_COLOURS[tone], grown);
   }
 }
 
@@ -104,7 +148,7 @@ interface Props {
   className?: string;
 }
 
-/** The cube itself. Drag to look at the other sides, double-click to turn it back. */
+/** The puzzle itself. Drag to look at the other sides, double-click to turn it back. */
 export function CubeView({ screen, label, className = '' }: Props) {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const ref = useCallback((canvas: HTMLCanvasElement | null) => screen.attach(canvas), [screen]);
