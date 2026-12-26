@@ -6,10 +6,10 @@ export type Shape = 'square' | 'tall';
 
 /** How long the scrambled cube is shown before the solve, and the result after it. */
 const [BEFORE_MS, AFTER_MS] = [700, 1800];
-/** Solves up to this long get 60 frames a second. Half as many still look good, and are ready in half the time. */
-const SMOOTH_MS = 15_000;
+/** Frames a second, as phones film. Twice as many would take twice as long to make. */
+const RATE = 30;
 /** Frames a worker makes at a time. Each stretch starts with a whole picture, so it needs nothing from the one before. */
-const STRETCH = 60;
+const STRETCH = RATE;
 
 interface Encoder extends Pick<VideoEncoderConfig, 'codec' | 'avc' | 'hardwareAcceleration'> {
   /** How many work side by side. */
@@ -37,8 +37,7 @@ export const canSaveVideo = () => typeof VideoEncoder !== 'undefined' && typeof 
 export async function makeVideo(film: Film, shape: Shape, signal: AbortSignal, onProgress: (share: number) => void): Promise<Blob | null> {
   let problem: unknown = new Error('This browser cannot write videos.');
   for (const { workers, ...encoder } of encoders()) {
-    const framerate = film.ms <= SMOOTH_MS && encoder.hardwareAcceleration === 'prefer-software' ? 60 : 30;
-    const config: VideoEncoderConfig = { ...encoder, width: 1080, height: shape === 'tall' ? 1920 : 1080, framerate, bitrate: framerate * 160_000 };
+    const config: VideoEncoderConfig = { ...encoder, width: 1080, height: shape === 'tall' ? 1920 : 1080, framerate: RATE, bitrate: 6_000_000 };
     const { supported } = await VideoEncoder.isConfigSupported(config).catch(() => ({ supported: false }));
     if (!supported) continue;
     try {
@@ -53,8 +52,7 @@ export async function makeVideo(film: Film, shape: Shape, signal: AbortSignal, o
 
 async function encode(film: Film, config: VideoEncoderConfig, count: number, signal: AbortSignal, onProgress: (share: number) => void) {
   const { width, height, codec } = config;
-  const rate = config.framerate!;
-  const total = Math.ceil(((BEFORE_MS + film.ms + AFTER_MS) / 1000) * rate);
+  const total = Math.ceil(((BEFORE_MS + film.ms + AFTER_MS) / 1000) * RATE);
   const stretches: Mp4Frame[][] = Array.from({ length: Math.ceil(total / STRETCH) }, () => []);
   const workers = Array.from({ length: Math.min(count, stretches.length) }, () => new Worker(new URL('./video.worker.ts', import.meta.url), { type: 'module' }));
   try {
@@ -66,7 +64,7 @@ async function encode(film: Film, config: VideoEncoderConfig, count: number, sig
       let track: Pick<Mp4Track, 'description' | 'colours'> = {};
       const giveWork = (worker: Worker) => {
         const from = given++ * STRETCH;
-        if (from < total) worker.postMessage({ film, config, from, to: Math.min(total, from + STRETCH), begin: (from / rate) * 1000 - BEFORE_MS } satisfies Order);
+        if (from < total) worker.postMessage({ film, config, from, to: Math.min(total, from + STRETCH), begin: (from / RATE) * 1000 - BEFORE_MS } satisfies Order);
       };
       for (const worker of workers) {
         worker.onerror = ({ message }) => reject(new Error(`The video worker failed. ${message ?? ''}`));
@@ -80,7 +78,7 @@ async function encode(film: Film, config: VideoEncoderConfig, count: number, sig
           } else {
             stretches[Math.floor(data.frame.index / STRETCH)].push(data.frame);
             onProgress(++made / total);
-            if (made === total) resolve({ width, height, rate, codec, ...track, frames: stretches.flat() });
+            if (made === total) resolve({ width, height, rate: RATE, codec, ...track, frames: stretches.flat() });
           }
         };
         giveWork(worker);
