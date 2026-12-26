@@ -33,7 +33,8 @@ function pairReason({ facts, moves, set }: PlanStep): string {
   const place = (what: string, spot = corner) => `${what} ${spot!.where}${spot!.hidden ? ', out of sight' : ''}`;
   const parts = [`${place('Corner')}. ${place('Edge', edge)}.`];
   if (stuck) parts.push('One of them is stuck in another slot, which is opened first.');
-  if (moves[0][0] === 'y') parts.push(`Turn the whole cube first, then it goes in at the ${slot} without turning the back.`);
+  const turnsBack = moves.some((move) => /^[Bb]/.test(move));
+  if (moves[0][0] === 'y') parts.push(`Turn the whole cube first, then it goes in at the ${slot}${turnsBack ? '' : ' without turning the back'}.`);
   else parts.push(`Goes in at the ${slot}.`);
   if (set && set in SETS) parts.push(skips ? `${SETS[set]} makes the top flat at the same time.` : `${SETS[set]} gets the edges on top right at the same time.`);
   return parts.join(' ');
