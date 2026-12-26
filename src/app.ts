@@ -1,21 +1,27 @@
 import { call, watchInspection } from './core/calls';
 import { count } from './core/count';
 import { TimerEngine, type Finished } from './core/engine';
-import { eventInfo, isEvent, isSmartCubeEvent, shortName, type EventId } from './core/events';
+import { isEvent, shortName, type EventId } from './core/events';
 import { readFile, writeBackup, writeCsv, type ImportedFile, type ImportedSession } from './core/files';
 import { KeyInput, type KeyTest } from './core/keys';
 import { LiveState } from './core/liveState';
+import { inspects, modeFor, MODES, takesPresses, type Mode } from './core/modes';
 import { formatSolve } from './core/score';
 import { Scrambler } from './core/scrambles';
-import { readSettings, recall, recallSessions, remember, type Settings } from './core/settings';
+import { readSettings, recall, recallSessions, recallSettings, remember, type Settings } from './core/settings';
 import { summarize, type Summary } from './core/stats';
 import { SolveStore } from './core/store';
 import { parseResult, type TypedResult } from './core/typed';
 import type { Penalty, Session, Solve, Where } from './core/types';
 import { Devices } from './devices/manager';
 
-export type View = 'timer' | 'solves' | 'stats' | 'devices' | 'settings';
-const VIEWS: readonly unknown[] = ['timer', 'solves', 'stats', 'devices', 'settings'];
+export type View = 'timer' | 'solves' | 'stats' | 'settings';
+const VIEWS: readonly string[] = ['timer', 'solves', 'stats', 'settings'];
+const viewInAddress = (): View => {
+  const name = location.hash.slice(1);
+  if (name === 'devices') return 'settings'; // where they used to be
+  return VIEWS.includes(name) ? (name as View) : 'timer';
+};
 
 export type Dialog =
   | { type: 'event' }
@@ -94,9 +100,8 @@ export class App {
   constructor() {
     const savedEvent = recall('event');
     const event = isEvent(savedEvent) ? savedEvent : '333';
-    const hash = location.hash.slice(1);
     this.state = new LiveState<AppState>({
-      view: VIEWS.includes(hash) ? (hash as View) : 'timer',
+      view: viewInAddress(),
       event,
       sessionId: this.openSessions[event] ?? event,
       sessions: [],
@@ -111,20 +116,18 @@ export class App {
       keyTest: null,
       dialog: null,
       cleared: false,
-      settings: readSettings(recall('settings') ?? { fourKeys: recall('four-keys') }),
+      settings: recallSettings(),
     });
     this.engine = new TimerEngine({
       holdMs: () => this.settings.holdMs,
-      inspection: () => this.settings.inspection && eventInfo(this.state.get().event).inspection,
+      inspection: () => this.inspects,
+      isTimedByDevice: () => MODES[this.mode].timer !== null,
       onFinish: (result) => this.record(result),
     });
     this.devices = new Devices(this.engine, {
-      onScrambled: () => {
-        const inspects = this.settings.cubeInspection && eventInfo(this.state.get().event).inspection;
-        if (inspects) this.engine.startInspection(performance.now());
-      },
+      onScrambled: () => this.inspects && this.engine.startInspection(performance.now()),
       onReset: () => this.state.set({ cleared: true }),
-      resetInspects: () => this.settings.resetInspection && eventInfo(this.state.get().event).inspection,
+      resetInspects: () => this.inspects,
       onNotice: (text) => this.state.set({ notice: { text } }),
     });
     this.keys = new KeyInput({
@@ -144,11 +147,31 @@ export class App {
     return this.state.get().settings;
   }
 
+  /** How the event on screen is timed, which is the chosen way wherever that is possible. */
+  get mode(): Mode {
+    return modeFor(this.settings.mode, this.state.get().event);
+  }
+
+  private get inspects() {
+    return inspects(this.settings, this.mode, this.state.get().event);
+  }
+
   /** Whether Space or a touch on the time should do anything. */
   private get canStart() {
-    const { view, event, settings, dialog, popOut } = this.state.get();
+    const { view, dialog, popOut } = this.state.get();
     const visible = view === 'timer' || popOut?.document.hasFocus() === true;
-    return visible && !dialog && settings.entry === 'timer' && eventInfo(event).kind !== 'moves';
+    return visible && !dialog && takesPresses(this.mode);
+  }
+
+  /** Has the devices do what the mode and the event ask for. */
+  private followMode() {
+    this.devices.follow(this.settings.mode, this.mode, this.state.get().event === '333bf');
+    this.showOnCube();
+  }
+
+  /** The cube only looks for a scramble that is to be done on it. */
+  private showOnCube() {
+    this.devices.tracker.setScramble(MODES[this.mode].cube ? this.state.get().scramble : null);
   }
 
   /** The solves on screen and their statistics, worked out once per change. */
@@ -162,11 +185,8 @@ export class App {
   }
 
   async start() {
-    void this.devices.findLastCube();
-    addEventListener('hashchange', () => {
-      const view = location.hash.slice(1) || 'timer';
-      if (VIEWS.includes(view)) this.state.set({ view: view as View });
-    });
+    this.followMode();
+    addEventListener('hashchange', () => this.state.set({ view: viewInAddress() }));
     try {
       const { solves, sessions } = await this.store.all();
       // A solve may already have finished while the saved ones were loading.
@@ -187,11 +207,24 @@ export class App {
   // Settings and navigation
 
   change(change: Partial<Settings>) {
-    const settings = { ...this.settings, ...change };
+    const before = this.settings;
+    const settings = { ...before, ...change };
     remember('settings', settings);
     this.state.set({ settings });
+    if (settings.mode !== before.mode) {
+      this.engine.cancel();
+      this.followMode();
+      this.state.set({ notice: null });
+    }
     if (change.multiCount && this.state.get().event === '333mbf') this.newTrail();
-    if (change.calls) call(change.calls, 8);
+    if (settings.calls !== before.calls) call(settings.calls, 8);
+  }
+
+  /** Inspection goes on without a sound, or with the sound it had before. */
+  toggleCalls() {
+    const { calls } = this.settings;
+    if (calls !== 'off') remember('calls', calls);
+    this.change({ calls: calls !== 'off' ? 'off' : recall('calls') === 'beep' ? 'beep' : 'voice' });
   }
 
   go(view: View) {
@@ -216,6 +249,7 @@ export class App {
     remember('event', event);
     this.engine.cancel();
     this.state.set({ event, notice: null, cleared: false });
+    this.followMode();
     const saved = this.openSessions[event];
     const exists = this.sessionsOf(event).some((session) => session.id === saved);
     this.openSession(exists ? saved! : event);
@@ -314,7 +348,7 @@ export class App {
     const scramble = this.scrambler.next(this.state.get().event, this.settings.multiCount);
     if (scramble === null) {
       this.state.set({ scramble, scrambleFailed: false, hasPrevious: this.trail.length > 0 });
-      this.devices.tracker.setScramble(null);
+      this.showOnCube();
       return;
     }
     this.trail = [...this.trail, scramble].slice(-100);
@@ -331,7 +365,7 @@ export class App {
     this.trailAt = index;
     const scramble = this.trail[index];
     this.state.set({ scramble, scrambleFailed: false, hasPrevious: index > 0 });
-    this.devices.tracker.setScramble(isSmartCubeEvent(this.state.get().event) ? scramble : null);
+    this.showOnCube();
   }
 
   // Solves
@@ -339,7 +373,7 @@ export class App {
   private record({ ms, source, penalty, inspection, turns }: Finished) {
     const { event } = this.state.get();
     const attempted = this.settings.multiCount;
-    this.add({
+    const { id } = this.add({
       ms,
       penalty: this.settings.inspectionPenalty ? penalty : 0,
       source,
@@ -348,6 +382,26 @@ export class App {
       ...(turns !== undefined && { turns }),
       // Everything counts as solved until the user says otherwise in the bar below the time.
       ...(event === '333mbf' ? { multi: { solved: attempted, attempted } } : {}),
+    });
+    if (!MODES[this.mode].timer) return;
+    // The time counts at once. What the cube has to say can come a moment later.
+    const saved = () => this.state.get().solves.find((solve) => solve.id === id);
+    let added: { penalty: Penalty; before: Penalty } | null = null;
+    this.devices.finishRecording(ms, {
+      onSolved: (recording) => {
+        const solve = saved();
+        if (!solve) return;
+        if (!added) return void (recording && this.edit(solve, recording));
+        // It was solved after all. A penalty the user chose since then stays.
+        const penalty = solve.penalty === added.penalty ? added.before : solve.penalty;
+        this.edit(solve, { turns: undefined, pickup: undefined, ...recording, end: undefined, penalty });
+      },
+      onUnsolved: (isOneTurnShort, recording) => {
+        const solve = saved();
+        if (!solve) return;
+        added = { penalty: isOneTurnShort && solve.penalty !== 'dnf' ? 2000 : 'dnf', before: solve.penalty };
+        this.edit(solve, { ...recording, penalty: added.penalty });
+      },
     });
   }
 
@@ -358,7 +412,7 @@ export class App {
     return result !== null;
   }
 
-  private add(result: TypedResult & Pick<Solve, 'source' | 'where' | 'inspection' | 'turns'>) {
+  private add(result: TypedResult & Pick<Solve, 'source' | 'where' | 'inspection' | 'turns'>): Solve {
     const { event, sessionId, scramble, solves } = this.state.get();
     const solve: Solve = {
       id: crypto.randomUUID(),
@@ -371,6 +425,7 @@ export class App {
     this.state.set({ solves: newestFirst([solve, ...solves]), notice: null, cleared: false });
     void this.save(solve);
     this.nextScramble();
+    return solve;
   }
 
   /** Changes a saved solve, such as its penalty or note. */
@@ -440,7 +495,8 @@ export class App {
   private async restore({ solves, sessions, settings }: Extract<ImportedFile, { from: 'backup' }>) {
     const known = new Set(this.state.get().sessions.map((session) => session.id));
     await this.bringIn(solves, sessions.filter((session) => !known.has(session.id)));
-    if (settings) this.change({ ...readSettings(settings), calls: this.settings.calls });
+    // How solves are timed here depends on what is connected here.
+    if (settings) this.change({ ...readSettings(settings), calls: this.settings.calls, mode: this.settings.mode });
   }
 
   private async bringIn(solves: Solve[], newSessions: Session[], open?: Session) {

@@ -62,6 +62,27 @@ export class Cube extends EventTarget {
   }
 }
 
+const TIMER_STATES = { ready: 1, 'hands off': 2, running: 3, stopped: 4, idle: 5, 'hands on': 6, finished: 7 };
+
+/** A GAN timer, which says what it is doing in messages with a checksum. */
+export function ganTimer() {
+  const time = new Characteristic(base('fff2'));
+  time.onRead = () => Array(16).fill(0);
+  const state = new Characteristic(base('fff5'));
+  const device = new Cube('GAN-Timer', base('fff0'), [time, state]);
+  const say = (what: keyof typeof TIMER_STATES, ms = 0) => {
+    const shown = [Math.floor(ms / 60_000), Math.floor((ms % 60_000) / 1000), (ms % 1000) & 255, (ms % 1000) >> 8];
+    const body = [0, TIMER_STATES[what], ...(what === 'stopped' ? shown : [])];
+    let crc = 0xffff;
+    for (const byte of body) {
+      crc ^= byte << 8;
+      for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+    state.send([0xfe, body.length + 2, ...body, crc & 255, crc >> 8]);
+  };
+  return { device, say };
+}
+
 export const base = (id: string) => `0000${id}-0000-1000-8000-00805f9b34fb`;
 export const later = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 

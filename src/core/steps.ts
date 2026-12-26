@@ -47,10 +47,20 @@ export interface Step {
   turns: number;
 }
 
+/** The time around the turns, when a timer timed the solve and a smart cube recorded it. */
+export interface Hands {
+  /** From the start of the clock to the first turn. */
+  pickup: number;
+  /** From the last turn to the end. */
+  drop: number;
+}
+
 export interface Splits {
   method: Method;
   steps: Step[];
+  /** From the first turn to the last. */
   ms: number;
+  hands: Hands | null;
   /** Moves in the whole solve. */
   turns: number;
   /** Face underneath while solving. */
@@ -239,7 +249,7 @@ export function splitSolve(turns: readonly Turn[], wanted: Method | null = null)
   const marks = method === 'roux' ? rouxMarks(blocks, last) : layerMarks(method, cubes, layers, last);
   if (marks[0].at >= last) return null;
   const down = method === 'roux' ? blocks.down : layers.down;
-  return { method, bottom: down, ms: turns.at(-1)!.at, ...measure(turns, marks) };
+  return { method, bottom: down, ms: turns.at(-1)!.at, hands: null, ...measure(turns, marks) };
 }
 
 function recognise(cubes: readonly Stickers[], layers: Layers, blocks: Blocks): Method | null {
@@ -331,16 +341,27 @@ export function countMoves(moves: readonly Move[]): number {
   return count;
 }
 
+export function handsOf({ turns, pickup, ms }: Pick<Solve, 'turns' | 'pickup' | 'ms'>): Hands | null {
+  if (turns === undefined || pickup === undefined) return null;
+  const drop = ms - pickup - Number(turns.slice(turns.lastIndexOf('@') + 1));
+  // Turns are saved in whole milliseconds, so it can be one off.
+  return pickup >= 0 && drop >= -1 ? { pickup, drop: Math.max(0, drop) } : null;
+}
+
+/** The time of the solve, from the start of the clock to the end. */
+export const wholeOf = ({ ms, hands }: Pick<Splits, 'ms' | 'hands'>) => ms + (hands ? hands.pickup + hands.drop : 0);
+
 const cache = new WeakMap<Solve, Map<Method | null, Splits | null>>();
 
-/** The splits of a saved solve, worked out once. Null when it has no recording. */
+/** The splits of a saved solve, worked out once. Null when it has no recording, or the cube was not solved. */
 export function splitsOf(solve: Solve, method: Method | null): Splits | null {
-  if (!solve.turns) return null;
+  if (!solve.turns || solve.end) return null;
   let known = cache.get(solve);
   if (!known) cache.set(solve, (known = new Map()));
   if (!known.has(method)) {
     const turns = readTurns(solve.turns);
-    known.set(method, turns && splitSolve(turns, method));
+    const splits = turns && splitSolve(turns, method);
+    known.set(method, splits && { ...splits, hands: handsOf(solve) });
   }
   return known.get(method)!;
 }
@@ -352,5 +373,7 @@ export function replayOf(solve: Solve, splits: Splits | null) {
   const { hold, moves } = readNaturally(
     turns, splits?.bottom ?? null, splits?.steps.map(({ start }) => start) ?? [], splits !== null && splits.method !== 'roux',
   );
-  return { hold: hold.name, moves, timeline: new Timeline(hold.turns.reduce(applyTurn, positions(turns)[0]), moves) };
+  const end = solve.end ? Uint8Array.from(solve.end, (letter) => 'URFDLB'.indexOf(letter)) : undefined;
+  const start = hold.turns.reduce(applyTurn, positions(turns, end)[0]);
+  return { hold: hold.name, moves, timeline: new Timeline(start, moves), end: moves.reduce(applyTurn, start) };
 }

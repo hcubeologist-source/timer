@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { App } from '../app';
-import { applyAlg, applyTurn, HOLDS, SOLVED } from '../core/cube3';
+import { applyAlg, applyTurn, HOLDS, SOLVED, type Stickers } from '../core/cube3';
 import { eventInfo } from '../core/events';
 import { isRotation, writeMoves, type Word } from '../core/recording';
 import { formatSolve } from '../core/score';
-import { METHODS, replayOf, splitsOf, type Splits } from '../core/steps';
+import { handsOf, METHODS, replayOf, splitsOf, type Splits } from '../core/steps';
 import { formatMs } from '../core/time';
 import type { Solve } from '../core/types';
 import { Segments } from './Controls';
@@ -42,7 +42,12 @@ interface PlayerProps {
 
 function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
   const { timeline, moves } = replay;
-  const length = moves.at(-1)!.at;
+  const turning = moves.at(-1)!.at;
+  const hands = handsOf(solve);
+  /** The clock starts this long before the first turn. Times here are on the clock, times in the recording are not. */
+  const lead = hands?.pickup ?? 0;
+  const length = lead + turning + (hands?.drop ?? 0);
+  const movesDone = useCallback((at: number) => timeline.movesDone(at - lead), [timeline, lead]);
   const screen = useCubeScreen();
   const clock = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -56,14 +61,14 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
   const show = useCallback(
     (at: number) => {
       time.current = at;
-      screen.show(timeline.at(at));
+      screen.show(timeline.at(at - lead));
       const shown = Math.max(0, Math.min(length, at));
       if (clock.current) clock.current.textContent = formatMs(shown);
       track.current?.style.setProperty('--at', `${(shown / length) * 100}%`);
       track.current?.setAttribute('aria-valuenow', String(Math.round(shown)));
       track.current?.setAttribute('aria-valuetext', `${formatMs(shown)} seconds`);
     },
-    [screen, timeline, length],
+    [screen, timeline, length, lead],
   );
 
   useEffect(() => {
@@ -75,20 +80,20 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
       const at = Math.min(length, time.current + (now - last) * speed);
       last = now;
       show(at);
-      setDone(timeline.movesDone(at));
+      setDone(movesDone(at));
       if (at >= length) setPlaying(false);
       else frame = requestAnimationFrame(draw);
     });
     return () => cancelAnimationFrame(frame);
-  }, [playing, speed, show, timeline, length]);
+  }, [playing, speed, show, movesDone, length]);
 
   const seek = useCallback(
     (at: number) => {
       const to = Math.max(0, Math.min(length, at));
       show(to);
-      setDone(to === 0 ? null : timeline.movesDone(to));
+      setDone(to === 0 ? null : movesDone(to));
     },
-    [show, timeline, length],
+    [show, movesDone, length],
   );
   const toggle = useCallback(() => {
     if (time.current >= length) time.current = -LEAD_MS;
@@ -97,11 +102,11 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
   const step = useCallback(
     (by: 1 | -1) => {
       setPlaying(false);
-      const at = timeline.movesDone(time.current);
-      if (by > 0) seek(moves[Math.min(moves.length - 1, at)].at);
-      else seek(at < 2 ? 0 : moves[at - 2].at);
+      const at = movesDone(time.current);
+      if (by > 0) seek(lead + moves[Math.min(moves.length - 1, at)].at);
+      else seek(at < 2 ? 0 : lead + moves[at - 2].at);
     },
-    [moves, seek, timeline],
+    [moves, seek, movesDone, lead],
   );
 
   useEffect(() => {
@@ -129,6 +134,11 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
   const turned = done === null ? Infinity : done === 0 ? 0 : moves[done - 1].done;
   const turnCount = splits?.turns ?? writeMoves(moves.filter((move) => !isRotation(move))).length;
   const pause = splits?.steps.reduce((sum, s) => sum + s.pause, 0);
+  const longest = Math.max(...moves.map(({ at }, i) => (i === 0 ? 0 : at - moves[i - 1].at)));
+  const go = (to: number) => {
+    setPlaying(false);
+    seek(to);
+  };
 
   return (
     <div className="replay">
@@ -143,8 +153,9 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
         <header>
           <dl className="facts">
             <Fact label="Turns" value={String(turnCount)} />
-            <Fact label="Turns a second" value={(turnCount / (length / 1000)).toFixed(1)} />
+            <Fact label="Turns a second" value={(turnCount / (turning / 1000)).toFixed(1)} />
             {pause !== undefined && <Fact label="Looking" value={formatMs(pause)} />}
+            <Fact label="Longest stop" value={formatMs(longest)} />
             {solve.inspection !== undefined && <Fact label="Inspection" value={formatMs(solve.inspection, 1)} />}
           </dl>
           <label className="method">
@@ -169,7 +180,8 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
             </tr>
           </thead>
           <tbody>
-            {(splits?.steps ?? [{ id: 'all', name: 'Solve', part: 0, from: 0, to: length, start: 0, end: Infinity, pause: 0, turns: 0, detail: undefined, colours: undefined }]).map((row) => {
+            {hands && <HandsRow name="Pickup" words="until the first turn" ms={hands.pickup} onClick={() => go(0)} />}
+            {(splits?.steps ?? [{ id: 'all', name: 'Solve', part: 0, from: 0, to: turning, start: 0, end: Infinity, pause: 0, turns: 0, detail: undefined, colours: undefined }]).map((row) => {
               const words = writeMoves(moves.filter((move) => move.done > row.start && move.done <= row.end));
               const isNow = done !== null && turned >= row.start && turned < row.end;
               const begin = (word: Word) => word.half ?? word.done;
@@ -177,10 +189,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
                 if (turned < begin(word)) return 'next';
                 return turned < (next ? begin(next) : row.end + 1) && turned <= row.end ? 'now' : 'done';
               };
-              const jump = () => {
-                setPlaying(false);
-                seek(row.from);
-              };
+              const jump = () => go(row.from === 0 ? 0 : lead + row.from);
               return (
                 <tr key={row.id} data-now={isNow} data-part={splits ? row.part : undefined} onClick={jump}>
                   <th scope="row">
@@ -201,8 +210,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
                         data-state={stateOf(word, words[i + 1])}
                         onClick={(event) => {
                           event.stopPropagation();
-                          setPlaying(false);
-                          seek(word.to);
+                          go(lead + word.to);
                         }}
                       >
                         {word.half !== undefined && turned >= word.half && turned < word.done ? <><i>{word.text[0]}</i>{word.text.slice(1)}</> : word.text}
@@ -214,11 +222,12 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
                 </tr>
               );
             })}
+            {hands && <HandsRow name="Drop" words="after the last turn" ms={hands.drop} onClick={() => go(lead + turning)} />}
           </tbody>
         </table>
         {!splits && (
           <p className="muted">
-            This solve does not follow {app.settings.method === 'auto' ? 'a method that can be recognised' : METHODS[app.settings.method]}, so it has no steps.
+            {solve.end ? 'The cube was not solved' : `This solve does not follow ${app.settings.method === 'auto' ? 'a method that can be recognised' : METHODS[app.settings.method]}`}, so it has no steps.
           </p>
         )}
       </div>
@@ -255,6 +264,19 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
   );
 }
 
+const HandsRow = ({ name, words, ms, onClick }: { name: string; words: string; ms: number; onClick: () => void }) => (
+  <tr className="hands" onClick={onClick}>
+    <th scope="row">
+      <button onClick={onClick} title={`Go to ${name}`}>
+        {name}
+      </button>
+    </th>
+    <td className="words muted">{words}</td>
+    <td className="looking" />
+    <td>{formatMs(ms)}</td>
+  </tr>
+);
+
 const Fact = ({ label, value }: { label: string; value: string }) => (
   <div>
     <dt>{label}</dt>
@@ -263,14 +285,15 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
 );
 
 /** The solve as text that can be pasted into any cube site: scramble, how to hold it, then the moves by step. */
-function writeOut(solve: Solve, splits: Splits | null, { moves }: PlayerProps['replay']): string {
+function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: PlayerProps['replay']): string {
+  // Held another way, every sticker has the colour of another face.
+  const byFace = (cube: Stickers) => cube.map((colour) => [0, 1, 2, 3, 4, 5].findIndex((face) => cube[face * 9 + 4] === colour)).join();
   let hold: string | undefined;
   try {
     const scrambled = applyAlg(SOLVED, solve.scramble);
     // Scrambling in another hold than the usual one means turning the cube first gives the same moves.
     hold = HOLDS.find(({ turns }) => {
-      const end = [...turns, ...moves].reduce(applyTurn, scrambled);
-      return end.every((colour, i) => colour === end[Math.floor(i / 9) * 9]);
+      return byFace([...turns, ...moves].reduce(applyTurn, scrambled)) === byFace(seen);
     })?.name;
   } catch {
     // An unusual scramble, or none. The moves are still worth having.
@@ -282,8 +305,10 @@ function writeOut(solve: Solve, splits: Splits | null, { moves }: PlayerProps['r
         return words.length > 0 ? [`${words.map(({ text }) => text).join(' ')} // ${name} ${formatMs(step.to - step.from)}`] : [];
       })
     : [writeMoves(moves).map(({ text }) => text).join(' ')];
+  const hands = handsOf(solve);
+  const around = hands ? `, pickup ${formatMs(hands.pickup)}, drop ${formatMs(hands.drop)}` : '';
   return [
-    `${formatSolve(solve)}, ${eventInfo(solve.event).name}`,
+    `${formatSolve(solve)}, ${eventInfo(solve.event).name}${around}`,
     ...(hold === undefined ? [] : ['', solve.scramble, '', ...(hold ? [`${hold} // inspection`] : [])]),
     ...lines,
   ].join('\n');
@@ -303,7 +328,7 @@ function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'au
     setFailed(false);
     setProgress(0);
     try {
-      const film = { timeline: replay.timeline, moves: replay.moves, splits, ms: length, result: formatSolve(solve), title };
+      const film = { timeline: replay.timeline, moves: replay.moves, splits, ms: length, pickup: handsOf(solve)?.pickup ?? 0, result: formatSolve(solve), title };
       const video = await recordVideo(film, shape, work.current.signal, setProgress);
       if (!video) return;
       const url = URL.createObjectURL(video.blob);

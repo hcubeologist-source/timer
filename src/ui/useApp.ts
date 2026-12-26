@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { App } from '../app';
-import { isSmartCubeEvent } from '../core/events';
+import { MODES } from '../core/modes';
 import type { DevicesState } from '../devices/manager';
 
 export const useAppState = (app: App) => useSyncExternalStore(app.state.subscribe, app.state.get);
-export const useDevices = (app: App) =>
-  useSyncExternalStore(app.devices.state.subscribe, app.devices.state.get);
 /** One thing about the devices, so that a part of the page is drawn again only when that changes. */
 export function useDevicePart<T>(app: App, pick: (devices: DevicesState) => T): T {
   return useSyncExternalStore(app.devices.state.subscribe, () => pick(app.devices.state.get()));
@@ -13,21 +11,25 @@ export function useDevicePart<T>(app: App, pick: (devices: DevicesState) => T): 
 export const useTimer = (app: App) =>
   useSyncExternalStore(app.engine.subscribe, app.engine.getSnapshot);
 
-const isFollowed = ({ 'smart-cube': { state }, cube }: DevicesState) =>
-  (state === 'on' || state === 'reconnecting') && cube.stage !== 'free';
-
-/** Whether a smart cube is connected and can be followed in this event. */
-export function useCubeInUse(app: App): boolean {
-  const { event } = useAppState(app);
-  return useDevicePart(app, isFollowed) && isSmartCubeEvent(event);
+/** How the event on screen is timed, and with what. */
+export function useMode(app: App) {
+  useAppState(app);
+  return { mode: app.mode, ...MODES[app.mode] };
 }
 
-/** Where the smart cube is in the scramble on screen, if one is connected. */
+/** Whether the smart cube is on screen, or missing although it is needed. Null when it has no part in this. */
+export function useCubePresence(app: App): 'here' | 'missing' | null {
+  const { cube } = useMode(app);
+  const isHere = useDevicePart(app, ({ 'smart-cube': { state } }) => state === 'on' || state === 'reconnecting');
+  return cube ? (isHere ? 'here' : 'missing') : null;
+}
+
+/** Where the smart cube is in the scramble on screen, if it is connected and can follow it. */
 export function useCubeGuide(app: App) {
-  const isInUse = useCubeInUse(app);
+  const presence = useCubePresence(app);
   const cube = useDevicePart(app, (devices) => devices.cube);
   const reconnecting = useDevicePart(app, (devices) => devices['smart-cube'].state === 'reconnecting');
-  return isInUse ? { ...cube, reconnecting } : null;
+  return presence === 'here' && cube.stage !== 'free' ? { ...cube, reconnecting } : null;
 }
 
 /** The open session's solves and statistics. */

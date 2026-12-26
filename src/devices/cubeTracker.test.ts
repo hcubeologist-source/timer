@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SmartCubeEvent } from 'smartcube-web-bluetooth';
 import { combine, CubieCube, faceletsAfter, fromFacelets, invert, scramblePaths, SOLVED_FACELET } from './cubeState';
-import { CubeTracker, solveDuration, turnTimes, type CubeChange, type CubeStatus } from './cubeTracker';
+import { CubeTracker, solveDuration, turnTimes, type CubeChange, type CubeStatus, type Recording } from './cubeTracker';
 
 const move = (name: string, t: number, serial?: number): SmartCubeEvent => ({
   type: 'MOVE', timestamp: t, move: name, face: 'URFDLB'.indexOf(name[0]),
@@ -301,6 +301,139 @@ describe('CubeTracker', () => {
       tracker.handle(report(faceletsAfter('R'), 0));
       tracker.handle(move('U', 100, 0));
       expect(tracker.facelets).toBe(faceletsAfter('R U'));
+    });
+  });
+
+  describe('while a timer starts and stops the clock', () => {
+    let outcomes: (Recording | 'solved' | '+2' | 'dnf')[];
+    const outcome = {
+      onSolved: (recording: Recording | null) => void outcomes.push(recording ?? 'solved'),
+      onUnsolved: (isOneTurnShort: boolean, recording: Recording | null) => {
+        outcomes.push(isOneTurnShort ? '+2' : 'dnf');
+        unsolved = recording;
+      },
+    };
+    let unsolved: Recording | null;
+    const SOLVE = "F U2 R'";
+    const all = "F U U R'";
+    beforeEach(() => {
+      outcomes = [];
+      tracker.timeBy('timer');
+      tracker.setScramble("R U2 F'");
+      play("R U U F'", 0);
+    });
+
+    it('records the turns, with the time before the first and after the last', () => {
+      expect([status.stage, scrambled]).toEqual(['scrambled', 1]);
+      tracker.begin(5000);
+      expect(status.stage).toBe('solving');
+      play(all, 5400, 200);
+      expect(outcomes).toEqual([]); // solved, but the timer still runs
+      tracker.stop(1300, 6300, outcome);
+      expect(outcomes).toEqual([{ turns: "F@0 U@200 U@400 R'@600", pickup: 400 }]);
+      expect([started, solved]).toEqual([[], []]);
+      expect(status).toMatchObject({ stage: 'scrambling', done: 0 });
+    });
+    it('waits for turns that come in after the timer stopped', () => {
+      tracker.begin(5000);
+      play('F U U', 5400, 200);
+      tracker.stop(1300, 6300, outcome);
+      expect([outcomes, status.stage]).toEqual([[], 'solving']);
+      play("R'", 6400);
+      expect(outcomes).toEqual([{ turns: "F@0 U@200 U@400 R'@1000", pickup: 300 }]); // never longer than the solve
+    });
+    it('counts a first turn that is heard before the timer is', () => {
+      play('F', 5000);
+      expect(status).toMatchObject({ stage: 'scrambling', done: 2 }); // a step back
+      tracker.begin(5100);
+      play("U U R'", 5200, 200);
+      tracker.stop(1000, 5950, outcome); // so it really started at 4950
+      expect(outcomes).toEqual([{ turns: "F@0 U@200 U@400 R'@600", pickup: 50 }]);
+    });
+    it('does not start by itself, and leaves out what was turned long before', () => {
+      play("L L'", 3000);
+      expect([status.stage, started]).toEqual(['scrambled', []]);
+      tracker.begin(5000);
+      play(all, 5400, 200);
+      tracker.stop(1300, 6300, outcome);
+      expect(outcomes).toMatchObject([{ pickup: 400 }]);
+    });
+    it('gives +2 for one turn too few, and DNF for more', () => {
+      const stopAfter = (turns: string) => {
+        tracker.reset();
+        tracker.handle(report(faceletsAfter("R U2 F'")));
+        tracker.begin(5000);
+        play(turns, 5400, 200);
+        tracker.stop(1300, 6300, outcome);
+        tracker.giveUp();
+        return outcomes.at(-1);
+      };
+      expect([stopAfter('F U U'), status.stage, status.isOneTurnShort]).toEqual(['+2', 'unfinished', true]);
+      expect([stopAfter('F'), status.stage, status.isOneTurnShort]).toEqual(['dnf', 'unfinished', false]);
+      expect(unsolved).toEqual({ turns: 'F@0', pickup: 400, end: faceletsAfter("R U2") });
+      tracker.reset();
+      expect(outcomes).toHaveLength(2);
+    });
+    it('decides before the cube is turned for something else', () => {
+      tracker.begin(5000);
+      play('F U U', 5400, 200);
+      tracker.stop(1300, 6300, outcome);
+      play("R'", 8000); // finished it by hand, too late
+      expect([outcomes, status.stage, status.solved]).toEqual([['+2'], 'scrambling', true]);
+    });
+    it('believes the user that it was solved, and puts the last turn back in', () => {
+      tracker.begin(5000);
+      play('F U U', 5400, 200);
+      tracker.stop(1300, 6300, outcome);
+      tracker.giveUp();
+      tracker.markSolved();
+      expect(outcomes).toEqual(['+2', { turns: "F@0 U@200 U@400 R'@600", pickup: 400 }]);
+      expect([status.solved, repaired]).toEqual([true, [1]]);
+    });
+    it('makes nothing of a cube that was not touched, or was solved to begin with', () => {
+      tracker.begin(5000);
+      tracker.stop(9000, 14_000, outcome);
+      tracker.giveUp();
+      expect([outcomes, status.stage, scrambled]).toEqual([[], 'scrambled', 1]);
+      play(all, 20_000);
+      tracker.begin(30_000);
+      expect(status.stage).toBe('scrambling');
+      tracker.stop(9000, 39_000, outcome);
+      expect(outcomes).toEqual([]);
+    });
+    it('makes nothing of a cube that went out of reach and was not heard of again', () => {
+      tracker.begin(5000);
+      play('F', 5400);
+      tracker.resume();
+      tracker.stop(1300, 6300, outcome);
+      tracker.giveUp();
+      expect([outcomes, status.stage]).toEqual([[], 'scrambling']);
+    });
+    it('does not record a solve that is called off', () => {
+      tracker.begin(5000);
+      play('F', 5400);
+      tracker.reset();
+      tracker.stop(1300, 6300, outcome);
+      expect([outcomes, solved]).toEqual([[], []]);
+    });
+    it('works without a scramble it can follow, as for blindfolded solves', () => {
+      tracker.setScramble(null);
+      expect(status.stage).toBe('free');
+      tracker.begin(5000);
+      play(all, 25_000, 200);
+      tracker.stop(21_000, 26_000, outcome);
+      expect(outcomes).toEqual([{ turns: "F@0 U@200 U@400 R'@600", pickup: 20_000 }]);
+    });
+    it('is one turn short however that turn goes', () => {
+      for (const last of SOLVE.split(' ')) {
+        tracker.reset();
+        tracker.handle(report(faceletsAfter(last)));
+        tracker.begin(5000);
+        play("R R'", 5400);
+        tracker.stop(1300, 6300, outcome);
+        tracker.giveUp();
+      }
+      expect(outcomes).toEqual(['+2', '+2', '+2']);
     });
   });
 

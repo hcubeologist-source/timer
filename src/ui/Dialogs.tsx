@@ -229,6 +229,7 @@ function SolveHeading({ app, solve }: { app: App; solve: Solve }) {
       <h2>{formatSolve(solve)}</h2>
       <p className="muted">
         {name}, {SOURCES[solve.source]}
+        {solve.pickup !== undefined && ', recorded by smart cube'}
         <br />
         {new Date(solve.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
       </p>
@@ -254,7 +255,8 @@ function SolveDetails({ app, solve, play }: { app: App; solve: Solve; play: bool
   const parsed = parseResult(solve.event, result);
   const saveResult = () => {
     if (result === initial || !parsed) return setResult(initial);
-    app.edit(solve, { ...parsed, penalty: parsed.penalty || solve.penalty });
+    // The turns no longer fill the new time, so what is left over says nothing about picking up and putting down.
+    app.edit(solve, { ...parsed, penalty: parsed.penalty || solve.penalty, pickup: undefined });
   };
   const saveComment = () => {
     if (comment.trim() !== (solve.comment ?? '')) app.edit(solve, { comment: comment.trim() || undefined });

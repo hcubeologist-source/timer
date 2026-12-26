@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { App } from '../app';
 import { count } from '../core/count';
 import { formatChange } from '../core/score';
-import { METHODS, PARTS, splitsOf } from '../core/steps';
+import { handsOf, METHODS, PARTS, splitsOf, wholeOf, type Hands } from '../core/steps';
 import { asSplits, averageCases, averageSteps, partsOf, splitAll, type CaseAverage, type SplitSolve } from '../core/stepStats';
 import { formatMs } from '../core/time';
 import type { Solve } from '../core/types';
@@ -20,7 +20,7 @@ export function useSplits(app: App, solves: readonly Solve[]) {
   return useMemo(() => splitAll(solves.slice(-LATEST), chosenMethod(settings.method)), [solves, settings.method]);
 }
 
-const average = (split: readonly SplitSolve[]) => split.reduce((sum, { splits }) => sum + splits.ms, 0) / split.length;
+const average = (split: readonly SplitSolve[]) => split.reduce((sum, { splits }) => sum + wholeOf(splits), 0) / split.length;
 /** The short name of a case, such as "OLL 27" for "OLL 27, Sune". */
 const shortCase = (detail: string) => detail.split(',')[0];
 
@@ -35,6 +35,19 @@ const Legend = () => (
   </span>
 );
 
+interface Column {
+  id: string;
+  name: string;
+  ms: number;
+  detail?: string;
+  /** Missing for the time without the cube in the hands. */
+  part?: number;
+}
+
+/** The parts of a solve, with picking the cube up and putting it down around them. */
+const withHands = (parts: readonly Column[], hands: Hands | null): Column[] =>
+  hands ? [{ id: 'pickup', name: 'Pickup', ms: hands.pickup }, ...parts, { id: 'drop', name: 'Drop', ms: hands.drop }] : [...parts];
+
 /** The latest solve step by step, above what the steps usually take. */
 export function LatestSteps({ app, controls }: { app: App; controls: ReactNode }) {
   const { solves } = useSession(app);
@@ -42,11 +55,17 @@ export function LatestSteps({ app, controls }: { app: App; controls: ReactNode }
   const { settings } = useAppState(app);
   const latest = solves.at(-1);
   const splits = latest ? splitsOf(latest, chosenMethod(settings.method)) : null;
-  const before = (all?.solves ?? []).filter(({ solve }) => solve !== latest).slice(-12);
+  const hands = latest ? handsOf(latest) : null;
+  // Solves timed by a timer hold a little more, so they are only compared with each other.
+  const before = (all?.solves ?? []).filter(({ solve, splits: { hands: other } }) => solve !== latest && (other === null) === (hands === null)).slice(-12);
   const usual = splits && all?.method === splits.method && before.length > 0 ? averageSteps(before) : null;
-  const scale = Math.max(splits?.ms ?? 0, usual ? average(before) : 0);
-  const columns = (parts: { ms: number }[], total: number) =>
-    `${parts.map(({ ms }) => `minmax(max-content, ${Math.max(1, Math.round(ms))}fr)`).join(' ')} minmax(0, ${Math.round(scale - total)}fr)`;
+  const scale = Math.max(splits ? wholeOf(splits) : 0, usual ? average(before) : 0);
+  const columns = (parts: { ms: number }[]) => {
+    const total = parts.reduce((sum, { ms }) => sum + ms, 0);
+    return `${parts.map(({ ms }) => `minmax(max-content, ${Math.max(1, Math.round(ms))}fr)`).join(' ')} minmax(0, ${Math.max(0, Math.round(scale - total))}fr)`;
+  };
+  const lastParts = splits ? withHands(partsOf(splits), hands) : [];
+  const usualParts = usual ? withHands(usual.parts, usual.hands) : [];
 
   return (
     <section className="latest-steps" aria-label="Steps of the last solve">
@@ -58,22 +77,27 @@ export function LatestSteps({ app, controls }: { app: App; controls: ReactNode }
       </header>
       {!splits || !latest ? (
         <p className="muted waiting">
-          {latest?.turns ? 'This solve does not follow a method that can be recognised.' : 'Solve with your smart cube and each step appears here.'}
+          {latest?.end
+            ? 'The cube was not solved, so this solve has no steps.'
+            : latest?.turns
+              ? 'This solve does not follow a method that can be recognised.'
+              : 'Solve with your smart cube and each step appears here.'}
+          {hands && ` Pickup ${formatMs(hands.pickup)}, drop ${formatMs(hands.drop)}.`}
         </p>
       ) : (
-        <div className="compared">
+        <div className="compared" data-hands={hands !== null}>
           <span className="who">
-            Last<b>{formatMs(splits.ms)}</b>
+            Last<b>{formatMs(wholeOf(splits))}</b>
           </span>
           <button className="bars" onClick={() => app.open({ type: 'solve', id: latest.id })} aria-label="Play the last solve back">
-            <span className="part-names" style={{ gridTemplateColumns: columns(partsOf(splits), splits.ms) }}>
-              {partsOf(splits).map((part, i) => {
-                const change = usual ? part.ms - usual.parts[i].ms : 0;
+            <span className="part-names" style={{ gridTemplateColumns: columns(lastParts) }}>
+              {lastParts.map((part, i) => {
+                const change = usual ? part.ms - usualParts[i].ms : 0;
                 return (
                   <span key={part.id}>
                     <small>{part.detail && part.detail !== 'Skipped' ? shortCase(part.detail) : part.name}</small>
                     <b>{part.detail === 'Skipped' ? 'Skipped' : formatMs(part.ms)}</b>
-                    {usual && part.detail !== 'Skipped' && Math.abs(change) >= 10 && (
+                    {usual && part.part !== undefined && part.detail !== 'Skipped' && Math.abs(change) >= 10 && (
                       <small data-tone={change < 0 ? 'good' : 'bad'}>{formatChange(change, 'time')}</small>
                     )}
                   </span>
@@ -85,12 +109,12 @@ export function LatestSteps({ app, controls }: { app: App; controls: ReactNode }
           {usual && all && (
             <>
               <span className="who">
-                {before.length === 1 ? 'Before' : `Average of ${before.length}`}<b>{formatMs(usual.ms)}</b>
+                {before.length === 1 ? 'Before' : `Average of ${before.length}`}<b>{formatMs(wholeOf(usual))}</b>
               </span>
               <span className="bars">
                 <StepBar splits={asSplits(all.method, usual)} scale={scale} />
-                <span className="part-names" style={{ gridTemplateColumns: columns(usual.parts, usual.ms) }}>
-                  {usual.parts.map((part) => <span key={part.id}>{formatMs(part.ms)}</span>)}
+                <span className="part-names" style={{ gridTemplateColumns: columns(usualParts) }}>
+                  {usualParts.map((part) => <span key={part.id}>{formatMs(part.ms)}</span>)}
                 </span>
               </span>
             </>
@@ -151,6 +175,26 @@ export function StepStats({ app, solves }: { app: App; solves: Solve[] }) {
   const cases = useMemo(() => averageCases(recorded), [recorded]);
   if (!all || !usual) return null;
   const parts = PARTS[all.method];
+  const whole = wholeOf(usual);
+  const timed = recorded.flatMap(({ splits: { hands } }) => hands ?? []);
+  const share = (ms: number) => `${Math.round((ms / whole) * 100)}%`;
+  /** Picking the cube up and putting it down, for solves with a timer. */
+  const handsRow = (key: keyof Hands, name: string) =>
+    usual.hands && (
+      <tr key={key} className="hands">
+        <th scope="row">{name}</th>
+        <td className="run">
+          <Sparkline series={timed.map((hands) => hands[key])} />
+        </td>
+        <td>{formatMs(usual.hands[key])}</td>
+        <td>{share(usual.hands[key])}</td>
+        <td>–</td>
+        <td>–</td>
+        <td>–</td>
+        <td>–</td>
+        <td>{formatMs(Math.min(...timed.map((hands) => hands[key])))}</td>
+      </tr>
+    );
   return (
     <>
       <section className="panel wide steps-panel">
@@ -176,6 +220,7 @@ export function StepStats({ app, solves }: { app: App; solves: Solve[] }) {
             </tr>
           </thead>
           <tbody>
+            {handsRow('pickup', 'Pickup')}
             {parts.flatMap((part, i) => {
               const own = usual.steps.filter((step) => step.part === i);
               const rows = own.length > 1 ? [{ ...usual.parts[i], sub: false }, ...own.map((step) => ({ ...step, sub: true }))] : [{ ...own[0], sub: false }];
@@ -191,7 +236,7 @@ export function StepStats({ app, solves }: { app: App; solves: Solve[] }) {
                     />
                   </td>
                   <td>{formatMs(row.ms)}</td>
-                  <td>{Math.round((row.ms / usual.ms) * 100)}%</td>
+                  <td>{share(row.ms)}</td>
                   <td>{row.pause < 5 ? '–' : formatMs(row.pause)}</td>
                   <td>{formatMs(row.ms - row.pause)}</td>
                   <td>{row.turns.toFixed(1)}</td>
@@ -200,6 +245,20 @@ export function StepStats({ app, solves }: { app: App; solves: Solve[] }) {
                 </tr>
               ));
             })}
+            {handsRow('drop', 'Drop')}
+            <tr className="whole">
+              <th scope="row">Whole solve</th>
+              <td className="run">
+                <Sparkline series={recorded.map(({ splits }) => wholeOf(splits))} />
+              </td>
+              <td>{formatMs(whole)}</td>
+              <td>100%</td>
+              <td>{formatMs(usual.pause)}</td>
+              <td>{formatMs(usual.ms - usual.pause)}</td>
+              <td>{usual.turns.toFixed(1)}</td>
+              <td>{(usual.turns / ((usual.ms - usual.pause) / 1000)).toFixed(1)}</td>
+              <td>{formatMs(Math.min(...recorded.map(({ splits }) => wholeOf(splits))))}</td>
+            </tr>
           </tbody>
         </table>
       </section>

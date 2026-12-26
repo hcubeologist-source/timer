@@ -16,7 +16,7 @@ export interface TimerEvent {
   state: TimerState;
   /** The time on the device's own display. */
   ms?: number;
-  /** The message as it arrived, for the log on the Devices page. */
+  /** The message as it arrived, for the log in Settings. */
   raw?: string;
 }
 

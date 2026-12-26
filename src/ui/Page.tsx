@@ -2,13 +2,14 @@ import { memo, useEffect, useState, type ReactNode } from 'react';
 import type { App, View } from '../app';
 import { APP_NAME } from '../config';
 import { eventInfo, shortName } from '../core/events';
+import { inspectionSetting } from '../core/modes';
 import { recall, remember } from '../core/settings';
 import { IconButton, Segments } from './Controls';
-import { AddressDialog, DevicesView } from './DevicesView';
 import { Dialogs } from './Dialogs';
 import { EventIcon, Icon, type IconName } from './Icon';
+import { AddressDialog, ModePicker } from './Mode';
 import { canPopOut, openPopOut, PopOut } from './PopOut';
-import { ConnectCube, useMissingCube } from './ConnectCube';
+import { ConnectCube } from './ConnectCube';
 import { Scramble, ScrambleImage } from './Scramble';
 import { SettingsView } from './SettingsView';
 import { Metrics, Notice, SolveBar } from './SolveBar';
@@ -17,7 +18,7 @@ import { Averages, StatsView } from './Stats';
 import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
 import { Distribution, Trend } from './charts';
-import { useAppState, useCubeInUse, useDevicePart, useSession, useTimer } from './useApp';
+import { useAppState, useCubePresence, useMode, useSession, useTimer } from './useApp';
 import { LiveCube } from './LiveCube';
 import { LatestSteps, SlowCases } from './Steps';
 
@@ -25,7 +26,6 @@ const VIEWS: [View, IconName, string][] = [
   ['timer', 'timer', 'Timer'],
   ['solves', 'list', 'Solves'],
   ['stats', 'stats', 'Stats'],
-  ['devices', 'devices', 'Devices'],
   ['settings', 'settings', 'Settings'],
 ];
 
@@ -52,12 +52,11 @@ export function Page({ app }: { app: App }) {
         {view === 'timer' && <TimerView app={app} />}
         {view === 'solves' && <SolveList app={app} />}
         {view === 'stats' && <StatsView app={app} />}
-        {view === 'devices' && <DevicesView app={app} />}
         {view === 'settings' && <SettingsView app={app} />}
       </main>
       <Notice app={app} />
       <Dialogs app={app} />
-      {view !== 'devices' && <AddressDialog app={app} />}
+      <AddressDialog app={app} />
       <PopOut app={app} />
     </div>
   );
@@ -65,9 +64,6 @@ export function Page({ app }: { app: App }) {
 
 const Nav = memo(({ app }: { app: App }) => {
   const { view } = useAppState(app);
-  const connected = useDevicePart(app, (devices) =>
-    (['smart-cube', 'gan-timer', 'qiyi-timer'] as const).some((kind) => devices[kind].state === 'on'),
-  );
   return (
     <nav aria-label={APP_NAME}>
       <img className="mark" src="/icon.svg" alt="" width={30} height={30} />
@@ -75,7 +71,6 @@ const Nav = memo(({ app }: { app: App }) => {
         <button key={id} data-view={id} aria-current={view === id ? 'page' : undefined} onClick={() => app.go(id)}>
           <Icon name={icon} />
           {label}
-          {id === 'devices' && connected && <span className="connected">connected</span>}
         </button>
       ))}
     </nav>
@@ -85,6 +80,8 @@ const Nav = memo(({ app }: { app: App }) => {
 const TopBar = memo(({ app }: { app: App }) => {
   const { event, popOut, settings, view } = useAppState(app);
   const { kind, inspection } = eventInfo(event);
+  const { mode } = useMode(app);
+  const setting = inspectionSetting(mode);
   const onTimer = view === 'timer';
   return (
     <header className="top-bar">
@@ -98,26 +95,24 @@ const TopBar = memo(({ app }: { app: App }) => {
         <Icon name="down" />
       </button>
       <span className="spacer" />
-      {onTimer && inspection && settings.entry === 'timer' && (
+      {onTimer && inspection && mode !== 'typing' && (
         <IconButton
           icon="eye"
           label="Inspection"
           text
           className="toggle"
-          pressed={settings.inspection}
-          onClick={() => app.change({ inspection: !settings.inspection })}
+          pressed={settings[setting]}
+          onClick={() => app.change({ [setting]: !settings[setting] })}
         />
       )}
-      {onTimer && kind !== 'moves' && (
+      {onTimer && inspection && mode !== 'typing' && settings[setting] && (
         <IconButton
-          icon="type"
-          label="Typing"
-          text
-          className="toggle"
-          pressed={settings.entry === 'typing'}
-          onClick={() => app.change({ entry: settings.entry === 'typing' ? 'timer' : 'typing' })}
+          icon={settings.calls === 'off' ? 'silent' : 'sound'}
+          label={settings.calls === 'off' ? 'Turn on the inspection sound' : 'Turn off the inspection sound'}
+          onClick={() => app.toggleCalls()}
         />
       )}
+      {onTimer && kind !== 'moves' && <ModePicker app={app} />}
       {canPopOut() && (
         <IconButton
           icon="popout"
@@ -134,8 +129,7 @@ const TopBar = memo(({ app }: { app: App }) => {
 const TimerView = memo(({ app }: { app: App }) => {
   const { event, scramble, settings } = useAppState(app);
   const { summary } = useSession(app);
-  const cube = useCubeInUse(app);
-  const isMissing = useMissingCube(app);
+  const cube = useCubePresence(app);
   const { kind } = eventInfo(event);
   return (
     <div className="timer-view">
@@ -146,9 +140,9 @@ const TimerView = memo(({ app }: { app: App }) => {
         <div className="fades">
           <Scramble app={app} />
         </div>
-        <div className="hero" data-with-cube={cube || isMissing}>
-          {cube && <LiveCube app={app} />}
-          {isMissing && <ConnectCube app={app} />}
+        <div className="hero" data-with-cube={cube !== null}>
+          {cube === 'here' && <LiveCube app={app} />}
+          {cube === 'missing' && <ConnectCube app={app} />}
           <TimerFace app={app} />
         </div>
         <div className="fades under">
@@ -156,12 +150,12 @@ const TimerView = memo(({ app }: { app: App }) => {
         </div>
         <div className="fades dock">
           <Metrics app={app} />
-          {kind !== 'multi' && <Dock app={app} withCube={cube} />}
+          {kind !== 'multi' && <Dock app={app} withCube={cube === 'here'} />}
         </div>
       </section>
       <aside className="panel-side">
         <div className="fades panels">
-          {settings.showImage && kind !== 'multi' && !cube && (
+          {settings.showImage && kind !== 'multi' && cube !== 'here' && (
             <section className="panel image-panel">
               <ScrambleImage event={event} scramble={scramble} />
             </section>

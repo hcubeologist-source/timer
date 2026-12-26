@@ -5,10 +5,10 @@ import { TimerEngine, type Finished } from '../core/engine';
 import * as gan from '../../vendor/smartcube-web-bluetooth/src/gan-cube-definitions';
 import { GanGen4CubeEncrypter } from '../../vendor/smartcube-web-bluetooth/src/gan-cube-encrypter';
 import { CubieCube, faceletsAfter, parseTurns, SOLVED_FACELET, turn as turned, turnName } from './cubeState';
-import { CubeTracker } from './cubeTracker';
+import { CubeTracker, type Recording } from './cubeTracker';
 import { Devices } from './manager';
 import { REAL_SOLVE } from './realGanCube';
-import { base, Characteristic, connectTo, Cube, later } from './simulatedCube';
+import { base, Characteristic, connectTo, Cube, ganTimer, later } from './simulatedCube';
 
 /** Simulated GAN cubes of every generation, speaking the real, encrypted protocols. */
 
@@ -486,5 +486,137 @@ describe('a recording of a real fourth-generation GAN cube', () => {
     expect(Math.abs(results[0].ms - 9989)).toBeLessThan(60);
     expect(results[0].turns!.split(' ')).toHaveLength(71);
     expect(devices.tracker.facelets).toBe(SOLVED_FACELET);
+  });
+});
+
+/** The set-up of the user who asked for it: a GAN cube that does not number its positions, and a GAN timer. */
+describe('a GAN cube and a GAN timer together', () => {
+  const SCRAMBLE = "R U2 F' L D B' R2 U F D' L2 B";
+  const SOLVE = "B' L2 D F' U' R2 B D' L' F U2 R'".split(' ').flatMap((turn) => (turn[1] === '2' ? [turn[0], turn[0]] : [turn]));
+  let cube: ReturnType<typeof ganCube>, timer: ReturnType<typeof ganTimer>, devices: Devices, engine: TimerEngine;
+  let results: Finished[], outcomes: (Recording | 'solved' | '+2' | 'dnf')[], notices: string[], next: Cube, dropAnswers: boolean;
+  /** `lost`: the message does not arrive. `unnoticed`: not even the cube knows of the turn. */
+  type Fate = 'heard' | 'lost' | 'unnoticed';
+  const turn = async (moves: readonly string[], gap = 100, fate: (i: number) => Fate = () => 'heard') => {
+    for (const [i, move] of moves.entries()) {
+      if (fate(i) === 'heard') cube.turn(move);
+      else if (fate(i) === 'lost') cube.make(move);
+      await later(gap);
+    }
+  };
+  /** Hands on the timer, lifted at 0, first turn at 400, and the timer stopped 300 after the last turn. */
+  const solve = async (moves: readonly string[], fate?: (i: number) => Fate, before: () => void = () => {}) => {
+    timer.say('hands on');
+    await later(600);
+    timer.say('ready');
+    await later(500);
+    timer.say('running');
+    await later(400);
+    await turn(moves, 100, fate);
+    await later(200);
+    before();
+    timer.say('stopped', 400 + 100 * moves.length + 200);
+    timer.say('finished');
+    await later(3000);
+  };
+  beforeEach(async () => {
+    dropAnswers = false;
+    cube = ganCube(4, { startCount: 250, numbersPositions: false, loses: () => dropAnswers });
+    timer = ganTimer();
+    [results, outcomes, notices] = [[], [], []];
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => next } });
+    vi.stubGlobal('localStorage', { getItem: (key: string) => (key.includes('mac') ? ADDRESS : null), setItem: () => {}, removeItem: () => {} });
+    engine = new TimerEngine({
+      onFinish: (result) => {
+        results.push(result);
+        devices.finishRecording(result.ms, {
+          onSolved: (recording) => outcomes.push(recording ?? 'solved'),
+          onUnsolved: (isOneTurnShort) => outcomes.push(isOneTurnShort ? '+2' : 'dnf'),
+        });
+      },
+    });
+    devices = new Devices(engine, {
+      onScrambled: () => engine.startInspection(performance.now()),
+      onReset: () => {}, resetInspects: () => true, onNotice: (text) => notices.push(text),
+    });
+    devices.follow('gan-timer+cube', 'gan-timer+cube', false);
+    devices.tracker.setScramble(SCRAMBLE);
+    next = cube.cube;
+    void devices.connect('smart-cube');
+    await later(6000);
+    next = timer.device;
+    void devices.connect('gan-timer');
+    await later(500);
+    expect([devices.state.get()['smart-cube'].state, devices.state.get()['gan-timer'].state]).toEqual(['on', 'on']);
+    await turn(SCRAMBLE.split(' ').flatMap((move) => (move[1] === '2' ? [move[0], move[0]] : [move])));
+    expect(engine.getSnapshot().phase).toBe('inspecting');
+    await later(5000);
+  });
+
+  it('gives the time of the timer with the turns, the pickup and the drop', async () => {
+    await solve(SOLVE);
+    expect(results).toMatchObject([{ ms: 2100, source: 'gan-timer', penalty: 0 }]);
+    expect(Math.abs(results[0].inspection! - 6200)).toBeLessThan(200);
+    const [{ turns, pickup }] = outcomes as Recording[];
+    expect(turns.split(' ')).toHaveLength(15);
+    expect(Math.abs(pickup - 400)).toBeLessThan(30);
+    expect(Math.abs(Number(turns.split('@').at(-1)) - 1400)).toBeLessThan(30);
+    expect(devices.tracker.status).toMatchObject({ solved: true, stage: 'scrambling', done: 0 });
+  });
+  it('finds a turn that got lost on the way, and one that the cube missed itself', async () => {
+    await solve(SOLVE, (i) => (i === 5 ? 'lost' : 'heard'));
+    expect([outcomes.length, notices.length]).toEqual([1, 0]);
+    await turn(SCRAMBLE.split(' ').flatMap((move) => (move[1] === '2' ? [move[0], move[0]] : [move])));
+    await solve(SOLVE, (i) => (i === 5 ? 'unnoticed' : 'heard'));
+    expect([outcomes.length, notices.length]).toEqual([2, 1]);
+    expect(outcomes.map((recording) => (recording as Recording).turns.split(' ').length)).toEqual([15, 15]);
+  });
+  it('gives +2 for one turn too few and DNF for a cube that is not solved', async () => {
+    await solve(SOLVE.slice(0, -1));
+    expect(outcomes).toEqual(['+2']);
+    await turn([SOLVE.at(-1)!]);
+    await turn(SCRAMBLE.split(' ').flatMap((move) => (move[1] === '2' ? [move[0], move[0]] : [move])));
+    await solve([...SOLVE.slice(0, -4), 'R', 'U', 'F', 'L']);
+    expect([outcomes, results.length]).toEqual([['+2', 'dnf'], 2]);
+  });
+  it('gives no penalty to a cube that does not answer', async () => {
+    await solve(SOLVE.slice(0, -1), undefined, () => (dropAnswers = true));
+    expect([results.length, outcomes]).toEqual([1, []]);
+  });
+  it('saves the time alone when the cube was not used, or is out of reach', async () => {
+    await solve([]);
+    expect([results.length, outcomes]).toEqual([1, []]);
+    cube.cube.reachable = false;
+    cube.cube.drop();
+    await solve([]);
+    expect([results.length, outcomes]).toEqual([2, []]);
+  });
+  it('lets go of what another mode does not use, at once', async () => {
+    devices.follow('gan-timer', 'gan-timer', false);
+    await later(10);
+    expect([devices.state.get()['smart-cube'].state, cube.cube.gatt.connected]).toEqual(['off', false]);
+    expect(devices.state.get()['gan-timer'].state).toBe('on');
+    devices.follow('smart-cube', 'smart-cube', false);
+    await later(10);
+    expect([devices.state.get()['gan-timer'].state, timer.device.gatt.connected]).toEqual(['off', false]);
+    timer.say('running');
+    expect(engine.getSnapshot().phase).not.toBe('running');
+  });
+  it('lets go of a timer that was still being connected when the mode changed', async () => {
+    await devices.disconnect('gan-timer');
+    let pick = (_: unknown) => {};
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: () => new Promise((resolve) => (pick = resolve)) } });
+    void devices.connect('gan-timer');
+    devices.follow('keyboard', 'keyboard', false);
+    pick(timer.device);
+    await later(1000);
+    expect([devices.state.get()['gan-timer'].state, timer.device.gatt.connected]).toEqual(['off', false]);
+  });
+  it('says so when the timer is lost during a solve', async () => {
+    timer.say('running');
+    timer.device.drop();
+    await later(10);
+    expect(engine.getSnapshot().phase).toBe('idle');
+    expect([devices.state.get()['gan-timer'].error, notices.length]).toEqual([expect.stringContaining('Lost the connection'), 1]);
   });
 });

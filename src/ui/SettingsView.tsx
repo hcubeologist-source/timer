@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import type { App } from '../app';
 import { SOURCE_URL } from '../config';
+import { inspectionSetting, type Mode } from '../core/modes';
 import type { Settings } from '../core/settings';
 import { Segments, Switch } from './Controls';
 import { FourKeyPanel } from './FourKeyPanel';
+import { ModeSettings } from './Mode';
 import { useAppState } from './useApp';
 
 function Row({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
@@ -18,6 +20,17 @@ function Row({ label, help, children }: { label: string; help?: string; children
   );
 }
 
+const BY_CUBE = 'Starts by itself when the cube is scrambled.';
+const INSPECTION_HELP: Record<Mode, string | undefined> = {
+  keyboard: 'Press once to inspect, then hold and let go to start.',
+  typing: undefined,
+  'gan-timer': 'Press reset at zero to start it, and again to stop it. Space works too.',
+  'qiyi-timer': 'Press Space to start it, or touch the time.',
+  'smart-cube': BY_CUBE,
+  'gan-timer+cube': BY_CUBE,
+  'qiyi-timer+cube': BY_CUBE,
+};
+
 export function SettingsView({ app }: { app: App }) {
   const { settings, event } = useAppState(app);
   const toggle = (key: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings], label: string) => (
@@ -27,53 +40,56 @@ export function SettingsView({ app }: { app: App }) {
     <Segments label={label} options={options} value={settings[key] as Settings[K] & (string | number)} onChange={(value) => app.change({ [key]: value })} />
   );
 
+  const { mode } = settings;
+
   return (
     <div className="page settings">
       <h1>Settings</h1>
 
+      <ModeSettings app={app} />
+
       <section className="card">
-        <h2>Timing</h2>
-        <Row label="Enter results by">
-          {choice('entry', 'Enter results by', [['timer', 'Timer'], ['typing', 'Typing']])}
-        </Row>
-        <Row label="Hold before starting" help="WCA timers need 0.55 seconds.">
-          {choice('holdMs', 'Hold before starting', [[0, 'None'], [300, '0.3 s'], [550, '0.55 s']])}
-        </Row>
+        <h2>Clock</h2>
+        {mode === 'keyboard' && (
+          <Row label="Hold before starting" help="WCA timers need 0.55 seconds.">
+            {choice('holdMs', 'Hold before starting', [[0, 'None'], [300, '0.3 s'], [550, '0.55 s']])}
+          </Row>
+        )}
         <Row label="Time shown while solving">
           {choice('running', 'Time shown while solving', [['full', '0.00'], ['tenths', '0.0'], ['seconds', '0'], ['hidden', 'Hidden']])}
         </Row>
         <Row label="Fade everything else while solving">{toggle('focus', 'Fade everything else while solving')}</Row>
       </section>
 
-      <section className="card">
-        <h2>Inspection</h2>
-        <Row label="15 seconds before each solve" help="Press once to inspect, then hold and let go to start.">
-          {toggle('inspection', 'Inspection')}
-        </Row>
-        <Row label="Start when a smart cube is scrambled">{toggle('cubeInspection', 'Start inspection when a smart cube is scrambled')}</Row>
-        <Row label="Start with a GAN timer's reset button" help="Press reset at zero to start, and again to stop.">
-          {toggle('resetInspection', "Start inspection with a GAN timer's reset button")}
-        </Row>
-        <Row label="Call out 8 and 12 seconds">
-          {choice('calls', 'Call out 8 and 12 seconds', [['voice', 'Voice'], ['beep', 'Beep'], ['off', 'Off']])}
-        </Row>
-        <Row label="Penalties" help="Adds +2 from 15 seconds and DNF from 17.">{toggle('inspectionPenalty', 'Inspection penalties')}</Row>
-      </section>
+      {mode !== 'typing' && (
+        <section className="card">
+          <h2>Inspection</h2>
+          <Row label="15 seconds before each solve" help={INSPECTION_HELP[mode]}>
+            {toggle(inspectionSetting(mode), 'Inspection')}
+          </Row>
+          <Row label="Sound at 8 and 12 seconds" help="Stops when the solve starts. The speaker at the top of the timer turns it off too.">
+            {choice('calls', 'Sound at 8 and 12 seconds', [['voice', 'Voice'], ['beep', 'Beep'], ['off', 'Off']])}
+          </Row>
+          <Row label="Penalties" help="Adds +2 from 15 seconds and DNF from 17.">{toggle('inspectionPenalty', 'Inspection penalties')}</Row>
+        </section>
+      )}
 
       <section className="card">
-        <h2>Smart cube</h2>
+        <h2>Steps</h2>
         <Row
           label="Solving method"
-          help="How your solves are split into steps. Choose ZZ yourself if you solve the cross together with the edge orientation."
+          help="How solves on a smart cube are split into steps. Choose ZZ yourself if you solve the cross together with the edge orientation."
         >
           {choice('method', 'Solving method', [['auto', 'Recognise it'], ['cfop', 'CFOP'], ['roux', 'Roux'], ['zz', 'ZZ'], ['lbl', 'Layer by layer']])}
         </Row>
       </section>
 
-      <section className="card">
-        <h2>Four-key start</h2>
-        <FourKeyPanel app={app} />
-      </section>
+      {mode === 'keyboard' && (
+        <section className="card">
+          <h2>Four-key start</h2>
+          <FourKeyPanel app={app} />
+        </section>
+      )}
 
       <section className="card">
         <h2>Look</h2>

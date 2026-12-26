@@ -1,8 +1,11 @@
 import type { Key } from './keys';
+import { MODE_IDS, type Mode } from './modes';
 import type { Method } from './steps';
 import type { EventId } from './types';
 
 export interface Settings {
+  /** How solves are timed. */
+  mode: Mode;
   /** Space or a touch starts inspection first. */
   inspection: boolean;
   /** How 8 and 12 seconds are announced. */
@@ -11,11 +14,10 @@ export interface Settings {
   inspectionPenalty: boolean;
   /** Start inspection as soon as a smart cube is scrambled. */
   cubeInspection: boolean;
-  /** Start and stop inspection with the reset button of a GAN timer. */
-  resetInspection: boolean;
+  /** Start and stop inspection with the reset button of a GAN timer, or with Space for another timer. */
+  timerInspection: boolean;
   /** How smart cube solves are split into steps. */
   method: 'auto' | Method;
-  entry: 'timer' | 'typing';
   holdMs: number;
   /** What the clock shows during a solve. */
   running: 'full' | 'tenths' | 'seconds' | 'hidden';
@@ -30,13 +32,13 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
+  mode: 'keyboard',
   inspection: false,
   calls: 'voice',
   inspectionPenalty: true,
   cubeInspection: true,
-  resetInspection: true,
+  timerInspection: true,
   method: 'auto',
-  entry: 'timer',
   holdMs: 300,
   running: 'full',
   focus: true,
@@ -48,9 +50,9 @@ export const DEFAULTS: Settings = {
 };
 
 const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
+  mode: MODE_IDS,
   calls: ['voice', 'beep', 'off'],
   method: ['auto', 'cfop', 'roux', 'zz', 'lbl'],
-  entry: ['timer', 'typing'],
   holdMs: [0, 300, 550],
   running: ['full', 'tenths', 'seconds', 'hidden'],
   theme: ['system', 'light', 'dark', 'black', 'contrast'],
@@ -64,7 +66,10 @@ export const isKeys = (value: unknown): value is Key[] =>
 
 /** Keeps what is valid and falls back to the default for the rest, so an old or edited file cannot break the app. */
 export function readSettings(value: unknown): Settings {
-  const given = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const given = { ...(typeof value === 'object' ? value : null) } as Record<string, unknown>;
+  // Before there were modes, typing was a setting of its own.
+  if (given.entry === 'typing') given.mode ??= 'typing';
+  given.timerInspection ??= given.resetInspection;
   const valid = Object.entries(DEFAULTS).map(([key, fallback]) => {
     const choice = given[key];
     const options = CHOICES[key as keyof Settings];
@@ -79,6 +84,15 @@ export function readSettings(value: unknown): Settings {
     return [key, ok ? choice : fallback];
   });
   return Object.fromEntries(valid) as Settings;
+}
+
+/** The settings of this browser. */
+export function recallSettings(): Settings {
+  const saved = recall('settings') ?? { fourKeys: recall('four-keys') };
+  const settings = readSettings(saved);
+  // Before there were modes, the smart cube used last was the one to wait for.
+  const waits = !Object.hasOwn(saved, 'mode') && settings.mode === 'keyboard' && typeof recall('last-cube') === 'string';
+  return waits ? { ...settings, mode: 'smart-cube' } : settings;
 }
 
 export function remember(key: string, value: unknown) {

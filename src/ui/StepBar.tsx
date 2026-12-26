@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Splits } from '../core/steps';
+import { wholeOf, type Splits } from '../core/steps';
 
 const percent = (share: number) => `${(share * 100).toFixed(3)}%`;
 
@@ -11,20 +11,28 @@ interface Props {
   ticks?: readonly number[];
 }
 
-/** A solve as one bar: a colour for each part, paler while looking and solid while turning. */
-export function StepBar({ splits: { steps, ms }, scale = ms, ticks }: Props) {
+/**
+ * A solve as one bar: a colour for each part, paler while looking and solid while turning. Outlined at the
+ * ends is the time without the cube in the hands.
+ */
+export function StepBar({ splits, scale, ticks }: Props) {
+  const { steps, hands } = splits;
+  const ms = wholeOf(splits);
+  const { pickup, drop } = hands ?? { pickup: 0, drop: 0 };
   return (
-    <span className="step-bar" style={{ width: percent(ms / scale) }} aria-hidden="true">
+    <span className="step-bar" style={{ width: percent(ms / (scale ?? ms)) }} aria-hidden="true">
+      {pickup > 0 && <i className="hands" style={{ left: 0, width: percent(pickup / ms) }} />}
+      {drop > 0 && <i className="hands" style={{ left: percent(1 - drop / ms), width: percent(drop / ms) }} />}
       {steps.map(({ id, part, from, to, pause }) =>
         to === from ? null : (
           <i
             key={id}
             data-part={part}
-            style={{ left: percent(from / ms), width: percent((to - from) / ms), '--pause': percent(pause / (to - from)) } as CSSProperties}
+            style={{ left: percent((pickup + from) / ms), width: percent((to - from) / ms), '--pause': percent(pause / (to - from)) } as CSSProperties}
           />
         ),
       )}
-      {ticks?.map((at, i) => <u key={i} style={{ left: percent(at / ms) }} />)}
+      {ticks?.map((at, i) => <u key={i} style={{ left: percent((pickup + at) / ms) }} />)}
     </span>
   );
 }

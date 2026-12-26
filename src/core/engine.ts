@@ -26,6 +26,8 @@ interface Options {
   holdMs?: () => number;
   /** Whether the first press starts inspection instead of the solve. */
   inspection?: () => boolean;
+  /** Whether a device starts and stops the clock. Then a press only starts inspection, or ends it. */
+  isTimedByDevice?: () => boolean;
   onFinish: (result: Finished) => void;
 }
 
@@ -80,6 +82,13 @@ export class TimerEngine {
       this.startInspection(time);
       return;
     }
+    if (this.options.isTimedByDevice?.()) {
+      if (phase === 'inspecting') {
+        this.waitingForRelease = source;
+        this.cancel();
+      }
+      return;
+    }
     this.contactAt = time;
     this.set({ ...this.snapshot, phase: 'holding', owner: source });
     // Only for the colour change. Whether the hold was long enough is decided on release.
@@ -121,9 +130,8 @@ export class TimerEngine {
   }
 
   /**
-   * Starts at once. A device takes over from the keyboard, never the other way round. When a smart
-   * cube and a timer are used together, whichever starts first times the solve and the other is
-   * ignored, so it is not saved twice.
+   * Starts at once. A device takes over from the keyboard, never the other way round, and no second
+   * device can join in, so a solve is never saved twice.
    */
   start(time: number, source: Source) {
     const { phase, owner, inspectionAt } = this.snapshot;
@@ -162,11 +170,15 @@ export class TimerEngine {
 
   private finish(ms: number, source: Source, turns?: string) {
     const { penalty, inspection } = this;
-    this.set(IDLE);
-    if (!Number.isFinite(ms) || ms <= 0) return;
-    this.options.onFinish({
-      ms, source, penalty, ...(inspection !== undefined && { inspection }), ...(turns !== undefined && { turns }),
-    });
+    clearTimeout(this.readyTimer);
+    this.snapshot = IDLE;
+    // The result goes out before the news that the clock stopped, so that a finished solve can be told from a cancelled one.
+    if (Number.isFinite(ms) && ms > 0) {
+      this.options.onFinish({
+        ms, source, penalty, ...(inspection !== undefined && { inspection }), ...(turns !== undefined && { turns }),
+      });
+    }
+    this.listeners.forEach((listener) => listener());
   }
 
   private set(next: Snapshot) {

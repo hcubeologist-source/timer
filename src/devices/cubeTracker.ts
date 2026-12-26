@@ -15,15 +15,17 @@ import {
   turn,
   turnName,
   turnsBetween,
+  type MissedTurn,
   type Step,
 } from './cubeState';
-import { writeTurns } from '../core/recording';
+import { writeTurns, type Turn } from '../core/recording';
 
 /**
  * free: connected, but the current event has no scramble the cube can follow
  * unsolved: the cube is neither solved nor part-way through the scramble
+ * unfinished: a timer stopped the clock, but the cube is not solved
  */
-export type CubeStage = 'free' | 'unsolved' | 'scrambling' | 'scrambled' | 'solving';
+export type CubeStage = 'free' | 'unsolved' | 'scrambling' | 'scrambled' | 'solving' | 'unfinished';
 
 /** `done` counts the scramble moves already made. */
 export interface CubeStatus extends Step {
@@ -31,6 +33,17 @@ export interface CubeStatus extends Step {
   solved: boolean;
   /** Turns that would undo a mistake in the scramble. */
   undo: string[];
+  /** For an unfinished solve: whether one turn would have solved it, which is a +2. */
+  isOneTurnShort: boolean;
+}
+
+/** What a cube recorded of a solve that a timer timed. */
+export interface Recording {
+  turns: string;
+  /** From the start of the clock to the first turn, in milliseconds. */
+  pickup: number;
+  /** The colours at the end, if it was not solved. */
+  end?: string;
 }
 
 export type CubeChange = { type: 'turn'; move: string } | { type: 'sync' };
@@ -51,6 +64,14 @@ interface Handlers {
   onClaim: (claim: string | null) => void;
   /** The cube missed this many turns of the solve, which have been put back in. */
   onRepaired: (turns: number) => void;
+}
+
+/** What became of a solve that a timer stopped. */
+export interface Outcome {
+  /** The cube is solved. The recording is missing if some of its turns are. */
+  onSolved: (recording: Recording | null) => void;
+  /** It is not. One turn short is a +2, and more is a DNF. */
+  onUnsolved: (isOneTurnShort: boolean, recording: Recording | null) => void;
 }
 
 type Move = Pick<
@@ -106,6 +127,25 @@ export function turnTimes(moves: readonly Move[]): number[] {
   return Number.isFinite(end) && Math.abs(end - measured) <= 250 + measured * 0.05 ? byCube : byComputer;
 }
 
+/** Messages from the timer and the cube can overtake each other. No hand is on the cube this shortly before the clock starts. */
+const EARLY_MS = 300;
+/** A turn heard longer after the clock stopped than this was made after it. */
+const LATE_MS = 600;
+/** The turns can seem to take a little longer than the whole solve did, since two radios are never exactly as fast. */
+const OVERLAP_MS = 300;
+
+/** Places the turns within the time of the timer. Null when they cannot belong together. */
+function fitInto(ms: number, startedAt: number, turns: Turn[], heardAt: readonly (number | null)[]): Recording | null {
+  const length = turns.at(-1)!.at;
+  if (length > ms + OVERLAP_MS) return null;
+  // Every turn heard says when the first one was, give or take its delay. The middle one is the best guess.
+  const guesses = heardAt.flatMap((at, i) => (at === null ? [] : [at - turns[i].at])).sort((a, b) => a - b);
+  const first = guesses[guesses.length >> 1] ?? startedAt;
+  const fitted = length > ms ? turns.map((turn) => ({ ...turn, at: (turn.at * ms) / length })) : turns;
+  const room = ms - fitted.at(-1)!.at;
+  return { turns: writeTurns(fitted), pickup: Math.floor(Math.max(0, Math.min(room, first - startedAt))) };
+}
+
 export const solveDuration = (moves: readonly Move[]): number => turnTimes(moves).at(-1) ?? 0;
 
 /** A turn nobody heard, but that must have been made. */
@@ -152,8 +192,25 @@ export class CubeTracker {
   private lostReady = false;
   /** The user said the cube is solved and has not turned it since. */
   private toldSolved = false;
+  /** Whether a timer starts and stops the clock. Then the cube only records what happens in between. */
+  private isTimed = false;
+  /** Blindfolded, a cube that is not solved in the end usually really is not. */
+  private isBlind = false;
+  private timerStartedAt = 0;
+  private stopped: { ms: number; startedAt: number; at: number; outcome: Outcome } | null = null;
+  /** The latest turns before the clock started, with the cube as it was before each. */
+  private lately: { move: Move; before: CubieCube }[] = [];
 
   constructor(private readonly handlers: Handlers) {}
+
+  /** A solve is being recorded, or one that a timer stopped is still waiting for its last turns. */
+  get isOpen() {
+    return this.stage === 'solving' || this.stage === 'unfinished';
+  }
+
+  get isStopped() {
+    return this.stopped !== null;
+  }
 
   get cube(): CubieCube {
     return this.correction ? combine(this.correction, this.reported) : this.reported;
@@ -169,7 +226,55 @@ export class CubeTracker {
       solved: this.facelets === SOLVED_FACELET,
       ...this.step,
       undo: (this.astray ?? []).map(([face, amount]) => turnName(face, 4 - amount)).reverse(),
+      isOneTurnShort: this.stage === 'unfinished' && this.isOneTurnShort(),
     };
+  }
+
+  private isOneTurnShort() {
+    const { cube } = this;
+    return [0, 1, 2, 3, 4, 5].some((face) => [1, 2, 3].some((amount) => turn(cube, face, amount).toFaceCube() === SOLVED_FACELET));
+  }
+
+  /** Says who starts and stops the clock. */
+  timeBy(who: 'cube' | 'timer', isBlind = false) {
+    if (this.isTimed !== (who === 'timer') && this.isOpen) this.reset();
+    this.isTimed = who === 'timer';
+    this.isBlind = isBlind;
+    this.lately = [];
+  }
+
+  /** The timer started, so the turns from now on are a solve. */
+  begin(time: number) {
+    if (!this.isTimed || this.stage === 'solving') return;
+    const early = this.lately.filter(({ move }) => move.localTimestamp !== null && move.localTimestamp > time - EARLY_MS);
+    const began = early[0]?.before ?? this.cube;
+    if (began.toFaceCube() === SOLVED_FACELET) return; // solved with another cube
+    this.began = began;
+    this.moves = early.map(({ move }) => move);
+    this.interrupted = this.unheard = this.lostReady = false;
+    this.stopped = null;
+    this.timerStartedAt = time;
+    this.moveTo('solving');
+  }
+
+  /**
+   * The timer stopped at `at` with a time of `ms`. The cube is usually solved by then, but its last turns can
+   * still be on their way.
+   */
+  stop(ms: number, at: number, outcome: Outcome) {
+    if (!this.isTimed || this.stage !== 'solving') return;
+    // Both messages of the timer say when it started, and neither can come too early.
+    this.stopped = { ms, at, startedAt: Math.min(this.timerStartedAt, at - ms), outcome };
+    this.finishIfSolved();
+  }
+
+  /** Nothing more is on its way for a solve that the timer stopped, so the cube really was not solved. */
+  giveUp() {
+    if (!this.stopped || this.stage !== 'solving') return;
+    // Without a turn, or out of reach, it cannot tell: another cube may have been solved.
+    if (this.moves.length === 0 || this.unheard) return this.reset();
+    this.moveTo('unfinished');
+    this.stopped.outcome.onUnsolved(this.isOneTurnShort(), this.recordTimed(this.stopped, this.facelets));
   }
 
   /** Begins with a fresh connection. `solvedAs` is what this cube reported when it was last solved. */
@@ -180,6 +285,8 @@ export class CubeTracker {
     const claim = solvedAs ? fromFacelets(solvedAs) : null;
     this.correction = claim ? invert(claim) : null;
     this.toldSolved = false;
+    this.stopped = null;
+    this.lately = [];
     this.stage = 'free';
     this.locate();
     this.handlers.onCube({ type: 'sync' });
@@ -191,8 +298,8 @@ export class CubeTracker {
    */
   resume() {
     this.serial = undefined;
-    if (this.stage === 'solving') this.interrupted = this.unheard = true;
-    this.lostReady = this.stage === 'scrambled';
+    if (this.isOpen) this.interrupted = this.unheard = true;
+    this.lostReady = this.stage === 'scrambled' && !this.isTimed;
   }
 
   /** Null when the current event is not one a smart cube can follow. */
@@ -206,12 +313,12 @@ export class CubeTracker {
         // Blindfolded scrambles end in wide turns, which a cube cannot report. It is shown but not followed.
       }
     }
-    if (this.stage !== 'solving') this.locate();
+    if (!this.isOpen) this.locate();
   }
 
   /** For a cube scrambled some other way: the next turn starts the clock. */
   arm() {
-    if (this.stage === 'solving' || this.stage === 'scrambled' || this.status.solved) return;
+    if (this.isOpen || this.stage === 'scrambled' || this.status.solved) return;
     this.moveTo('scrambled');
     this.handlers.onScrambled();
   }
@@ -222,10 +329,24 @@ export class CubeTracker {
    */
   markSolved() {
     this.toldSolved = true;
+    // The turns it missed are worth finding, or there would be nothing to play back.
+    const missed = this.stopped && !this.unheard ? this.lastTurns() ?? this.findMissed(2) : null;
+    if (missed) return this.putBack(missed);
     this.correct();
     this.handlers.onCube({ type: 'sync' });
-    if (this.stage === 'solving') this.finish();
+    if (this.isOpen) this.finish();
     else this.locate();
+  }
+
+  /** The turns that are left to a solved cube, if there are only a few. */
+  private lastTurns(): MissedTurn[] | null {
+    const left = turnsBetween(this.cube, new CubieCube());
+    return left && left.length > 0 ? left.map(([face, amount]) => ({ after: this.moves.length, face, amount })) : null;
+  }
+
+  private findMissed(most: 1 | 2): MissedTurn[] | null {
+    const made = this.moves.map(({ face, direction }): [number, number] => [face, direction === 0 ? 1 : 3]);
+    return missedTurns(this.began, made, most);
   }
 
   /**
@@ -233,15 +354,21 @@ export class CubeTracker {
    * would be solved had it not missed `most` turns or fewer, it did miss them, and the solve is over.
    */
   repair(most: 1 | 2) {
-    if (this.stage !== 'solving' || this.unheard) return;
-    const made = this.moves.map(({ face, direction }): [number, number] => [face, direction === 0 ? 1 : 3]);
-    const missed = missedTurns(this.began, made, most);
-    if (!missed) return;
+    if (!this.isOpen || this.unheard) return;
+    // A timer says itself when the solve is over.
+    if (this.isTimed && (!this.stopped || this.isBlind)) return;
+    const missed = this.findMissed(most);
+    if (missed) this.putBack(missed);
+  }
+
+  /** Adds the turns the cube missed to the recording, which completes it. */
+  private putBack(missed: readonly MissedTurn[]) {
     const back = missed.flatMap(({ after, face, amount }) => {
       const move: Move = { ...ghost(face, amount === 3 ? 3 : 1), serial: undefined };
       return amount === 2 ? [{ after, move }, { after, move }] : [{ after, move }];
     });
-    this.moves = this.moves.flatMap((move, i) => [...back.filter(({ after }) => after === i).map((b) => b.move), move]);
+    const between = (after: number) => back.filter((b) => b.after === after).map((b) => b.move);
+    this.moves = [...this.moves.flatMap((move, i) => [...between(i), move]), ...between(this.moves.length)];
     this.correct();
     this.handlers.onCube({ type: 'sync' });
     this.finish();
@@ -257,9 +384,13 @@ export class CubeTracker {
 
   /** Gives up on the current solve. */
   reset() {
+    // Still scrambled as before a timer started, which is no news.
+    const isUntouched = this.isTimed && this.isOpen && this.moves.length === 0;
     this.moves = [];
+    this.lately = [];
+    this.stopped = null;
     this.interrupted = this.unheard = false;
-    this.stage = 'free';
+    this.stage = isUntouched ? 'scrambled' : 'free';
     this.locate();
   }
 
@@ -269,11 +400,16 @@ export class CubeTracker {
   }
 
   private onMove(event: SmartCubeMoveEvent & { timestamp: number; foundAt?: number }) {
+    // The cube was not solved in time, and is now being turned for something else.
+    if (this.stopped && event.localTimestamp !== null && event.localTimestamp > this.stopped.at + LATE_MS) {
+      this.giveUp();
+      this.reset();
+    }
     const amount = event.direction === 0 ? 1 : 3;
     const before = this.cube;
     // A turn recovered late may already be part of a position the cube reported since.
     if (event.serial !== undefined && this.serial !== undefined && !isNewer(event.serial, this.serial)) {
-      if (this.stage !== 'solving') return;
+      if (!this.isOpen) return;
       const known = this.moves.findIndex((move) => move.serial === event.serial);
       if (known < 0) this.moves.push(event);
       else if (this.moves[known].cubeTimestamp === null) this.moves[known] = event;
@@ -285,16 +421,17 @@ export class CubeTracker {
     this.handlers.onCube({ type: 'turn', move: event.move });
     this.trustIfSolved();
 
-    if (this.stage === 'solving') {
+    if (this.isOpen) {
       this.unheard = false;
       this.moves.push(event);
-    } else if (this.stage === 'scrambled') {
+    } else if (this.stage === 'scrambled' && !this.isTimed) {
       this.moves = [event];
       this.began = before;
       this.lostReady = false;
       this.moveTo('solving');
       this.handlers.onStart(event.localTimestamp ?? event.timestamp);
     } else {
+      if (this.isTimed) this.lately = [...this.lately.slice(-5), { move: event, before }];
       this.locate([event.face, amount]);
     }
     this.finishIfSolved();
@@ -323,7 +460,7 @@ export class CubeTracker {
     const isUnbroken = !lostReady && !this.unheard && !this.toldSolved;
     const made = latest !== undefined && serial !== undefined ? (serial - latest) & 0xff : undefined;
     // A cube that does not number its turns is only sure to have made these during a solve.
-    const lost = isUnbroken && (made !== undefined || this.stage === 'solving') ? turnsBetween(this.reported, claim) : null;
+    const lost = isUnbroken && (made !== undefined || this.isOpen) ? turnsBetween(this.reported, claim) : null;
     if (lost && (made === undefined || lost.length === made)) {
       lost.forEach(([face, amount], i) =>
         this.onMove({
@@ -343,7 +480,7 @@ export class CubeTracker {
   /** The cube turned out to be somewhere else than thought. */
   private changed() {
     this.handlers.onCube({ type: 'sync' });
-    if (this.stage === 'solving') this.finishIfSolved();
+    if (this.isOpen) this.finishIfSolved();
     else this.locate();
   }
 
@@ -386,18 +523,38 @@ export class CubeTracker {
   }
 
   private finishIfSolved() {
-    if (this.stage === 'solving' && this.facelets === SOLVED_FACELET) this.finish();
+    const isOver = this.isTimed ? this.stopped !== null : this.stage === 'solving';
+    if (this.isOpen && isOver && this.facelets === SOLVED_FACELET) this.finish();
   }
 
-  private finish() {
-    const { interrupted, unheard, moves, began } = this;
+  /** The turns so far with their times, and the cube they lead to. */
+  private record() {
+    const { interrupted, moves, began } = this;
     const times = turnTimes(interrupted ? moves.map((move) => ({ ...move, cubeTimestamp: null })) : moves);
     const turns = moves.map((move, i) => ({ face: move.face, amount: move.direction === 0 ? 1 as const : -1 as const, at: times[i] }));
     const end = turns.reduce((cube, { face, amount }) => turn(cube, face, amount === 1 ? 1 : 3), began);
-    const isWhole = end.toFaceCube() === SOLVED_FACELET;
+    return { turns, end: end.toFaceCube() };
+  }
+
+  /** The recording of a solve that a timer timed. Null when some of its turns are missing. */
+  private recordTimed({ ms, startedAt }: { ms: number; startedAt: number }, wanted: string): Recording | null {
+    const { turns, end } = this.record();
+    if (turns.length === 0 || end !== wanted) return null;
+    const recording = fitInto(ms, startedAt, turns, this.moves.map((move) => move.localTimestamp));
+    return recording && end !== SOLVED_FACELET ? { ...recording, end } : recording;
+  }
+
+  private finish() {
+    const { unheard, stopped } = this;
+    if (stopped) {
+      const recording = this.recordTimed(stopped, SOLVED_FACELET);
+      this.reset();
+      return stopped.outcome.onSolved(recording);
+    }
+    const { turns, end } = this.record();
     this.reset();
     if (unheard) this.handlers.onSolvedUnseen();
-    else this.handlers.onSolved(times.at(-1) ?? 0, isWhole ? writeTurns(turns) : undefined);
+    else this.handlers.onSolved(turns.at(-1)?.at ?? 0, end === SOLVED_FACELET ? writeTurns(turns) : undefined);
   }
 
   private moveTo(stage: CubeStage) {

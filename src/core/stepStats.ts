@@ -1,4 +1,4 @@
-import { METHODS, PARTS, splitsOf, type Method, type Splits, type Step } from './steps';
+import { METHODS, PARTS, splitsOf, type Hands, type Method, type Splits, type Step } from './steps';
 import type { Solve } from './types';
 
 export interface SplitSolve {
@@ -31,6 +31,8 @@ export interface Averages {
   steps: StepAverage[];
   parts: StepAverage[];
   ms: number;
+  /** Over the solves that a timer timed. */
+  hands: Hands | null;
   turns: number;
   pause: number;
 }
@@ -64,7 +66,9 @@ export function averageSteps(split: readonly SplitSolve[]): Averages {
     average(split.map(({ splits }) => ({ ...splits.steps[i], ms: splits.steps[i].to - splits.steps[i].from }))),
   );
   const parts = partsOf(split[0].splits).map((_, i) => average(split.map(({ splits }) => partsOf(splits)[i])));
-  return { steps, parts, ...add(steps.map((step) => ({ ...step, from: 0, to: step.ms }))) };
+  const timed = split.flatMap(({ splits: { hands } }) => hands ?? []);
+  const hands = timed.length > 0 ? { pickup: mean(timed.map(({ pickup }) => pickup)), drop: mean(timed.map(({ drop }) => drop)) } : null;
+  return { steps, parts, hands, ...add(steps.map((step) => ({ ...step, from: 0, to: step.ms }))) };
 }
 
 export interface CaseAverage {
@@ -92,10 +96,10 @@ export function averageCases(split: readonly SplitSolve[]): CaseAverage[] {
 }
 
 /** An average drawn like a solve: its steps one after another. */
-export function asSplits(method: Method, { steps, ms, turns }: Averages): Splits {
+export function asSplits(method: Method, { steps, ms, turns, hands }: Averages): Splits {
   let from = 0;
   return {
-    method, ms, turns, bottom: 3,
+    method, ms, turns, hands, bottom: 3,
     steps: steps.map((step) => ({ ...step, from, to: (from += step.ms), start: 0, end: 0 })),
   };
 }

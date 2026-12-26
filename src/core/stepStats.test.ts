@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { applyTurn, SOLVED } from './cube3';
-import { movesOf, positions, writeTurns } from './recording';
+import { applyTurn, faceTurn, SOLVED } from './cube3';
+import { movesOf, positions, readTurns, writeTurns } from './recording';
 import { Timeline } from './replay';
 import { isSolved, simulateSolve } from './simulatedSolve';
-import { averageCases, averageSteps, partsOf, splitAll } from './stepStats';
+import { asSplits, averageCases, averageSteps, partsOf, splitAll } from './stepStats';
+import { handsOf, replayOf, wholeOf } from './steps';
 import type { Solve } from './types';
 
 const F2L = ["D R2 F' L D' F", "U R U' R'", "U' L' U L", "U R' U' R", "U' L U L'"];
@@ -28,6 +29,31 @@ describe('step averages', () => {
     expect(parts.reduce((sum, part) => sum + part.ms, 0)).toBeCloseTo(ms);
     expect(steps[5].pause).toBe(750);
     expect(steps[5].best).toBe(split[0].splits.steps[5].to - split[0].splits.steps[5].from);
+  });
+  it('count picking the cube up and putting it down, for solves with a timer', () => {
+    const timed = ([pickup, drop]: [number, number], turned = solves[0]) => ({ ...turned, id: crypto.randomUUID(), pickup, ms: turned.ms + pickup + drop });
+    const { method, solves: split } = splitAll([timed([400, 200]), timed([600, 300]), solves[0]], null)!;
+    expect(split.map(({ splits }) => splits.hands)).toEqual([{ pickup: 400, drop: 200 }, { pickup: 600, drop: 300 }, null]);
+    expect(wholeOf(split[0].splits)).toBe(solves[0].ms + 600);
+    const usual = averageSteps(split);
+    expect(usual.hands).toEqual({ pickup: 500, drop: 250 });
+    expect(wholeOf(asSplits(method, usual))).toBeCloseTo(solves[0].ms + 750);
+    expect(averageSteps([split[2]]).hands).toBeNull();
+    expect(handsOf({ ...timed([400, 200]), ms: 1000 })).toBeNull(); // a time that was changed by hand
+  });
+  it('leave out a solve that ended unsolved, which can still be played back', () => {
+    const turns = readTurns(solves[0].turns!)!;
+    const cubes = positions(turns);
+    const short = {
+      ...solves[0], id: 'short', ms: solves[0].ms + 500, penalty: 2000, pickup: 300,
+      turns: writeTurns(turns.slice(0, -1)), end: Array.from(cubes.at(-2)!, (colour) => 'URFDLB'[colour]).join(''),
+    } as const;
+    expect(splitAll([short], null)).toBeNull();
+    expect(handsOf(short)!.pickup).toBe(300);
+    const { end } = replayOf(short, null)!;
+    expect(isSolved(end)).toBe(false);
+    expect([0, 1, 2, 3, 4, 5].some((face) => ([1, -1] as const).some((amount) => isSolved(applyTurn(end, faceTurn(face, amount)))))).toBe(true);
+    expect(isSolved(replayOf(solves[0], null)!.end)).toBe(true);
   });
   it('leave out solves without a recording, DNFs and other methods', () => {
     const roux = solve(["F' D L U2 L' B", "r U R' U2 M U' R U' r'", "R U R' U' R' F R2 U' R' U' R U R' F'", "U M' U M U' M' U2 M U2 M2 U"]);

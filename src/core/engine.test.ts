@@ -95,6 +95,34 @@ describe('devices', () => {
   });
 });
 
+describe('when a device does the timing', () => {
+  let device: TimerEngine;
+  beforeEach(() => {
+    device = new TimerEngine({ inspection: () => inspection, isTimedByDevice: () => true, onFinish: (r) => results.push(r) });
+  });
+  it('a press starts nothing', () => {
+    device.contact(0, 'keyboard');
+    device.release(1000, 'keyboard');
+    expect(device.getSnapshot().phase).toBe('idle');
+  });
+  it('a press starts inspection and the next one ends it', () => {
+    inspection = true;
+    const press = (at: number) => (device.contact(at, 'keyboard'), device.release(at + 100, 'keyboard'), device.getSnapshot().phase);
+    expect([press(0), press(2000), press(4000)]).toEqual(['inspecting', 'idle', 'inspecting']);
+    device.start(9000, 'gan-timer');
+    device.deviceFinish(8000, 'gan-timer');
+    expect(results).toEqual([{ ms: 8000, source: 'gan-timer', penalty: 0, inspection: 5000 }]);
+  });
+  it('tells of the result before the clock is seen to stop', () => {
+    const order: string[] = [];
+    const engine = new TimerEngine({ onFinish: () => order.push('result') });
+    engine.start(0, 'gan-timer');
+    engine.subscribe(() => order.push(engine.getSnapshot().phase));
+    engine.deviceFinish(8000, 'gan-timer');
+    expect(order).toEqual(['result', 'idle']);
+  });
+});
+
 describe('inspection', () => {
   beforeEach(() => (inspection = true));
   const solveAfter = (elapsed: number) => {

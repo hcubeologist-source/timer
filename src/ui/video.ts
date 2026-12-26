@@ -12,6 +12,8 @@ export interface Film {
   moves: readonly Move[];
   splits: Splits | null;
   ms: number;
+  /** How long the clock runs before the first turn. */
+  pickup: number;
   /** The result as shown on the page, penalty included. */
   result: string;
   title: string;
@@ -31,13 +33,13 @@ const font = (size: number, weight = 600) => `${weight} ${size}px 'Archivo Varia
 /** One frame of the video, `time` milliseconds into the solve. */
 export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: number) {
   const { width, height } = ctx.canvas;
-  const { timeline, moves, splits, ms } = film;
+  const { timeline, moves, splits, ms, pickup } = film;
   const tall = height > width;
   const shown = Math.max(0, Math.min(ms, time));
   const margin = 72;
   ctx.fillStyle = BACKGROUND;
   ctx.fillRect(0, 0, width, height);
-  drawCube(ctx, timeline.at(time), FRONT_VIEW, width / 2, tall ? height * 0.36 : height * 0.37, tall ? 860 : 640);
+  drawCube(ctx, timeline.at(time - pickup), FRONT_VIEW, width / 2, tall ? height * 0.36 : height * 0.37, tall ? 860 : 640);
 
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -52,7 +54,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: numbe
   ctx.fillText(time >= ms ? film.result : formatMs(shown), tall ? width / 2 : margin - 6, base);
 
   // The latest moves, newest at the right and brightest.
-  const done = timeline.movesDone(time);
+  const done = timeline.movesDone(time - pickup);
   const words = writeMoves(moves.slice(0, done)).slice(-7).map(({ text }) => text);
   ctx.font = font(tall ? 54 : 44, 560);
   ctx.textAlign = 'right';
@@ -68,7 +70,14 @@ export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: numbe
 
   if (!splits) return;
   const [left, top, wide, thick] = [margin, tall ? base + 190 : height - 172, width - 2 * margin, 30];
-  splits.steps.forEach(({ from, to, part, pause }) => {
+  ctx.fillStyle = MUTED;
+  ctx.globalAlpha = 0.22;
+  const first = (pickup / ms) * wide;
+  const last = ((pickup + splits.ms) / ms) * wide;
+  if (first > 4) ctx.fillRect(left, top, first - 4, thick);
+  if (wide - last > 1) ctx.fillRect(left + last, top, wide - last, thick);
+  const steps = splits.steps.map((step) => ({ ...step, from: pickup + step.from, to: pickup + step.to }));
+  steps.forEach(({ from, to, part, pause }) => {
     const until = Math.min(to, shown);
     const at = (t: number) => left + (t / ms) * wide;
     ctx.fillStyle = PART_COLOURS[part];
@@ -83,8 +92,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: numbe
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
   let free = left;
-  for (const part of new Set(splits.steps.map((step) => step.part))) {
-    const own = splits.steps.filter((step) => step.part === part);
+  for (const part of new Set(steps.map((step) => step.part))) {
+    const own = steps.filter((step) => step.part === part);
     const [from, to] = [own[0].from, own.at(-1)!.to];
     if (shown < from || to === from) continue;
     const start = Math.max(free, left + (from / ms) * wide);

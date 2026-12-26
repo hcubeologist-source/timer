@@ -29,11 +29,11 @@ export function readTurns(text: string): Turn[] | null {
   return turns.length > 0 ? turns : null;
 }
 
-/** The cube before the first turn and after each one. The solve ends solved, so the turns alone say how it began. */
-export function positions(turns: readonly Turn[]): Stickers[] {
+/** The cube before the first turn and after each one, worked out from how it was in the end. */
+export function positions(turns: readonly Turn[], end: Stickers = SOLVED): Stickers[] {
   const start = turns.reduceRight(
     (cube, { face, amount }) => applyTurn(cube, faceTurn(face, amount === 1 ? -1 : 1)),
-    SOLVED,
+    end,
   );
   const all = [start];
   for (const { face, amount } of turns) all.push(applyTurn(all.at(-1)!, faceTurn(face, amount)));
