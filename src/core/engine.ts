@@ -28,6 +28,8 @@ interface Options {
   inspection?: () => boolean;
   /** Whether a device starts and stops the clock. Then a press only starts inspection, or ends it. */
   isTimedByDevice?: () => boolean;
+  /** Nothing is timed for now, whatever keys and devices say. */
+  isOff?: () => boolean;
   onFinish: (result: Finished) => void;
 }
 
@@ -69,6 +71,7 @@ export class TimerEngine {
 
   /** Hands or keys went down. Starts inspection or the hold, or stops a running solve. */
   contact(time: number, source: Source) {
+    if (this.options.isOff?.()) return;
     const { phase, owner, startedAt } = this.snapshot;
     if (phase === 'running') {
       if (owner !== source || startedAt === null) return;
@@ -116,13 +119,14 @@ export class TimerEngine {
   }
 
   startInspection(time: number) {
-    if (this.snapshot.phase === 'idle') {
+    if (this.snapshot.phase === 'idle' && !this.options.isOff?.()) {
       this.set({ phase: 'inspecting', startedAt: null, inspectionAt: time, owner: null });
     }
   }
 
   /** A physical timer reported hands on, ready, or hands off again. Inspection carries on through all of them. */
   devicePhase(phase: 'idle' | 'holding' | 'ready', source: Source) {
+    if (this.options.isOff?.()) return;
     const { phase: current, owner } = this.snapshot;
     if (current === 'running' && owner !== source) return;
     if (phase === 'idle') this.rest();
@@ -134,6 +138,7 @@ export class TimerEngine {
    * device can join in, so a solve is never saved twice.
    */
   start(time: number, source: Source) {
+    if (this.options.isOff?.()) return;
     const { phase, owner, inspectionAt } = this.snapshot;
     if (phase === 'running' && (!isDevice(source) || (owner !== null && isDevice(owner)))) return;
     this.inspection = inspectionAt === null ? undefined : time - inspectionAt;
@@ -143,6 +148,7 @@ export class TimerEngine {
 
   /** A device finished with its own measured time. Counts even if its start was missed. */
   deviceFinish(ms: number, source: Source, turns?: string) {
+    if (this.options.isOff?.()) return;
     const { phase, owner } = this.snapshot;
     if (phase === 'running' && owner !== source && owner !== null && isDevice(owner)) return;
     if (phase !== 'running') {

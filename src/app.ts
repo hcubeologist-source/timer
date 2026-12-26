@@ -15,8 +15,8 @@ import { parseResult, type TypedResult } from './core/typed';
 import type { Penalty, Session, Solve, Where } from './core/types';
 import { Devices } from './devices/manager';
 
-export type View = 'timer' | 'solves' | 'stats' | 'settings';
-const VIEWS: readonly string[] = ['timer', 'solves', 'stats', 'settings'];
+export type View = 'timer' | 'coach' | 'solves' | 'stats' | 'settings';
+const VIEWS: readonly string[] = ['timer', 'coach', 'solves', 'stats', 'settings'];
 const viewInAddress = (): View => {
   const name = location.hash.slice(1);
   if (name === 'devices') return 'settings'; // where they used to be
@@ -97,6 +97,8 @@ export class App {
   /** Whether the timer went back to zero since the last solve. */
   private isTimerReset = false;
   private trailAt = -1;
+  /** Scrambles somebody has seen a solution to. */
+  private readonly coached = new Set<string>();
   private view: { from: Solve[]; id: string; result: SessionView } | null = null;
 
   constructor() {
@@ -124,6 +126,7 @@ export class App {
       holdMs: () => this.settings.holdMs,
       inspection: () => this.inspects,
       isTimedByDevice: () => MODES[this.mode].timer !== null,
+      isOff: () => this.isTeaching,
       onFinish: (result) => this.record(result),
     });
     this.devices = new Devices(this.engine, {
@@ -155,6 +158,12 @@ export class App {
   /** How the event on screen is timed, which is the chosen way wherever that is possible. */
   get mode(): Mode {
     return modeFor(this.settings.mode, this.state.get().event);
+  }
+
+  /** The coach is open, so turns and presses are not a solve. */
+  private get isTeaching() {
+    const { view, popOut } = this.state.get();
+    return view === 'coach' && !popOut?.document.hasFocus();
   }
 
   private get inspects() {
@@ -191,7 +200,8 @@ export class App {
 
   async start() {
     this.followMode();
-    addEventListener('hashchange', () => this.state.set({ view: viewInAddress() }));
+    addEventListener('hashchange', () => this.show(viewInAddress()));
+    this.devices.tracker.watchOnly(this.state.get().view === 'coach');
     try {
       const { solves, sessions } = await this.store.all();
       // A solve may already have finished while the saved ones were loading.
@@ -241,7 +251,13 @@ export class App {
   go(view: View) {
     this.engine.cancel();
     location.hash = view === 'timer' ? '' : view;
+    this.show(view);
+  }
+
+  private show(view: View) {
+    if (view === 'coach') this.engine.cancel();
     this.state.set({ view });
+    this.devices.tracker.watchOnly(view === 'coach');
   }
 
   open(dialog: Dialog | null) {
@@ -366,6 +382,25 @@ export class App {
     this.showScramble(this.trail.length - 1);
   }
 
+  /** Opens the coach, on an earlier scramble if one is given. That scramble can then be solved again too. */
+  coach(solve?: Solve) {
+    if (solve) {
+      this.setEvent(solve.event);
+      if (solve.scramble !== this.state.get().scramble) {
+        this.trail = [...this.trail.slice(0, this.trailAt + 1), solve.scramble, ...this.trail.slice(this.trailAt + 1)].slice(-100);
+        this.showScramble(this.trail.indexOf(solve.scramble, Math.min(this.trailAt, this.trail.length - 1)));
+      }
+      this.state.set({ dialog: null });
+    }
+    this.go('coach');
+  }
+
+  /** The solution to the scramble on screen was shown, so a solve of it is not like the others. */
+  sawSolution() {
+    const { scramble } = this.state.get();
+    if (scramble) this.coached.add(scramble);
+  }
+
   previousScramble() {
     if (!this.state.get().hasPrevious) return;
     if (this.engine.getSnapshot().phase === 'inspecting') this.engine.cancel();
@@ -440,12 +475,14 @@ export class App {
 
   private add(result: TypedResult & Pick<Solve, 'source' | 'where' | 'inspection' | 'turns'>): Solve {
     const { event, sessionId, scramble, solves } = this.state.get();
+    const wasCoached = scramble !== null && this.coached.has(scramble);
     const solve: Solve = {
       id: crypto.randomUUID(),
       session: sessionId,
       event,
       scramble: scramble ?? '',
       at: Date.now(),
+      ...(wasCoached && { comment: 'With coach' }),
       ...result,
     };
     this.isTimerReset = false;
@@ -602,15 +639,23 @@ export class App {
       this.open({ type: 'shortcuts' });
       return true;
     }
-    if (view !== 'timer' && !popOut?.document.hasFocus()) return false;
+    if (event.key.toLowerCase() === 'c' && (view === 'timer' || view === 'coach')) {
+      this.go(view === 'coach' ? 'timer' : 'coach');
+      return true;
+    }
+    const isInPopOut = popOut?.document.hasFocus() === true;
+    if (view !== 'timer' && view !== 'coach' && !isInPopOut) return false;
     const last = this.session.solves.at(-1);
     const toggle = (penalty: Penalty) => {
       if (last) this.edit(last, { penalty: last.penalty === penalty ? 0 : penalty });
     };
-    const actions: Record<string, () => void> = {
+    const always: Record<string, () => void> = {
       n: () => this.nextScramble(),
       p: () => this.previousScramble(),
       e: () => this.open({ type: 'event' }),
+    };
+    const actions: Record<string, () => void> = view === 'coach' && !isInPopOut ? always : {
+      ...always,
       s: () => this.open({ type: 'session' }),
       2: () => toggle(2000),
       d: () => toggle('dnf'),

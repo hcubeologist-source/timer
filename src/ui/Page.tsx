@@ -9,6 +9,7 @@ import { Dialogs } from './Dialogs';
 import { EventIcon, Icon, type IconName } from './Icon';
 import { AddressDialog, ModePicker } from './Mode';
 import { canPopOut, openPopOut, PopOut } from './PopOut';
+import { CoachView } from './Coach';
 import { ConnectCube } from './ConnectCube';
 import { Scramble, ScrambleImage } from './Scramble';
 import { SettingsView } from './SettingsView';
@@ -24,6 +25,7 @@ import { LatestSteps, SlowCases } from './Steps';
 
 const VIEWS: [View, IconName, string][] = [
   ['timer', 'timer', 'Timer'],
+  ['coach', 'coach', 'Coach'],
   ['solves', 'list', 'Solves'],
   ['stats', 'stats', 'Stats'],
   ['settings', 'settings', 'Settings'],
@@ -53,6 +55,7 @@ export function Page({ app }: { app: App }) {
           </div>
         )}
         {view === 'timer' && <TimerView app={app} />}
+        {view === 'coach' && <CoachView app={app} />}
         {view === 'solves' && <SolveList app={app} />}
         {view === 'stats' && <StatsView app={app} />}
         {view === 'settings' && <SettingsView app={app} />}

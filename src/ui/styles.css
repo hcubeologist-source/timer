@@ -2186,6 +2186,395 @@ kbd {
   font-size: 0.9rem;
 }
 
+/* Coach */
+
+.coach-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 31vw, 500px);
+  height: 100%;
+}
+.lesson {
+  container: lesson / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.lesson .thinking {
+  margin: auto;
+  animation: late 0.2s 0.4s backwards;
+}
+@container lesson (max-width: 760px) {
+  .lesson .scramble {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lesson .scramble > :first-child {
+    grid-column: 1;
+  }
+  .lesson .scramble-tools {
+    grid-column: 2;
+    flex-direction: column;
+  }
+}
+.stage-cube {
+  flex: 1;
+  min-height: 170px;
+  display: grid;
+  place-items: center;
+}
+.lesson-cube {
+  min-height: 0;
+  max-height: 540px;
+}
+.hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 12px;
+}
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.swatch + .swatch {
+  margin-left: 6px;
+}
+.swatch i,
+.colours button i {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--sticker);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28);
+}
+/* As tall as its fullest, so nothing jumps while the moves go by. */
+.now {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 4px;
+  min-height: 186px;
+  padding: 10px 20px 6px;
+  text-align: center;
+}
+.now header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 12px;
+}
+.now h2 {
+  position: relative;
+  font-size: 1.12rem;
+  padding-left: 13px;
+}
+.now h2::before {
+  content: '';
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--part);
+}
+.now .row {
+  justify-content: center;
+}
+.now-moves {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-height: 74px;
+}
+.now-moves .moves {
+  --fit: 1.75rem;
+  max-height: none;
+  font-weight: 560;
+}
+.now-moves .move {
+  min-height: 0;
+  background: none;
+  font-weight: inherit;
+  line-height: 1.3;
+}
+.now-moves .move[data-state='next'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.now-moves .move[data-state='undo'] {
+  background: var(--bad);
+  color: var(--bg);
+}
+.described {
+  min-height: 1.45em;
+  color: var(--muted);
+}
+.go-back {
+  display: grid;
+  justify-items: center;
+}
+.reason {
+  max-width: 62ch;
+  text-wrap: balance;
+}
+.forget {
+  font-size: 0.9rem;
+}
+.cube-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line);
+}
+.cube-line .grow {
+  flex: 0 1 auto;
+}
+.cube-line .link {
+  font-weight: 460;
+}
+.lesson-player {
+  min-height: 54px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.lesson-player .spacer {
+  text-align: center;
+  color: var(--muted);
+}
+.solution {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden auto;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.solution > * {
+  flex: none;
+}
+.solution > * + * {
+  border-top: 1px solid var(--line);
+}
+.coach-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 18px;
+  padding: 14px 18px 12px;
+}
+.coach-setup > :is(label, .colours) {
+  display: grid;
+  gap: 4px;
+}
+.coach-setup > :is(label, .colours) > span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.colours > div {
+  display: flex;
+  gap: 2px;
+}
+.colours button {
+  width: 30px;
+  padding: 0;
+  background: none;
+}
+.colours button i {
+  width: 20px;
+  height: 20px;
+  opacity: 0.42;
+  transition: opacity 0.12s;
+}
+.colours button[aria-pressed='true'] {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.colours button[aria-pressed='true'] i {
+  opacity: 1;
+}
+.coach-setup details {
+  grid-column: 1 / -1;
+}
+.coach-setup summary .muted {
+  margin-left: 6px;
+}
+.coach-setup ul {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+}
+.coach-setup li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+.left-out {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.left-out p {
+  width: 100%;
+}
+.left-out button {
+  min-height: 30px;
+  font-size: 0.9rem;
+}
+.left-out .icon {
+  width: 13px;
+}
+.ways {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+.ways button {
+  position: relative;
+  display: grid;
+  grid-template: auto auto / auto minmax(0, 1fr);
+  align-items: baseline;
+  justify-content: start;
+  justify-items: start;
+  gap: 0 6px;
+  padding: 10px 6px 10px 18px;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.ways button + button {
+  border-left: 1px solid var(--line);
+}
+.ways span {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.ways b {
+  font-size: 1.4rem;
+  font-weight: 620;
+  line-height: 1.2;
+}
+.ways small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.ways button[aria-pressed='true'],
+[data-theme='contrast'] .ways button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+.ways button[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--accent);
+}
+.ways button[aria-pressed='true'] span {
+  color: var(--text);
+}
+.onward {
+  padding: 14px 18px;
+}
+.coach-facts {
+  justify-content: space-between;
+  padding: 10px 18px;
+}
+.coach-steps li {
+  position: relative;
+}
+.coach-steps li + li {
+  border-top: 1px solid var(--line);
+}
+.coach-steps button {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) 1.6em;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 7px 18px 7px 22px;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+.coach-steps button > :last-child {
+  text-align: right;
+}
+.coach-steps li::before {
+  content: '';
+  position: absolute;
+  inset: 8px auto 8px 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--part);
+}
+.coach-steps [data-now='true'],
+.coach-steps li[data-now='true'] button {
+  background: color-mix(in srgb, var(--part) 11%, transparent);
+}
+.step-name {
+  font-weight: 560;
+}
+.step-name small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.coach-steps .words span[data-state='next'] {
+  color: var(--text);
+}
+.coach-steps .words span[data-state='done'] {
+  opacity: 0.45;
+}
+.yours {
+  padding: 12px 18px 16px;
+}
+.yours .panel-head {
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+.yours .panel-head button {
+  margin-right: -10px;
+}
+.yours p {
+  margin-top: 8px;
+}
+.coach-view[data-thinking='true'] :is(.ways, .coach-facts, .coach-steps) {
+  opacity: 0.6;
+  transition: opacity 0.1s 0.25s;
+}
+.coach-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  height: 100%;
+}
+.small-timer .ask-coach {
+  display: none;
+}
+
 /* Pop-out */
 
 .pop-out {
@@ -2345,6 +2734,12 @@ kbd {
   }
 }
 @media (max-width: 1180px) {
+  .coach-view {
+    grid-template-columns: minmax(0, 1fr) minmax(330px, 38vw);
+  }
+  .coach-steps button {
+    grid-template-columns: 124px minmax(0, 1fr) 1.6em;
+  }
   .timer-view {
     grid-template-columns: minmax(0, 1fr) 300px;
   }
@@ -2535,6 +2930,14 @@ kbd {
 }
 /* A short phone keeps the cube, the time and its buttons. */
 @media (max-width: 760px) and (max-height: 720px) {
+  .coach-view .stage-cube {
+    height: 29dvh;
+    min-height: 150px;
+  }
+  .coach-view .now {
+    min-height: 164px;
+    padding-block: 6px 2px;
+  }
   .hero[data-with-cube='true'] {
     grid-template-rows: 112px minmax(130px, 1fr);
   }
@@ -2543,6 +2946,80 @@ kbd {
   }
 }
 @media (max-width: 760px) {
+  .coach-view {
+    display: block;
+    height: auto;
+  }
+  .lesson {
+    min-height: 100%;
+  }
+  .stage-cube {
+    height: 34dvh;
+    min-height: 180px;
+  }
+  .now {
+    min-height: 208px;
+    padding-inline: 12px;
+  }
+  .now-moves .moves {
+    --fit: 1.5rem;
+  }
+  .solution {
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .lesson-player {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex-wrap: nowrap;
+    padding: 6px 10px;
+  }
+  .lesson-player .toggle,
+  .lesson-player > .with-icon:last-child {
+    font-size: 0;
+    gap: 0;
+    min-width: 42px;
+    min-height: 42px;
+    padding: 0;
+  }
+  .lesson-player > .with-icon:last-child {
+    background: none;
+  }
+  .lesson .scramble-tools {
+    flex-direction: row;
+  }
+  .solve-bar .ask-coach {
+    display: none;
+  }
+  /* It is done, and the cube needs the room. */
+  .coach-view[data-follows='true'] .scramble {
+    display: none;
+  }
+  .cube-line {
+    flex-wrap: nowrap;
+    padding-inline: 10px;
+    font-size: 0.92rem;
+  }
+  .cube-line select {
+    width: 100%;
+    max-width: 180px;
+  }
+  .coach-setup {
+    padding-inline: 14px;
+  }
+  .coach-steps button {
+    grid-template-columns: 112px minmax(0, 1fr) 1.4em;
+    min-height: 44px;
+    padding-right: 14px;
+  }
+  .ways button {
+    padding-left: 12px;
+  }
+  .colours button {
+    min-height: 40px;
+  }
   .latest-steps {
     container-type: normal;
     height: auto;

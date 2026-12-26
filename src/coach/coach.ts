@@ -1,5 +1,5 @@
 import { solveCfop, type Search } from './cfop';
-import { fromColours } from './cube';
+import { fromColours, isRotation } from './cube';
 import { listsOf } from './lists';
 import type { Answer, Plan, Question } from './plan';
 import { nextSets, type SetId } from './sets';
@@ -10,6 +10,13 @@ const GLANCE = { crosses: 14, beam: 36 };
 const CLOSE = { crosses: 40, beam: 120 };
 /** Colours looked at closely, out of those somebody builds on. */
 const COLOURS_KEPT = 2;
+
+/** Somebody who has the cross and only has to turn the cube for the first pair has no cross to do. */
+function tidy(plan: Plan): Plan {
+  const [first, second, ...rest] = plan.steps;
+  if (!second || !first.moves.every(isRotation)) return plan;
+  return { ...plan, steps: [{ ...second, moves: [...first.moves, ...second.moves] }, ...rest] };
+}
 
 const movesOf = (plan: Plan) => `${plan.hold} ${plan.steps.map(({ moves }) => moves.join(' ')).join(' ')}`;
 const cheapest = (plans: (Plan | null)[]) =>
@@ -51,7 +58,7 @@ export function answer({ event, cube: colours, colours: bottoms, sets, unknown, 
       if (!plan || seen.has(movesOf(plan))) return false;
       seen.add(movesOf(plan));
       return true;
-    }),
+    }).map(tidy),
   };
 }
 

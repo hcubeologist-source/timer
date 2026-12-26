@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from '../app';
+import { isCoachEvent } from '../coach/sets';
 import { cubeNet, FACES } from '../core/cubeNet';
 import { eventInfo, type EventId } from '../core/events';
 import type { Step } from '../devices/cubeState';
@@ -7,8 +8,9 @@ import { IconButton } from './Controls';
 import { drawPuzzle } from './puzzlePicture';
 import { useAppState, useCopy, useCubeGuide } from './useApp';
 
-export function Scramble({ app }: { app: App }) {
-  const { event, scramble, scrambleFailed, hasPrevious, settings } = useAppState(app);
+/** `plain` leaves out where a smart cube is in it. */
+export function Scramble({ app, plain = false }: { app: App; plain?: boolean }) {
+  const { event, scramble, scrambleFailed, hasPrevious, settings, view } = useAppState(app);
   const guide = useCubeGuide(app);
   const [copied, copy] = useCopy();
   const box = useRef<HTMLElement>(null);
@@ -29,7 +31,7 @@ export function Scramble({ app }: { app: App }) {
         <div className="moves" aria-busy={scramble === null} tabIndex={-1}>
           {scramble === null ? (
             <p className="muted">Making the first scramble…</p>
-          ) : guide && guide.stage !== 'solving' ? (
+          ) : guide && !plain && guide.stage !== 'solving' ? (
             <GuidedMoves scramble={scramble} {...guide} />
           ) : (
             scramble.split('\n').map((line, i) => (
@@ -67,6 +69,7 @@ export function Scramble({ app }: { app: App }) {
           onClick={() => scramble && copy(scramble, box.current?.ownerDocument.defaultView ?? window)}
         />
         <IconButton icon="next" label="Next scramble" onClick={() => app.nextScramble()} />
+        {view === 'timer' && isCoachEvent(event) && <IconButton icon="coach" label="Coach" text className="ask-coach" onClick={() => app.coach()} />}
       </div>
     </section>
   );

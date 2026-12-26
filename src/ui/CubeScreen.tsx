@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { still, type Pose } from '../core/replay';
-import { SOLVED } from '../core/cube3';
-import { drawCube, FRONT_VIEW, type CubeAngle } from './cubeCanvas';
+import { SOLVED, type LayerTurn } from '../core/cube3';
+import { drawArrow, drawCube, FRONT_VIEW, type CubeAngle, type CubeSize } from './cubeCanvas';
 
 const RESET_MS = 380;
+/** Neither is the colour of a sticker, and the dark edge around them sets them apart from all of those. */
+const ARROW_COLOURS = { on: '#ffffff', back: '#ff3d8b' };
+
+/** Points out which layer to turn next. */
+export interface Arrow {
+  turn: LayerTurn;
+  isHalf: boolean;
+  /** On with the solution, or back after a wrong turn. */
+  tone: 'on' | 'back';
+  /** How much of it is drawn, from 0 to 1. */
+  grown: number;
+}
 
 /** A canvas that keeps showing one cube. Changing the pose or the angle draws it again. */
 export class CubeScreen {
@@ -12,8 +24,11 @@ export class CubeScreen {
   private canvas: HTMLCanvasElement | null = null;
   private observer: ResizeObserver | null = null;
   private frame = 0;
+  private arrow: Arrow | null = null;
   /** Kept, because asking the page on every frame would make it lay itself out again each time. */
   private size = { width: 0, height: 0 };
+
+  constructor(private cube: CubeSize = 3) {}
 
   attach = (canvas: HTMLCanvasElement | null) => {
     this.observer?.disconnect();
@@ -26,9 +41,14 @@ export class CubeScreen {
     this.observer.observe(canvas);
   };
 
-  show(pose: Pose) {
+  show(pose: Pose, arrow: Arrow | null = null) {
     this.pose = pose;
+    this.arrow = arrow;
     this.draw();
+  }
+
+  setCube(cube: CubeSize) {
+    this.cube = cube;
   }
 
   turn(dx: number, dy: number) {
@@ -65,7 +85,11 @@ export class CubeScreen {
     if (w === 0 || h === 0) return;
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
     else ctx.clearRect(0, 0, w, h);
-    drawCube(ctx, this.pose, this.angle, w / 2, h / 2, Math.min(w, h));
+    const size = Math.min(w, h);
+    drawCube(ctx, this.pose, this.angle, w / 2, h / 2, size, this.cube);
+    if (!this.arrow) return;
+    const { turn, isHalf, tone, grown } = this.arrow;
+    drawArrow(ctx, turn, isHalf, this.angle, w / 2, h / 2, size, ARROW_COLOURS[tone], grown, this.cube);
   }
 }
 

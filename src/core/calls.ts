@@ -31,7 +31,7 @@ function beep(count: number) {
   }
 }
 
-function speak(text: string) {
+export function speak(text: string) {
   const speech = window.speechSynthesis;
   if (!speech) return beep(1);
   speech.cancel();

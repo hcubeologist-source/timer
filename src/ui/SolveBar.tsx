@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { App } from '../app';
+import { isCoachEvent } from '../coach/sets';
 import { eventInfo } from '../core/events';
 import { DNF, formatChange, formatScore, formatShort } from '../core/score';
 import { averageName, nextAverageOf5, shareBeaten } from '../core/stats';
@@ -155,6 +156,9 @@ export function SolveBar({ app, compact = false }: { app: App; compact?: boolean
         <button className="primary with-icon" onClick={() => app.open({ type: 'solve', id: latest.id, play: true })}>
           <Icon name="play" /> Replay
         </button>
+      )}
+      {!compact && latest.scramble && isCoachEvent(latest.event) && (
+        <IconButton icon="coach" label="Go over this solve with the coach" className="ask-coach" onClick={() => app.coach(latest)} />
       )}
       {!compact && (
         <IconButton icon="note" label="Details and note" onClick={() => app.open({ type: 'solve', id: latest.id })} />

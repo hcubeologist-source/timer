@@ -198,6 +198,8 @@ export class CubeTracker {
   private toldSolved = false;
   /** Whether a timer starts and stops the clock. Then the cube only records what happens in between. */
   private isTimed = false;
+  /** Nobody times the solve: the coach is teaching. */
+  private isOnlyWatched = false;
   /** Blindfolded, a cube that is not solved in the end usually really is not. */
   private isBlind = false;
   private timerStartedAt = 0;
@@ -250,9 +252,18 @@ export class CubeTracker {
     this.lately = [];
   }
 
+  /** Goes on following the cube, but without a solve ever starting. */
+  watchOnly(on: boolean) {
+    if (on === this.isOnlyWatched) return;
+    this.isOnlyWatched = on;
+    this.turnedAt = null;
+    this.lately = [];
+    if (this.isOpen) this.reset();
+  }
+
   /** The timer started, so the turns from now on are a solve. */
   begin(time: number) {
-    if (!this.isTimed || this.stage === 'solving') return;
+    if (!this.isTimed || this.isOnlyWatched || this.stage === 'solving') return;
     this.began = this.cube;
     this.moves = [];
     this.takeFrom(time);
@@ -327,7 +338,7 @@ export class CubeTracker {
   resume() {
     this.serial = undefined;
     if (this.isOpen) this.interrupted = this.unheard = true;
-    this.lostReady = this.stage === 'scrambled' && !this.isTimed;
+    this.lostReady = this.stage === 'scrambled' && !this.isTimed && !this.isOnlyWatched;
   }
 
   /** Null when the current event is not one a smart cube can follow. */
@@ -456,7 +467,7 @@ export class CubeTracker {
     if (this.isOpen) {
       this.unheard = false;
       this.moves.push(event);
-    } else if (this.stage === 'scrambled' && !this.isTimed) {
+    } else if (this.stage === 'scrambled' && !this.isTimed && !this.isOnlyWatched) {
       this.moves = [event];
       this.began = before;
       this.lostReady = false;
@@ -473,7 +484,7 @@ export class CubeTracker {
 
   /** A turn that does not start the clock was made at `at`. */
   private noteTurn(at: number) {
-    if (this.isTimed && this.stage === 'scrambled') this.turnedAt ??= at;
+    if (this.isTimed && !this.isOnlyWatched && this.stage === 'scrambled') this.turnedAt ??= at;
   }
 
   /** Claiming to be exactly solved cannot happen by chance, so then the cube is right and the correction is not. */

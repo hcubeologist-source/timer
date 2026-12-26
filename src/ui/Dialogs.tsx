@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { App, Dialog } from '../app';
+import { isCoachEvent } from '../coach/sets';
 import { averageText, droppedSolves } from '../core/averageText';
 import { count } from '../core/count';
 import { EVENT_IDS, eventInfo, EVENTS, shortName, type EventId } from '../core/events';
@@ -289,6 +290,11 @@ function SolveDetails({ app, solve, play }: { app: App; solve: Solve; play: bool
         {!parsed && <span className="error">Try {typedHint(solve.event)}</span>}
       </label>
       <div className="row">
+        {solve.scramble && isCoachEvent(solve.event) && (
+          <button onClick={() => app.coach(solve)}>
+            <Icon name="coach" /> Coach
+          </button>
+        )}
         {solve.turns === undefined && (
           <button onClick={() => copy(`${formatSolve(solve)}   ${solve.scramble}`)}>
             {copied ? 'Copied' : 'Copy with scramble'}
@@ -393,6 +399,7 @@ const SHORTCUTS: [string, string][] = [
   ['D', 'DNF on the last solve'],
   ['Backspace', 'Delete the last solve'],
   ['Ctrl Z', 'Undo a delete or import'],
+  ['C', 'Coach for this scramble, and back'],
   ['E', 'Change event'],
   ['S', 'Change session'],
   ['?', 'Show this list'],
