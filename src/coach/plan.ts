@@ -66,7 +66,7 @@ export interface Spot {
 
 export interface PlanStep {
   /** `hold` is turning the whole puzzle before the first turn. */
-  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer' | 'tips' | 'v' | 'edge' | 'centre' | 'cross-edge' | 'edges' | 'parity';
+  id: 'hold' | 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer' | 'tips' | 'v' | 'edge' | 'centre' | 'cross-edge' | 'edges' | 'last-edges' | 'parity';
   /** Its place among the parts of a solve, for the colour. -1 for none of them. */
   part: number;
   name: string;

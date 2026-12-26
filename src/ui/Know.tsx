@@ -1,8 +1,8 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { App } from '../app';
 import { choices, choose, know } from '../coach/choices';
-import { caseId, casesOf, is4x4, isPyraminx, listsOf, type Case, type ListId } from '../coach/lists';
-import { boxOf, pictureOf } from '../coach/pictures';
+import { caseId, casesOf, is4x4, listsOf, type Case, type ListId } from '../coach/lists';
+import { isWide, pictureOf } from '../coach/pictures';
 import { basics, COACH_EVENTS, isCube3, OPTIONAL, SETS, type CoachEvent, type SetId } from '../coach/sets';
 import { COLOURS, parityName } from '../coach/words';
 import { count } from '../core/count';
@@ -229,12 +229,12 @@ export function Know({ event }: { event: CoachEvent }) {
 
 const shortName = (name: string, list: ListId) => is4x4(list) ? parityName(name) : name.replace(/^OLL \d+ - /, '').replace(/^(Ortega OLL|PBL|CLL|EG-1|EG-2|LEG-1|TCLL[+-]) \d+ - /, '').replace(/^(ZBLL|COLL|VLS|WV|SV) /, '').replace(/ Edges$/, '');
 
-export function CasePicture({ list, alg }: { list: ListId; alg: string }) {
-  const paths = useMemo(() => pictureOf(list, alg), [list, alg]);
+export function CasePicture({ list, name }: { list: ListId; name: string }) {
+  const { box, inside, stripe } = useMemo(() => pictureOf(list, name), [list, name]);
   return (
-    <svg className="case-picture" viewBox={boxOf(list)} aria-hidden="true">
-      {paths.map(([face, d, kind]) => <path key={`${kind} ${face}`} className={kind} data-face={face || undefined} d={d} />)}
-    </svg>
+    <span className="case-picture" data-stripe={stripe}>
+      <svg viewBox={box} aria-hidden="true" dangerouslySetInnerHTML={{ __html: inside }} />
+    </span>
   );
 }
 
@@ -257,8 +257,10 @@ function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
         <b>{SETS[set]}</b>
         <span className="muted" role="status">{mine} of {ids.length} known</span>
         <span className="spacer" />
-        <button disabled={mine === ids.length} onClick={() => know(ids, true)}>I know all</button>
-        <button disabled={mine === 0} onClick={() => know(ids, false)}>None</button>
+        <span className="cases-all">
+          <button disabled={mine === ids.length} onClick={() => know(ids, true)}>I know all</button>
+          <button disabled={mine === 0} onClick={() => know(ids, false)}>None</button>
+        </span>
       </div>
       <p className="muted">
         Press the cases you do not know. {isBasic ? 'The coach then gets there with others you do know, over and over if need be.' : 'The coach then does those in two looks.'}
@@ -272,12 +274,12 @@ function Cases({ set, onBack }: { set: SetId; onBack: () => void }) {
               <h3>{group.replace(/^(Step \d: |ZBLL )/, '').replace(' / ', ', ')}</h3>
               {groups.length > 1 && <button className="link" onClick={() => know(own, some)}>{some ? 'I know these' : 'None of these'}</button>}
             </header>
-            <div className="case-grid" data-size={isPyraminx(list) || is4x4(list) ? 'large' : undefined}>
+            <div className="case-grid" data-size={isWide(list) ? 'large' : undefined}>
               {cases.map(({ name, algs }) => {
                 const id = caseId(list, name);
                 return (
                   <button key={name} aria-pressed={!out.has(id)} title={algs[0]} onClick={() => know([id], out.has(id))}>
-                    <CasePicture list={list} alg={algs[0]} />
+                    <CasePicture list={list} name={name} />
                     <span>{list === 'skewb-intermediate' && !name.includes('Perm') ? algs[0] : shortName(name, list)}</span>
                   </button>
                 );

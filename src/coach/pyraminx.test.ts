@@ -128,7 +128,7 @@ test('turning the back or taking hold again costs more', () => {
 
 test('draws every case, and no two alike', () => {
   for (const list of ['pyraminx-last-layer', 'pyraminx-l3e', 'pyraminx-l4e'] as const) {
-    const drawn = casesOf(list).map(({ algs }) => JSON.stringify(pictureOf(list, algs[0]).toSorted()));
+    const drawn = casesOf(list).map(({ name }) => pictureOf(list, name).inside);
     expect(new Set(drawn).size).toBe(drawn.length);
   }
 });

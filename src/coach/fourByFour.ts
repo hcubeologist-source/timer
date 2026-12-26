@@ -134,8 +134,8 @@ function lastLayer(pairs: Line, own: ReadonlySet<SetId>, ask: (cube: Stickers, o
     finish(add(flat, { id: 'parity', part: 3, name: 'PLL parity', moves: [...split(turn), ...PLL_PARITY], facts: {} }, LOOK_PARITY + LOOK_SKIP))))!;
 }
 
-const PARTS: Record<ReduceStep['id'], number> = { centre: 4, 'cross-edge': 0, centres: 4, edges: 5 };
-const NAMES: Record<ReduceStep['id'], string> = { centre: 'Centre', 'cross-edge': 'Cross edge', centres: 'Centres', edges: 'Edges' };
+const PARTS: Record<ReduceStep['id'], number> = { centre: 4, 'cross-edge': 0, centres: 4, edges: 5, 'last-edges': 5 };
+const NAMES: Record<ReduceStep['id'], string> = { centre: 'Centre', 'cross-edge': 'Cross edge', centres: 'Centres', edges: 'Edges', 'last-edges': 'Last two edges' };
 const stepOf = ({ id, moves, colours }: ReduceStep, facts: Facts): PlanStep =>
   ({ id: id === 'centres' ? 'centre' : id, part: PARTS[id], name: NAMES[id], moves, pieces: colours, facts });
 

@@ -10,6 +10,7 @@ const WANTED = {
   'ortega-oll': 0, pbl: 0, cll: 0, 'eg-1': 0, 'eg-2': 0, 'leg-1': 0, 'tcll-plus': 0, 'tcll-minus': 0,
   'pyraminx-last-layer': 0, 'pyraminx-l4e': 0,
   '4x4-oll-parity': 0, '4x4-pll-parity': 0,
+  '5x5-last-two-edges': 1, '5x5-edge-parity': 2,
   'skewb-intermediate': 0, 'skewb-advanced': 0, 'skewb-ns': 0,
 };
 
@@ -36,9 +37,9 @@ const lines = Object.entries(WANTED).map(([id, extra]) => {
   if (!set) throw new Error(`The export has no set ${id}`);
   const cases = set.cases.map(({ name, group, main, alternatives }) => {
     let algs = [INSTEAD[id]?.[name] ?? main, ...alternatives.slice(0, extra)].map(id.startsWith('pyraminx') ? tidyPyraminx : id.startsWith('skewb') ? tidySkewb(id) : tidy);
-    // On a 3x3 a small letter is shorter. A 4x4 has turns of three layers too, so there it is written as the WCA does.
+    // On a 3x3 a small letter is shorter. A big cube has turns of three layers too, so there it is written as the WCA does.
     algs = algs.map((alg) =>
-      id.startsWith('skewb') ? alg : id.startsWith('4x4') ? alg.replace(/[urfdlb]/g, (layers) => `${layers.toUpperCase()}w`) : alg.replace(/([URFDLB])w/g, (_, face) => face.toLowerCase()));
+      id.startsWith('skewb') ? alg : /^[45]x/.test(id) ? alg.replace(/[urfdlb]/g, (layers) => `${layers.toUpperCase()}w`) : alg.replace(/([URFDLB])w/g, (_, face) => face.toLowerCase()));
     return JSON.stringify([name, group, ...(LAST_PAIR.includes(id) ? algs.map((alg) => alg.replace(/^y[2']? /, '')) : algs)]);
   });
   return `${JSON.stringify(id)}: [\n${cases.join(',\n')}\n]`;

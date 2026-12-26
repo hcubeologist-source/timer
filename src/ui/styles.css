@@ -2350,8 +2350,7 @@ kbd {
 .hold-card svg {
   width: 104px;
 }
-.hold-card path,
-.case-picture path {
+.hold-card path {
   fill: var(--sticker);
   stroke: #14171c;
   stroke-width: 2.4;
@@ -2746,21 +2745,26 @@ kbd {
 .cases header h3 {
   font-size: 1rem;
 }
+.cases-all {
+  display: flex;
+  gap: 8px;
+}
 .case-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
 }
 .case-grid button {
   flex-direction: column;
-  gap: 3px;
-  padding: 7px 2px 5px;
+  gap: 6px;
+  padding: 5px 5px 8px;
+  border-radius: 14px;
   background: none;
   font-size: 0.82rem;
   font-weight: 460;
   /* There can be hundreds of them, and only the ones in sight need drawing. */
   content-visibility: auto;
-  contain-intrinsic-size: 84px 96px;
+  contain-intrinsic-size: 104px 130px;
 }
 .case-grid button[aria-pressed='true'],
 [data-theme='contrast'] .case-grid button[aria-pressed='true'] {
@@ -2774,39 +2778,74 @@ kbd {
 .case-grid button[aria-pressed='false'] svg {
   opacity: 0.35;
 }
-.case-grid span {
+.case-name {
   overflow: hidden;
   max-width: 100%;
   text-overflow: ellipsis;
 }
+/* As on the algorithm pages: a dark panel with the colour of the group along its top. */
 .case-picture {
-  width: 62px;
+  --stripe: #ffd23f;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 13px 8px 9px;
+  border-radius: 10px;
+  background: #101114;
+  box-shadow: inset 0 4px 0 var(--stripe);
+}
+.case-picture[data-stripe='b'] {
+  --stripe: #4b86ff;
+}
+.case-picture[data-stripe='o'] {
+  --stripe: #ff8a1f;
+}
+.case-picture[data-stripe='g'] {
+  --stripe: #2bd06f;
+}
+.case-picture[data-stripe='r'] {
+  --stripe: #ff4a3d;
+}
+[data-theme='light'] .case-picture {
+  background: #e6e4dc;
+}
+[data-theme='light'] .case-picture[data-stripe='y'] {
+  --stripe: #ffb800;
+}
+[data-theme='light'] .case-picture[data-stripe='b'] {
+  --stripe: #1f56e0;
+}
+[data-theme='light'] .case-picture[data-stripe='o'] {
+  --stripe: #e8650a;
+}
+[data-theme='light'] .case-picture[data-stripe='g'] {
+  --stripe: #0f9d4f;
+}
+[data-theme='light'] .case-picture[data-stripe='r'] {
+  --stripe: #d62a1e;
+}
+[data-theme='light'] .case-picture :is(rect, polygon) {
+  stroke: #111;
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+}
+[data-theme='light'] .case-picture rect[fill='#3a3d44'] {
+  fill: #c7c5bc;
+}
+[data-theme='light'] .case-picture rect[fill='#f4f4f2'] {
+  fill: #fff;
+}
+.case-picture svg {
+  display: block;
+  width: 100%;
+  max-width: 96px;
+  height: auto;
 }
 .case-grid[data-size='large'] {
-  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
 }
-.case-grid[data-size='large'] button {
-  gap: 6px;
-  padding: 10px 4px 8px;
-}
-.case-grid[data-size='large'] .case-picture {
-  width: 100px;
-}
-.case-grid[data-size='large'] .case-picture path {
-  stroke-width: 0.8;
-}
-.case-picture .home {
-  opacity: 0.34;
-}
-.case-grid[data-size='large'] .case-picture .arrows {
-  fill: none;
-  stroke: #14171c;
-  stroke-width: 3.2;
-  stroke-linecap: round;
-}
-.case-picture path:not([data-face]) {
-  fill: color-mix(in srgb, var(--muted), var(--surface) 45%);
+.case-grid[data-size='large'] .case-picture svg {
+  max-width: 190px;
 }
 .colours {
   display: flex;

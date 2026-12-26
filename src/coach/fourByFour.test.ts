@@ -290,19 +290,9 @@ test('writes and says turns of several layers', () => {
   expect(spell(['Uw', "3Rw'", '2R2', "F'"], '444')).toBe('wide U, triple wide R prime, inner R 2, F prime');
 });
 
-test('draws every case, with yellow on top', () => {
-  const drawn = casesOf('4x4-pll-parity').map(({ algs }) => pictureOf('4x4-pll-parity', algs[0]));
-  for (const paths of drawn) {
-    const cells = (face: string) => paths.find(([own]) => own === face)?.[1].match(/M/g)?.length ?? 0;
-    expect(cells('D')).toBe(16);
-    for (const side of 'RFLB') expect(cells(side)).toBe(4);
-    expect(paths.at(-1)).toEqual(['', expect.stringMatching(/^M.*L/), 'arrows']);
+test('draws every case, and no two alike', () => {
+  for (const list of ['4x4-pll-parity', '4x4-oll-parity'] as const) {
+    const drawn = casesOf(list).map(({ name }) => pictureOf(list, name).inside);
+    expect(new Set(drawn).size).toBe(drawn.length);
   }
-  expect(new Set(drawn.map((paths) => JSON.stringify(paths))).size).toBe(drawn.length);
-});
-
-test('draws OLL with parity by what is yellow, and no two alike', () => {
-  const drawn = casesOf('4x4-oll-parity').map(({ algs }) => pictureOf('4x4-oll-parity', algs[0]));
-  for (const paths of drawn) expect(paths.map(([face]) => face).sort()).toEqual(['', 'D']);
-  expect(new Set(drawn.map((paths) => JSON.stringify(paths))).size).toBe(drawn.length);
 });

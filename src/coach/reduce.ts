@@ -68,13 +68,13 @@ export function beatsOf(moves: readonly string[]): number {
   }
   return sum;
 }
-const threeWays = (names: string) => names.split(' ').flatMap((name) => [name, `${name}'`, `${name}2`]);
-const amountOf = (move: string) => (move.endsWith('2') ? 2 : move.endsWith("'") ? 3 : 1);
-const nameOf = (move: string) => move.replace(/['2]$/, '');
-const undo = (move: string) => (move.endsWith('2') ? move : move.endsWith("'") ? move.slice(0, -1) : `${move}'`);
+export const threeWays = (names: string) => names.split(' ').flatMap((name) => [name, `${name}'`, `${name}2`]);
+export const amountOf = (move: string) => (move.endsWith('2') ? 2 : move.endsWith("'") ? 3 : 1);
+export const nameOf = (move: string) => move.replace(/['2]$/, '');
+export const undo = (move: string) => (move.endsWith('2') ? move : move.endsWith("'") ? move.slice(0, -1) : `${move}'`);
 
 /** One after the other, with turns of the same layers where they meet made one. */
-function joined(first: readonly string[], second: readonly string[]): string[] {
+export function joined(first: readonly string[], second: readonly string[]): string[] {
   const last = first.at(-1);
   if (!last || second.length === 0 || nameOf(last) !== nameOf(second[0])) return [...first, ...second];
   const amount = (amountOf(last) + amountOf(second[0])) % 4;
@@ -135,7 +135,7 @@ const IN_ORDER: Marks = { count: N * N, key: (places) => places[0] * N + places[
 const choose = (n: number, k: number): number => (k === 0 ? 1 : n < k ? 0 : (choose(n - 1, k - 1) * n) / k);
 const RANKS = [1, 2, 3, 4].map((k) => Int32Array.from({ length: N }, (_, n) => choose(n, k)));
 /** Four of a kind. */
-const ALIKE: Marks = {
+export const ALIKE: Marks = {
   count: choose(N, 4),
   key: (places) => {
     let [a, b, c, d] = [places[0], places[1], places[2], places[3]];
@@ -242,11 +242,11 @@ const centreTable = onceEach((key: string) => {
 });
 
 /** Ways to turn the whole cube round. */
-const TURNS_Y = ['', 'y', 'y2', "y'"];
+export const TURNS_Y = ['', 'y', 'y2', "y'"];
 /** What a side is called once the whole cube is turned with y. */
 const ROUND_Y: Record<string, string> = { R: 'F', F: 'L', L: 'B', B: 'R' };
 /** The same turns for somebody who holds the cube `hold` times further round. */
-const heldRound = (moves: readonly string[], hold: number) =>
+export const heldRound = (moves: readonly string[], hold: number) =>
   moves.map((move) => move.replace(/[RFLB]/, (face) => Array.from({ length: hold }).reduce<string>((name) => ROUND_Y[name], face)));
 
 /**
@@ -278,12 +278,15 @@ const lastCross = once(() => {
 });
 
 export interface ReduceStep {
-  id: 'centre' | 'cross-edge' | 'centres' | 'edges';
+  id: 'centre' | 'cross-edge' | 'centres' | 'edges' | 'last-edges';
   moves: string[];
   /** The colours of the centres or edges that are done in it. */
   colours: number[][];
   /** The upper half is still turned after it, so the centres are apart for now. */
   isTurned?: boolean;
+  /** 5x5: the algorithm for the last two edges, where it is one. */
+  caseName?: string;
+  set?: '5x5-last-two-edges' | '5x5-edge-parity';
   /** How a round of pairing goes, and its parts. */
   round?: Round;
   acts?: Act[];
@@ -339,7 +342,7 @@ function threeEdges(line: Line, cross: number, ring: readonly number[]): { line:
 /** Blue, orange, green, red and blue again, or the other way round. */
 const BOGR = [5, 4, 2, 1];
 /** Which way round the ring the centres go: 1 or 3 on from the last one, or either. The names are for a white or yellow cross. */
-function wayRound(ring: readonly number[], order: CentreOrder): readonly number[] {
+export function wayRound(ring: readonly number[], order: CentreOrder): readonly number[] {
   if (order === 'any' || !ring.includes(BOGR[0]) || !ring.includes(BOGR[1])) return [1, 3];
   const isForward = ring[(ring.indexOf(BOGR[0]) + 1) % 4] === BOGR[1];
   return [isForward === (order === 'BOGR') ? 1 : 3];
@@ -395,7 +398,7 @@ function fourCentres({ line, offset, open }: { line: Line; offset: number; open:
 }
 
 /** Ways to swap an edge between the top and a slot while the cross stays, with the slots open to the hands. */
-const exchanges = once(() => {
+export const exchanges = once(() => {
   const plain = ["R U R'", "R U' R'", "R U2 R'", "L' U L", "L' U' L", "L' U2 L"].map(split);
   const others = ["F R' F' R", "F' L F L'", "R U R' F R' F' R", "L' U' L F' L F L'"].map(split);
   const all = [...plain.flatMap((moves) => [0, 1, 2, 3].map((hold) => heldRound(moves, hold))), ...others]
@@ -403,14 +406,14 @@ const exchanges = once(() => {
   return cheapest(all, EDGE_PLACES);
 });
 /** The same with the bottom, for as long as nothing down there has to stay. */
-const lowExchanges = once(() => {
+export const lowExchanges = once(() => {
   const under: Record<string, string> = { U: 'D', "U'": 'D', U2: 'D2' };
   const lists = exchanges().map(({ moves }) => moves.map((move) => (move === 'U' ? "D'" : under[move] ?? undo(move))));
   return cheapest(lists.map((moves) => chunkOf(moves)), EDGE_PLACES);
 });
 
 /** Turns with the whole cube held in a way, and how easy they are there. */
-interface Held {
+export interface Held {
   moves: string[];
   beats: number;
 }
@@ -418,7 +421,7 @@ interface Held {
 const AT_THE_BACK = 2.6;
 const WITH_THE_FRONT = 1.6;
 const isOf = (faces: string) => (move: string) => faces.includes(move[0]);
-function easeOf(moves: string[]): Held {
+export function easeOf(moves: string[]): Held {
   const sides = moves.filter(isOf('RLFB'));
   const hasSide = sides.some(isOf('RL'));
   // On top, R U R' reaches the front and R' U R the back. Underneath it is the other way round.
@@ -440,7 +443,7 @@ interface Swap extends Chunk {
   /** The easiest for each way to hold it before. */
   by: { beats: number; hold: number }[];
 }
-const HOLDS_Y = [0, 1, 2, 3];
+export const HOLDS_Y = [0, 1, 2, 3];
 const easiestOf = (ways: Held[][]) => ways.map((all) => all.map(({ beats }, hold) => ({ beats, hold })).reduce((a, b) => (b.beats < a.beats ? b : a)));
 /** What turning the cube takes more once an open slot is in front, where the hands and the eyes are. */
 const STAY_IN_FRONT = 2.5;
@@ -606,7 +609,7 @@ function pathTo(end: Pairing): Pairing[] {
 }
 
 /** The moves for each part of a path, with the whole cube turned where that is easiest from beginning to end. */
-function written(path: readonly Pairing[]): { moves: string[][]; beats: number } {
+export function written(path: readonly { chunk: { ways: Held[][] } | null }[]): { moves: string[][]; beats: number } {
   let ends = HOLDS_Y.map((hold) => ({ beats: hold === 0 ? 0 : Infinity, moves: [[]] as string[][] }));
   for (const { chunk } of path.slice(1)) {
     ends = HOLDS_Y.map((to) => {
@@ -965,7 +968,7 @@ const UNEVEN_BEATS = 5;
 const byBeats = (a: { line: Line }, b: { line: Line }) => a.line.beats - b.line.beats;
 
 /** Turns the bottom where it is, instead of laying the cube on its side for it and back. */
-const standing = (moves: string[]) =>
+export const standing = (moves: string[]) =>
   (moves[0] === 'z' && moves[1]?.[0] === 'L' && moves[1][1] !== 'w' && moves[2] === "z'" ? [moves[1].replace('L', 'D'), ...moves.slice(3)] : moves);
 
 /** Three edges of the cross, the other centres and the last edge of the cross. */
@@ -991,7 +994,7 @@ function crossFirst(starts: Begun[], order: CentreOrder): Begun[] {
 /** The side that is on top after turning the whole cube like this. */
 const COMES_UP: Record<string, string> = { x: 'F', "x'": 'B', x2: 'D' };
 /** Turns a side where it is, instead of turning the cube over for it and back. */
-const withoutTurningBack = (moves: readonly string[]) => moves.reduce<string[]>((all, move) => {
+export const withoutTurningBack = (moves: readonly string[]) => moves.reduce<string[]>((all, move) => {
   const [before, top] = all.slice(-2);
   return before in COMES_UP && top?.[0] === 'U' && move === undo(before) ? [...all.slice(0, -2), COMES_UP[before] + top.slice(1)] : joined(all, [move]);
 }, []);

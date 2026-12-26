@@ -1594,6 +1594,23 @@
 ["Sb","Diagonal Corner Swap","F R U' R' U' R U R' F' R U R' U' R' F R F' 2R2 U2 2R2 Uw2 2R2 Uw2"],
 ["X","Diagonal Corner Swap","Rw2 F2 U2 Rw2 F' U' R' U R U' R' U R U' R' U R F R2 U2 F2 Rw2"]
 ],
+"5x5-last-two-edges": [
+["L2E 1","Last Two Edges","Rw' U' R' U R' F R F' Rw"],
+["L2E 2","Last Two Edges","Lw U' R' U R' F R F' Lw'","z y Uw F' D' F D' L D L' Uw' y' z'"],
+["L2E 3","Last Two Edges","x' M' U' R' U R' F R F' M x","Rw' Lw U' R' U R' F R F' Rw Lw'"],
+["L2E 4","Last Two Edges","Rw2 F2 U2 Rw2 U2 F2 Rw2","Rw2 F2 U2 Rw2 U2 F2 Rw2"],
+["L2E 13","Last Two Edges","Rw U R U' Rw2 U' R U Rw2 U R U' Rw'","Rw U R' U' Rw2 U' R' U Rw2 U R' U' Rw'"]
+],
+"5x5-edge-parity": [
+["Edge Parity","Edge Parity","Rw U2 x Rw U2 Rw U2 3Rw' U2 Lw U2 Rw' U2 Rw U2 Rw' U2 Rw'","Rw' U2 3Rw U2 3Rw' F2 Rw2 U2 Rw U2 Rw' U2 F2 Rw2 F2","Rw U2 x Rw U2 Rw U2 Rw' U2 Lw U2 3Rw' U2 Rw U2 Rw' U2 Rw'"],
+["L2E 5","Edge Parity","Rw2 B2 Rw' U2 Rw' U2 x' U2 Rw' U2 Rw U2 Rw' U2 Rw2 U2 x","Rw2 B2 Rw' U2 Rw' U2 x' U2 Rw' U2 Rw U2 Rw' U2 Rw2 U2"],
+["L2E 7","Edge Parity","y2 Rw U2 Rw U2 x U2 Rw U2 3Rw' U2 Lw U2 Rw2","Lw' U2 Lw' U2 F2 Lw' F2 Rw U2 Rw' U2 Lw2"],
+["L2E 8","Edge Parity","Lw2 F2 U2 Lw' U2 Lw2 F2 Lw' U2 Lw2 U2 F2 Lw' F2","Lw2 F2 U2 Rw U2 Rw2 F2 Rw U2 Lw2 U2 F2 Lw' F2","F2 Rw U2 Rw U2 Rw' F2 Rw' U2 Rw' U2 Rw U2 Rw' U2 Rw2"],
+["L2E 9","Edge Parity","B2 Rw' U2 Rw' U2 Rw B2 Rw U2 Rw U2 Rw' U2 Rw U2 Rw2","Rw2 F2 U2 Rw U2 Rw2 F2 Rw U2 Rw2 U2 F2 Rw F2","x' U2 Rw U2 Rw U2 Rw' F2 Rw' U2 Rw' U2 Rw U2 Rw' U2 Rw2 U2 F2 U2 F2 x"],
+["L2E 10","Edge Parity","Rw' U2 Rw2 U2 Rw U2 Rw' U2 Rw U2 Rw2 U2 Rw'"],
+["L2E 11","Edge Parity","Rw U2 Rw2 U2 Rw' U2 Rw U2 Rw' U2 Rw2 U2 Rw"],
+["L2E 12","Edge Parity","Rw' U2 Rw U2 3Lw' U2 Rw U2 Rw U2 Rw' U2 Rw U2 Rw2 D2 F2 U2 D2","Rw' U2 Rw' U2 B2 Rw' B2 Rw' F2 Lw2 F2 Rw U2 Rw2"]
+],
 "skewb-intermediate": [
 ["Hedgeslammer","OLL: One Hammer","H"],
 ["Sledgehammer","OLL: One Hammer","S"],
