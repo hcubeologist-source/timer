@@ -1727,24 +1727,25 @@ dialog.wide {
 }
 .events {
   display: grid;
-  gap: 14px;
-}
-.events section > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
-  margin-top: 6px;
 }
 .events button {
-  justify-content: flex-start;
-  min-height: 44px;
-  padding: 0 10px;
-  line-height: 1.15;
-  text-align: left;
-  white-space: normal;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 84px;
+  padding: 0 4px;
 }
 .events .cubing-icon {
-  font-size: 23px;
+  font-size: 30px;
+}
+@media (max-width: 600px) {
+  .events {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .events button {
+    min-height: 76px;
+  }
 }
 .sessions {
   display: grid;

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { App, Dialog } from '../app';
 import { averageText, droppedSolves } from '../core/averageText';
 import { count } from '../core/count';
-import { EVENT_IDS, eventInfo, EVENTS, GROUPS, type EventId } from '../core/events';
+import { EVENT_IDS, eventInfo, EVENTS, shortName, type EventId } from '../core/events';
 import type { ImportedSession } from '../core/files';
 import { formatScore, formatSolve } from '../core/score';
 import { averageName } from '../core/stats';
@@ -76,27 +76,27 @@ function Content({ app, dialog }: { app: App; dialog: Dialog }) {
 function EventPicker({ app }: { app: App }) {
   const { event } = useAppState(app);
   useEffect(() => void loadPictures().catch(() => {}), []);
+  const pick = (id: EventId) => {
+    app.setEvent(id);
+    app.open(null);
+  };
   return (
-    <div className="events">
-      {GROUPS.map((group) => (
-        <section key={group}>
-          <h3>{group}</h3>
-          <div>
-            {EVENT_IDS.filter((id) => EVENTS[id].group === group).map((id) => (
-              <button
-                key={id}
-                aria-pressed={id === event}
-                onClick={() => {
-                  app.setEvent(id);
-                  app.open(null);
-                }}
-              >
-                <EventIcon event={id} />
-                {EVENTS[id].name}
-              </button>
-            ))}
-          </div>
-        </section>
+    <div
+      className="events"
+      // The focus is on the dialog around it, so that is where keys arrive.
+      ref={(box) => {
+        const dialog = box?.closest('dialog');
+        if (!dialog) return;
+        const press = ({ key }: KeyboardEvent) => /^[2-7]$/.test(key) && pick(key.repeat(3) as EventId);
+        dialog.addEventListener('keydown', press);
+        return () => dialog.removeEventListener('keydown', press);
+      }}
+    >
+      {EVENT_IDS.map((id) => (
+        <button key={id} aria-pressed={id === event} aria-label={EVENTS[id].name} title={EVENTS[id].name} onClick={() => pick(id)}>
+          <EventIcon event={id} />
+          {shortName(id)}
+        </button>
       ))}
     </div>
   );
