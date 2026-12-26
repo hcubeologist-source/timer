@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react';
 import type { App } from '../app';
 import { count } from '../core/count';
 import { eventInfo, type Kind } from '../core/events';
-import { formatScore, formatShort, scoreOf } from '../core/score';
-import { averageName, bestHistory, dayOf, nextAverageOf5, solvesPerDay, summarize, type Summary } from '../core/stats';
+import { formatChange, formatScore, formatShort, scoreOf } from '../core/score';
+import { averageName, bestHistory, dayOf, recentChange, solvesPerDay, summarize, type Summary } from '../core/stats';
 import type { Solve } from '../core/types';
 import { Segments } from './Controls';
-import { Calendar, Distribution, formatDate, Trend } from './charts';
-import { useAppState, useSession } from './useApp';
+import { Calendar, Distribution, formatDate, Sparkline, Trend } from './charts';
+import { useAppState } from './useApp';
 
-/** Current and best, for the single and each average the session is long enough for. */
+/** Current and best, for the single and each average the session is long enough for, with the recent run between. */
 export function Averages({ app, solves, summary, kind }: { app: App; solves: Solve[]; summary: Summary; kind: Kind }) {
   const { sessionId } = useAppState(app);
   // The average window looks its solves up in the open session, so it only works for that one.
@@ -27,7 +27,12 @@ export function Averages({ app, solves, summary, kind }: { app: App; solves: Sol
     <table className="averages">
       <thead>
         <tr>
-          <td />
+          <th scope="col">
+            <span className="hidden">Average</span>
+          </th>
+          <th scope="col">
+            <span className="hidden">Recent run</span>
+          </th>
           <th scope="col">Now</th>
           <th scope="col">Best</th>
         </tr>
@@ -35,6 +40,7 @@ export function Averages({ app, solves, summary, kind }: { app: App; solves: Sol
       <tbody>
         <tr>
           <th scope="row">Single</th>
+          <td className="run">{kind !== 'multi' && <Sparkline series={summary.scores} />}</td>
           <td>{solves.length > 0 ? formatShort(solves.at(-1)!) : '–'}</td>
           <td>
             {summary.bestIndex < 0 ? (
@@ -46,38 +52,18 @@ export function Averages({ app, solves, summary, kind }: { app: App; solves: Sol
             )}
           </td>
         </tr>
-        {lines.map(({ size, current, best, bestEnd }) => (
+        {lines.map(({ size, current, best, bestEnd, series }) => (
           <tr key={size}>
             <th scope="row">{averageName(size)}</th>
-            <td>{cell(current, size, solves.length - 1)}</td>
+            <td className="run">
+              <Sparkline series={series} />
+            </td>
+            <td data-best={current !== null && current === best && solves.length > size}>{cell(current, size, solves.length - 1)}</td>
             <td>{cell(best, size, bestEnd)}</td>
           </tr>
         ))}
       </tbody>
     </table>
-  );
-}
-
-export function StatsPanel({ app }: { app: App }) {
-  const { solves, summary } = useSession(app);
-  const { event } = useAppState(app);
-  const { kind, average } = eventInfo(event);
-  const next = kind === 'time' && average === 5 ? nextAverageOf5(summary.scores, summary.averages[1].best) : null;
-  return (
-    <section className="card">
-      <Averages app={app} solves={solves} summary={summary} kind={kind} />
-      <p className="facts muted">
-        {count(solves.length, 'solve')}
-        {kind !== 'multi' && summary.mean !== null && `, mean ${formatScore(summary.mean, kind, true)}`}
-      </p>
-      {next && (
-        <p className="facts muted">
-          Next ao5: {formatScore(next.best, kind, true)} to {formatScore(next.worst, kind, true)}
-          {typeof next.toBeat === 'number' && <>. {formatScore(next.toBeat, kind)} or faster is a new best.</>}
-          {next.toBeat === 'any' && '. Any finish is a new best.'}
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -113,31 +99,59 @@ export function StatsView({ app }: { app: App }) {
   const summary = useMemo(() => summarize(solves), [solves]);
   const bests = useMemo(() => bestHistory(solves, summary.scores).reverse(), [solves, summary]);
 
-  const tiles: [string, string][] = [
-    ['Best', formatScore(summary.best, kind)],
+  const practised = solvesPerDay(solves).size;
+  const solving = solves.reduce((sum, s) => sum + s.ms, 0);
+  const change = recentChange(summary.scores, 50) ?? recentChange(summary.scores, 12);
+  const window = solves.length >= 100 ? 50 : 12;
+  const missed = solves.length - summary.finished;
+  const tiles: Tile[] = [
+    {
+      label: 'Best single',
+      value: formatScore(summary.best, kind),
+      note: summary.bestIndex < 0 ? undefined : formatDate(solves[summary.bestIndex].at),
+    },
     ...(kind === 'multi'
       ? []
-      : ([
-          ['Mean', formatScore(summary.mean, kind, true)],
-          ['Standard deviation', summary.spread === null ? '–' : (summary.spread / 1000).toFixed(2)],
-        ] as [string, string][])),
-    ['Solves', solves.length.toLocaleString()],
-    ['Finished', solves.length === 0 ? '–' : `${Math.round((summary.finished / solves.length) * 100)}%`],
-    ...(kind === 'moves' ? [] : ([['Time solving', formatLength(solves.reduce((sum, s) => sum + s.ms, 0))]] as [string, string][])),
+      : [
+          {
+            label: 'Mean',
+            value: formatScore(summary.mean, kind, true),
+            note: summary.spread === null ? undefined : `±${formatScore(summary.spread, kind, true)} standard deviation`,
+          },
+          {
+            label: `Last ${window} solves`,
+            value: change ? formatScore(change.now, kind, true) : '–',
+            note: change ? `${formatChange(change.now - change.before, kind)} on the ${window} before` : `after ${2 * window} solves`,
+            tone: !change || change.now === change.before ? undefined : change.now < change.before ? ('good' as const) : ('bad' as const),
+          },
+        ]),
+    {
+      label: 'Solves',
+      value: solves.length.toLocaleString(),
+      note: `on ${count(practised, 'day')}`,
+    },
+    ...(kind === 'moves'
+      ? []
+      : [{ label: 'Time solving', value: formatLength(solving), note: practised > 0 ? `${formatLength(solving / practised)} a day` : undefined }]),
+    {
+      label: 'Finished',
+      value: solves.length === 0 ? '–' : `${Math.round((summary.finished / solves.length) * 100)}%`,
+      note: missed === 0 ? 'no DNFs' : count(missed, 'DNF'),
+    },
   ];
 
   return (
-    <div className="page stats">
-      <h1>{name}</h1>
-      <div className="filters">
-        <Segments label="Time range" options={RANGES} value={days} onChange={setDays} />
+    <div className="stats">
+      <header className="page-head">
+        <h1>{name}</h1>
         <Segments
           label="Which solves"
           options={[['session', app.currentSession.name], ['event', 'All sessions']] as const}
           value={scope}
           onChange={setScope}
         />
-      </div>
+        <Segments label="Time range" options={RANGES} value={days} onChange={setDays} />
+      </header>
       {solves.length === 0 ? (
         <div className="empty">
           <p>{inScope.length === 0 ? 'No solves yet.' : 'No solves in this time range.'}</p>
@@ -148,18 +162,21 @@ export function StatsView({ app }: { app: App }) {
       ) : (
         <>
           <dl className="tiles">
-            {tiles.map(([label, value]) => (
+            {tiles.map(({ label, value, note, tone }) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>{value}</dd>
+                <dd className="note" data-tone={tone}>
+                  {note}
+                </dd>
               </div>
             ))}
           </dl>
           <div className="stats-grid">
             {kind !== 'multi' && (
-              <section className="card wide">
-                <h2>Progress</h2>
+              <section className="panel wide">
                 <Trend
+                  title="Progress"
                   solves={solves}
                   summary={summary}
                   kind={kind}
@@ -168,22 +185,30 @@ export function StatsView({ app }: { app: App }) {
                 />
               </section>
             )}
-            <section className="card">
-              <h2>Averages</h2>
+            <section className="panel side">
+              <header className="panel-head">
+                <h2>Averages</h2>
+              </header>
               <Averages app={app} solves={solves} summary={summary} kind={kind} />
             </section>
             {kind !== 'multi' && (
-              <section className="card">
-                <h2>Spread of times</h2>
-                <Distribution scores={summary.scores} kind={kind} />
+              <section className="panel third">
+                <header className="panel-head">
+                  <h2>Spread of times</h2>
+                </header>
+                <Distribution scores={summary.scores} kind={kind} height={210} />
               </section>
             )}
-            <section className="card">
-              <h2>Best singles over time</h2>
+            <section className="panel third">
+              <header className="panel-head">
+                <h2>Best singles over time</h2>
+              </header>
               <Bests app={app} bests={bests} kind={kind} />
             </section>
-            <section className="card">
-              <h2>Practice days</h2>
+            <section className="panel third">
+              <header className="panel-head">
+                <h2>Practice days</h2>
+              </header>
               <Calendar days={solvesPerDay(inScope)} />
             </section>
           </div>
@@ -191,6 +216,13 @@ export function StatsView({ app }: { app: App }) {
       )}
     </div>
   );
+}
+
+interface Tile {
+  label: string;
+  value: string;
+  note?: string;
+  tone?: 'good' | 'bad';
 }
 
 function Bests({ app, bests, kind }: { app: App; bests: Solve[]; kind: Kind }) {

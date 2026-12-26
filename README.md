@@ -28,5 +28,5 @@ GNU GPL version 3, see [LICENSE](LICENSE).
 - [TNoodle](https://github.com/thewca/tnoodle-lib) (GPLv3): the rules for official scrambles.
 - [cubing.js](https://github.com/cubing/cubing.js) (MPL 2.0 or GPLv3): 4x4 and FTO scrambles, and pictures of the puzzles that are not cubes.
 - [@cubing/icons](https://github.com/cubing/icons) (MIT): event icons.
-- [DM Sans](https://github.com/googlefonts/dm-fonts) (OFL 1.1): the typeface.
+- [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL 1.1): the typeface.
 - [smartcube-web-bluetooth](https://github.com/poliva/smartcube-web-bluetooth) (MIT): smart cubes and the GAN timer. A copy is in `vendor/`.

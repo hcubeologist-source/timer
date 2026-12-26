@@ -160,3 +160,22 @@ export function solvesPerDay(solves: readonly Solve[]): Map<number, number> {
   for (const { at } of solves) days.set(dayOf(at), (days.get(dayOf(at)) ?? 0) + 1);
   return days;
 }
+
+/** How many of the other results the last one beat, from 0 to 1. Null when it is a DNF or has too little company. */
+export function shareBeaten(scores: readonly number[]): number | null {
+  const last = scores.at(-1);
+  const others = scores.slice(0, -1);
+  if (last === undefined || last === DNF || others.length < 5) return null;
+  return others.filter((score) => score > last).length / others.length;
+}
+
+/** The mean of the finished results among the last `size`, and of the same number before them. */
+export function recentChange(scores: readonly number[], size: number): { now: number; before: number } | null {
+  if (scores.length < 2 * size) return null;
+  const mean = (some: readonly number[]) => {
+    const finished = some.filter((score) => score !== DNF);
+    return finished.length === 0 ? null : finished.reduce((a, b) => a + b, 0) / finished.length;
+  };
+  const [now, before] = [mean(scores.slice(-size)), mean(scores.slice(-2 * size, -size))];
+  return now === null || before === null ? null : { now, before };
+}

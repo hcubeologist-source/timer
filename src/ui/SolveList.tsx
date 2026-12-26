@@ -38,10 +38,13 @@ export function SolveList({ app }: { app: App }) {
         }}
       >
         <table>
+          <colgroup>
+            <col className="number" />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">
-                <span className="hidden">Number</span>
+                <abbr title="Number">#</abbr>
               </th>
               <th scope="col">Time</th>
               {columns.map(({ size }) => (

@@ -28,7 +28,7 @@ export function SettingsView({ app }: { app: App }) {
   );
 
   return (
-    <div className="page narrow">
+    <div className="page settings">
       <h1>Settings</h1>
 
       <section className="card">

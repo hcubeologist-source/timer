@@ -1,20 +1,21 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { App, View } from '../app';
 import { APP_NAME } from '../config';
 import { eventInfo, shortName } from '../core/events';
-import { IconButton } from './Controls';
+import { recall, remember } from '../core/settings';
+import { IconButton, Segments } from './Controls';
 import { DevicesView } from './DevicesView';
 import { Dialogs } from './Dialogs';
 import { EventIcon, Icon, type IconName } from './Icon';
 import { canPopOut, openPopOut, PopOut } from './PopOut';
 import { Scramble, ScrambleImage, useCubeGuide } from './Scramble';
 import { SettingsView } from './SettingsView';
-import { Notice, QuickAverages, SolveBar } from './SolveBar';
+import { Metrics, Notice, SolveBar } from './SolveBar';
 import { SolveList } from './SolveList';
-import { StatsPanel, StatsView } from './Stats';
+import { Averages, StatsView } from './Stats';
 import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
-import { Trend } from './charts';
+import { Distribution, Trend } from './charts';
 import { useAppState, useDevices, useSession, useTimer } from './useApp';
 import { VirtualCube } from './VirtualCube';
 
@@ -65,6 +66,7 @@ function Nav({ app }: { app: App }) {
   const connected = (['smart-cube', 'gan-timer', 'qiyi-timer'] as const).some((kind) => devices[kind].state === 'on');
   return (
     <nav aria-label={APP_NAME}>
+      <img className="mark" src="/icon.svg" alt="" width={30} height={30} />
       {VIEWS.map(([id, icon, label]) => (
         <button key={id} data-view={id} aria-current={view === id ? 'page' : undefined} onClick={() => app.go(id)}>
           <Icon name={icon} />
@@ -117,7 +119,7 @@ function TopBar({ app }: { app: App }) {
           icon="popout"
           label={popOut ? 'Close pop-out' : 'Pop out'}
           text
-          className="primary"
+          className="pop"
           onClick={() => (popOut ? popOut.close() : void openPopOut(app))}
         />
       )}
@@ -127,10 +129,9 @@ function TopBar({ app }: { app: App }) {
 
 function TimerView({ app }: { app: App }) {
   const { event, scramble, settings } = useAppState(app);
-  const { solves, summary } = useSession(app);
+  const { summary } = useSession(app);
   const cube = useCubeGuide(app);
   const { kind } = eventInfo(event);
-  const recent = 100;
   return (
     <div className="timer-view">
       <aside className="list-side fades">
@@ -142,41 +143,86 @@ function TimerView({ app }: { app: App }) {
         </div>
         <TimerFace app={app} />
         <div className="fades under">
-          <QuickAverages app={app} />
           <SolveBar app={app} />
+        </div>
+        <div className="fades dock">
+          <Metrics app={app} />
+          {kind !== 'multi' && <Progress app={app} />}
         </div>
       </section>
       <aside className="panel-side">
         {cube && (
-          <section className="card cube-panel">
+          <section className="panel cube-panel">
             <VirtualCube app={app} />
           </section>
         )}
         <div className="fades panels">
-          <StatsPanel app={app} />
           {settings.showImage && kind !== 'multi' && !cube && (
-            <section className="card image-panel">
+            <section className="panel image-panel">
               <ScrambleImage event={event} scramble={scramble} />
             </section>
           )}
-          {kind !== 'multi' && solves.length >= 5 && (
-            <section className="card trend-panel">
-              <Trend
-                solves={solves.slice(-recent)}
-                summary={{
-                  ...summary,
-                  scores: summary.scores.slice(-recent),
-                  averages: summary.averages.map((line) => ({ ...line, series: line.series.slice(-recent) })),
-                }}
-                sizes={[5, 12]}
-                kind={kind}
-                height={150}
-                onPick={(solve) => app.open({ type: 'solve', id: solve.id })}
-              />
+          <section className="panel">
+            <Averages app={app} solves={app.session.solves} summary={summary} kind={kind} />
+          </section>
+          {kind !== 'multi' && summary.finished >= 5 && (
+            <section className="panel spread-panel">
+              <header className="panel-head">
+                <h2>Spread of times</h2>
+              </header>
+              <Distribution scores={summary.scores} kind={kind} />
             </section>
           )}
         </div>
       </aside>
+    </div>
+  );
+}
+
+const SPANS = [[50, '50'], [100, '100'], [500, '500'], [0, 'All']] as const;
+
+/** The latest solves as a graph, under the time. */
+function Progress({ app }: { app: App }) {
+  const { event } = useAppState(app);
+  const { solves, summary } = useSession(app);
+  const [span, setSpan] = useState<number>(() => {
+    const saved = recall('progress-span');
+    return SPANS.some(([size]) => size === saved) ? (saved as number) : 100;
+  });
+  if (summary.finished < 5) {
+    return (
+      <div className="progress waiting">
+        <p className="muted">{solves.length === 0 ? 'Your progress is drawn here after five solves.' : `${5 - summary.finished} more to start your graph.`}</p>
+      </div>
+    );
+  }
+  const from = span === 0 ? 0 : Math.max(0, solves.length - span);
+  return (
+    <div className="progress">
+      <Trend
+        title="Progress"
+        solves={solves.slice(from)}
+        summary={{
+          ...summary,
+          scores: summary.scores.slice(from),
+          averages: summary.averages.map((line) => ({ ...line, series: line.series.slice(from) })),
+        }}
+        sizes={eventInfo(event).average === 3 ? [3, 12] : [5, 12]}
+        kind={eventInfo(event).kind}
+        before={from}
+        onPick={(solve) => app.open({ type: 'solve', id: solve.id })}
+        controls={
+          <Segments
+            label="Solves shown"
+            options={SPANS}
+            value={span}
+            onChange={(size) => {
+              setSpan(size);
+              remember('progress-span', size);
+            }}
+          />
+        }
+      />
     </div>
   );
 }

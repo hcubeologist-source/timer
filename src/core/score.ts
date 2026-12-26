@@ -52,3 +52,9 @@ export function formatSolve(solve: Result): string {
 export const formatShort = (solve: Result) => formatSolve(solve).replace(/ \(.+/, '');
 
 export const kindOf = (event: EventId): Kind => eventInfo(event).kind;
+
+/** A difference between two averages, with its sign: "+1.20" is slower, "−0.35" is faster. */
+export function formatChange(change: number, kind: Kind): string {
+  const size = formatScore(Math.round(Math.abs(change) / 10) * 10, kind, true);
+  return /[1-9]/.test(size) ? `${change > 0 ? '+' : '−'}${size}` : size;
+}

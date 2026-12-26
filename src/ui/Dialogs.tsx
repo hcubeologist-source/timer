@@ -10,7 +10,8 @@ import { parseResult, typedHint } from '../core/typed';
 import type { Session, Solve } from '../core/types';
 import { DialogBox, IconButton } from './Controls';
 import { EventIcon, Icon } from './Icon';
-import { loadPictures, ScrambleImage } from './Scramble';
+import { loadPictures } from './puzzlePicture';
+import { ScrambleImage } from './Scramble';
 import { useAppState, useCopy } from './useApp';
 
 export function Dialogs({ app }: { app: App }) {

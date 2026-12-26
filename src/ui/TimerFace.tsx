@@ -5,6 +5,7 @@ import { formatSolve } from '../core/score';
 import { formatMs } from '../core/time';
 import { typedHint } from '../core/typed';
 import { useCubeGuide } from './Scramble';
+import { Insight } from './SolveBar';
 import { useAppState, useSession, useTimer } from './useApp';
 
 /** Phones and tablets, where there is usually no keyboard to mention. */
@@ -30,7 +31,7 @@ export function TimerFace({ app }: { app: App }) {
 function Clock({ app }: { app: App }) {
   const digits = useRef<HTMLDivElement>(null);
   const { phase, startedAt, inspectionAt, owner } = useTimer(app);
-  const { settings, loaded, cleared } = useAppState(app);
+  const { settings, loaded, cleared, event } = useAppState(app);
   const { solves } = useSession(app);
   const guide = useCubeGuide(app);
   const { running, fourKeys } = settings;
@@ -77,9 +78,10 @@ function Clock({ app }: { app: App }) {
       if (guide.stage === 'unsolved') return 'Solve your cube to begin';
       return guide.done === 0 && guide.undo.length === 0 ? 'Do the scramble on your cube' : 'Keep scrambling';
     }
-    const start = settings.inspection && phase === 'idle' ? 'start inspection' : 'start';
+    const inspects = settings.inspection && eventInfo(event).inspection && phase === 'idle';
+    const start = inspects ? 'start inspection' : 'start';
     if (fourKeys && !TOUCH_ONLY) return `Hold ${fourKeys.map((key) => key.label).join(' ')} or Space to ${start}`;
-    const press = settings.inspection && phase === 'idle' ? 'Press' : 'Hold';
+    const press = inspects ? 'Press' : 'Hold';
     return TOUCH_ONLY ? `${press === 'Press' ? 'Touch' : 'Touch and hold'} to ${start}` : `${press} Space to ${start}`;
   };
 
@@ -89,6 +91,7 @@ function Clock({ app }: { app: App }) {
       <div className="digits" ref={digits} style={chars(resting)} key={counting ? 'counting' : 'resting'}>
         {counting ? null : loaded ? resting : ''}
       </div>
+      <p className="insight">{phase === 'idle' && loaded && !cleared && latest && <Insight app={app} />}</p>
       <p className="hint" role="status">
         {hint()}
       </p>

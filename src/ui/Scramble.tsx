@@ -1,9 +1,9 @@
-import type { TwistyPlayer } from 'cubing/twisty';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from '../app';
 import { cubeNet, FACES } from '../core/cubeNet';
 import { eventInfo, isSmartCubeEvent, type EventId } from '../core/events';
 import { IconButton } from './Controls';
+import { drawPuzzle } from './puzzlePicture';
 import { useAppState, useCopy, useDevices } from './useApp';
 
 /** Where the smart cube is in the scramble on screen, if one is connected. */
@@ -145,38 +145,30 @@ function CubePicture({ size, scramble }: { size: number; scramble: string }) {
   );
 }
 
-/** The drawing code for the other puzzles is large, so it loads when an event is about to be chosen. */
-export const loadPictures = () => import('cubing/twisty');
-
+/** Loads the drawing first, and keeps the last picture up until the next one is ready. */
 function PuzzlePicture({ puzzle, scramble }: { puzzle: string; scramble: string }) {
   const box = useRef<HTMLDivElement>(null);
-  const drawing = useRef<{ puzzle: string; player: TwistyPlayer } | null>(null);
   const [failed, setFailed] = useState(false);
-
   useEffect(() => {
     let cancelled = false;
-    loadPictures().then(
-      ({ TwistyPlayer }) => {
-        if (cancelled || !box.current) return;
-        if (drawing.current?.puzzle === puzzle) {
-          drawing.current.player.experimentalSetupAlg = scramble;
-          return;
-        }
-        const player = new TwistyPlayer({
-          puzzle: puzzle as 'fto',
-          experimentalSetupAlg: scramble,
-          visualization: '2D',
-          background: 'none',
-          controlPanel: 'none',
-        });
-        drawing.current = { puzzle, player };
-        box.current.replaceChildren(player);
+    drawPuzzle(puzzle, scramble).then(
+      (drawing) => {
+        if (cancelled) return;
+        box.current?.replaceChildren(drawing);
+        setFailed(false);
       },
-      () => setFailed(true),
+      () => {
+        if (cancelled) return;
+        box.current?.replaceChildren();
+        setFailed(true);
+      },
     );
     return () => void (cancelled = true);
   }, [puzzle, scramble]);
-
-  if (failed) return <p className="muted">The picture could not be loaded.</p>;
-  return <div className="puzzle-picture" ref={box} />;
+  return (
+    <>
+      <div className="puzzle-picture" ref={box} hidden={failed} />
+      {failed && <p className="muted">There is no picture for this scramble.</p>}
+    </>
+  );
 }

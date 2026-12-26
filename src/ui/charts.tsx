@@ -2,9 +2,9 @@ import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 
 import { count as countOf } from '../core/count';
 import type { Kind } from '../core/events';
 import { DNF, formatScore } from '../core/score';
-import { dayOf, histogram, type Summary } from '../core/stats';
+import { averageName, dayOf, histogram, type Summary } from '../core/stats';
 import type { Solve } from '../core/types';
-import { useWidth } from './useApp';
+import { useSize } from './useApp';
 
 const DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
 export const formatDate = (at: number) => new Date(at).toLocaleDateString(undefined, DATE);
@@ -39,16 +39,23 @@ interface TrendProps {
   solves: readonly Solve[];
   summary: Summary;
   kind: Kind;
+  title: string;
+  /** Without a height the graph fills the space it is given. */
   height?: number;
   /** The two averages drawn as lines. */
   sizes?: [number, number];
+  /** How many solves came before the first one shown, so the numbers match the list. */
+  before?: number;
+  /** Goes to the right of the title. */
+  controls?: ReactNode;
   onPick?: (solve: Solve) => void;
 }
 
-/** Every single as a dot, with two averages as lines over them. */
-export function Trend({ solves, summary, kind, height = 260, sizes = [12, 100], onPick }: TrendProps) {
-  const [ref, width] = useWidth<HTMLDivElement>();
+/** Every single as a dot, with two averages as lines over them and the best single as a mark to beat. */
+export function Trend({ solves, summary, kind, title, height: fixed, sizes = [12, 100], before = 0, controls, onPick }: TrendProps) {
+  const [ref, width, measured] = useSize<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null);
+  const height = fixed ?? measured;
   const { scores } = summary;
   const finished = scores.filter((score) => score !== DNF).sort((a, b) => a - b);
   const lines = sizes.map((size) => summary.averages.find((line) => line.size === size)!);
@@ -61,9 +68,9 @@ export function Trend({ solves, summary, kind, height = 260, sizes = [12, 100], 
   const high = slowest + room;
   const above = finished.filter((score) => score > high).length;
 
-  const left = 48;
-  const [top, bottom] = [8, height - 22];
-  const x = (i: number) => left + (count === 1 ? 0.5 : i / (count - 1)) * (width - left - 8);
+  const [left, right] = [44, 10];
+  const [top, bottom] = [8, height - 20];
+  const x = (i: number) => left + (count === 1 ? 0.5 : i / (count - 1)) * (width - left - right);
   const y = (score: number) => bottom - (Math.min(score, high) - low) / (high - low) * (bottom - top);
 
   const path = (series: readonly (number | null)[]) => {
@@ -84,7 +91,7 @@ export function Trend({ solves, summary, kind, height = 260, sizes = [12, 100], 
 
   const nearest = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const share = (event.clientX - box.left - left) / (width - left - 8);
+    const share = (event.clientX - box.left - left) / (width - left - right);
     setAt(Math.max(0, Math.min(count - 1, Math.round(share * (count - 1)))));
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -96,11 +103,31 @@ export function Trend({ solves, summary, kind, height = 260, sizes = [12, 100], 
   };
 
   return (
-    <figure className="chart">
+    <figure className="chart trend">
+      <figcaption className="panel-head">
+        <h2>{title}</h2>
+        <span className="legend">
+          <span>
+            <i className="key dot" /> Single
+          </span>
+          {lines.map((line, i) => (
+            <span key={line.size}>
+              <i className={`key series-${i + 1}`} /> {averageName(line.size)}
+            </span>
+          ))}
+          {finished.length > 0 && (
+            <span>
+              <i className="key best" /> Best {formatScore(finished[0], kind)}
+            </span>
+          )}
+          {above > 0 && <span className="aside">{above} slower, at the top edge</span>}
+        </span>
+        {controls}
+      </figcaption>
       <div
         ref={ref}
         className="plot"
-        style={{ height }}
+        style={fixed ? { height: fixed } : undefined}
         tabIndex={0}
         role="group"
         aria-label={`${count} results over time. Use the arrow keys to read them one by one.`}
@@ -110,26 +137,30 @@ export function Trend({ solves, summary, kind, height = 260, sizes = [12, 100], 
         onKeyDown={onKeyDown}
         onBlur={() => setAt(null)}
       >
-        {width > 0 && finished.length > 0 && (
+        {width > 0 && height > 60 && finished.length > 0 && (
           <svg width={width} height={height} aria-hidden="true">
-            {ticks(low, high, height > 180 ? 6 : 3).map((tick) => (
+            {ticks(low, high, height > 200 ? 6 : 3).map((tick) => (
               <g key={tick}>
-                <line className="grid" x1={left} x2={width - 8} y1={y(tick)} y2={y(tick)} />
+                <line className="grid" x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} />
                 <text className="axis" x={left - 8} y={y(tick)} textAnchor="end" dominantBaseline="middle">
                   {axisLabel(tick, kind)}
                 </text>
               </g>
             ))}
-            <text className="axis" x={left} y={height - 4}>
-              1
+            <text className="axis" x={left} y={height - 3}>
+              {(before + 1).toLocaleString()}
             </text>
-            <text className="axis" x={width - 8} y={height - 4} textAnchor="end">
-              {count.toLocaleString()}
+            <text className="axis" x={width - right} y={height - 3} textAnchor="end">
+              {(before + count).toLocaleString()}
             </text>
+            <line className="best-line" x1={left} x2={width - right} y1={y(finished[0])} y2={y(finished[0])} />
             <path className="dots" d={dots} style={{ strokeWidth: count > 1500 ? 2 : count > 300 ? 3 : 5 }} />
             {lines.map((line, i) => (
               <path key={line.size} className={`line series-${i + 1}`} d={path(line.series)} />
             ))}
+            {at === null && scores[count - 1] !== DNF && (
+              <circle className="focus-dot" cx={x(count - 1)} cy={y(scores[count - 1])} r={4.5} />
+            )}
             {at !== null && at < count && (
               <>
                 <line className="crosshair" x1={x(at)} x2={x(at)} y1={top} y2={bottom} />
@@ -143,47 +174,68 @@ export function Trend({ solves, summary, kind, height = 260, sizes = [12, 100], 
             <b>{formatScore(scores[at], kind)}</b>
             {lines.map((line, i) => (
               <span key={line.size}>
-                <i className={`key series-${i + 1}`} /> ao{line.size} {formatScore(line.series[at], kind, true)}
+                <i className={`key series-${i + 1}`} /> {averageName(line.size)} {formatScore(line.series[at], kind, true)}
               </span>
             ))}
             <span className="muted">
-              Solve {(at + 1).toLocaleString()}, {formatDate(solves[at].at)}
+              Solve {(before + at + 1).toLocaleString()}, {formatDate(solves[at].at)}
             </span>
           </Tip>
         )}
       </div>
-      <figcaption>
-        <span>
-          <i className="key dot" /> Single
-        </span>
-        {lines.map((line, i) => (
-          <span key={line.size}>
-            <i className={`key series-${i + 1}`} /> ao{line.size}
-          </span>
-        ))}
-        {above > 0 && (
-          <span className="muted">
-            {above} slower {above === 1 ? 'solve is' : 'solves are'} drawn at the top edge
-          </span>
-        )}
-      </figcaption>
     </figure>
   );
 }
 
-export function Distribution({ scores, kind }: { scores: readonly number[]; kind: Kind }) {
-  const [ref, width] = useWidth<HTMLDivElement>();
+/** The shape of the latest results, small enough for a table row. The numbers beside it say the rest. */
+export function Sparkline({ series }: { series: readonly (number | null)[] }) {
+  const values = series.slice(-40);
+  const known = values.filter((value): value is number => value !== null && value !== DNF);
+  if (known.length < 2) return null;
+  const [low, high] = [Math.min(...known), Math.max(...known)];
+  const x = (i: number) => 3 + (i / (values.length - 1)) * 66;
+  const y = (value: number) => 17 - ((value - low) / (high - low || 1)) * 14;
+  let pen = 'M';
+  const line = values.map((value, i) => {
+    if (value === null || value === DNF) {
+      pen = 'M';
+      return '';
+    }
+    const point = `${pen}${x(i).toFixed(1)} ${y(value).toFixed(1)}`;
+    pen = 'L';
+    return point;
+  });
+  const last = values.at(-1);
+  return (
+    <svg className="sparkline" width={72} height={20} aria-hidden="true">
+      <path d={line.join('')} />
+      {typeof last === 'number' && last !== DNF && <circle cx={x(values.length - 1)} cy={y(last)} r={2.5} />}
+    </svg>
+  );
+}
+
+interface DistributionProps {
+  scores: readonly number[];
+  kind: Kind;
+  /** Without a height the graph fills the space it is given. */
+  height?: number;
+}
+
+/** How often each result comes up. The bar the latest one fell in is marked. */
+export function Distribution({ scores, kind, height: fixed }: DistributionProps) {
+  const [ref, width, measured] = useSize<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null);
-  const height = 220;
+  const height = fixed ?? measured;
   const bins = histogram(scores, width < 420 ? 10 : 16);
   const total = bins.reduce((sum, bin) => sum + bin.count, 0);
   const most = Math.max(1, ...bins.map((bin) => bin.count));
-  const [left, top, bottom] = [36, 8, height - 22];
-  const slot = (width - left - 8) / bins.length;
-  const bar = Math.min(24, slot - 2);
+  const latest = scores.at(-1) ?? DNF;
+  const [left, top, bottom] = [30, 8, height - 20];
+  const slot = (width - left) / bins.length;
+  const bar = Math.min(32, slot - 2);
   const y = (n: number) => bottom - (n / most) * (bottom - top);
-  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => most / s <= 4) ?? 10_000;
-  const everyNth = Math.ceil(56 / slot);
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => most / s <= (height > 160 ? 4 : 2)) ?? 10_000;
+  const everyNth = Math.ceil(50 / slot);
   const range = (i: number) =>
     bins[i].to === Infinity
       ? `${axisLabel(bins[i].from, kind)} or more`
@@ -191,27 +243,28 @@ export function Distribution({ scores, kind }: { scores: readonly number[]; kind
 
   return (
     <figure className="chart">
-      <div className="plot" ref={ref} style={{ height }} onPointerLeave={() => setAt(null)}>
-        {width > 0 && bins.length > 0 && (
+      <div className="plot" ref={ref} style={fixed ? { height: fixed } : undefined} onPointerLeave={() => setAt(null)}>
+        {width > 0 && height > 60 && bins.length > 0 && (
           <svg width={width} height={height}>
             {Array.from({ length: Math.floor(most / step) + 1 }, (_, i) => i * step).map((n) => (
               <g key={n}>
-                <line className="grid" x1={left} x2={width - 8} y1={y(n)} y2={y(n)} />
+                <line className="grid" x1={left} x2={width} y1={y(n)} y2={y(n)} />
                 <text className="axis" x={left - 8} y={y(n)} textAnchor="end" dominantBaseline="middle">
                   {n}
                 </text>
               </g>
             ))}
-            {bins.map(({ from, count }, i) => {
+            {bins.map(({ from, to, count }, i) => {
               const x = left + i * slot + (slot - bar) / 2;
               const tall = bottom - y(count);
               const r = Math.min(4, tall, bar / 2);
+              const now = latest >= from && latest < to;
               return (
                 <g
                   key={from}
                   tabIndex={0}
                   role="img"
-                  aria-label={`${range(i)}: ${count}`}
+                  aria-label={`${range(i)}: ${count}${now ? ', with the latest solve' : ''}`}
                   onPointerEnter={() => setAt(i)}
                   onFocus={() => setAt(i)}
                   onBlur={() => setAt(null)}
@@ -221,11 +274,12 @@ export function Distribution({ scores, kind }: { scores: readonly number[]; kind
                     <path
                       className="bar"
                       data-on={at === i}
+                      data-now={now}
                       d={`M${x} ${bottom}v${-(tall - r)}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}v${tall - r}z`}
                     />
                   )}
                   {i % everyNth === 0 && (
-                    <text className="axis" x={left + i * slot} y={height - 4} textAnchor="middle">
+                    <text className="axis" x={left + i * slot} y={height - 3} textAnchor={i === 0 ? 'start' : 'middle'}>
                       {axisLabel(from, kind)}
                     </text>
                   )}
@@ -240,6 +294,7 @@ export function Distribution({ scores, kind }: { scores: readonly number[]; kind
             <span>
               {bins[at].count} of {total} solves, {Math.round((bins[at].count / total) * 100)}%
             </span>
+            {latest >= bins[at].from && latest < bins[at].to && <span className="muted">Your latest solve is here</span>}
           </Tip>
         )}
       </div>
@@ -249,7 +304,7 @@ export function Distribution({ scores, kind }: { scores: readonly number[]; kind
 
 /** Solves per day, one column per week, for as many weeks as fit. */
 export function Calendar({ days }: { days: Map<number, number> }) {
-  const [ref, width] = useWidth<HTMLDivElement>();
+  const [ref, width] = useSize<HTMLDivElement>();
   const [at, setAt] = useState<{ day: number; count: number; x: number } | null>(null);
   const [cell, top] = [15, 18];
   const weeks = Math.min(53, Math.max(0, Math.floor((width - 34) / cell)));

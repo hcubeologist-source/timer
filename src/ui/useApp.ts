@@ -13,17 +13,19 @@ export function useSession(app: App) {
   return app.session;
 }
 
-/** Keeps up with an element's width, for charts that draw themselves to fit. */
-export function useWidth<T extends HTMLElement>() {
-  const [width, setWidth] = useState(0);
+/** Keeps up with an element's size, for charts that draw themselves to fit. */
+export function useSize<T extends HTMLElement>() {
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const observer = useRef<ResizeObserver>(undefined);
   const ref = useCallback((element: T | null) => {
     observer.current?.disconnect();
     if (!element) return;
-    observer.current = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    observer.current = new ResizeObserver(([{ contentRect }]) =>
+      setSize({ width: Math.floor(contentRect.width), height: Math.floor(contentRect.height) }),
+    );
     observer.current.observe(element);
   }, []);
-  return [ref, width] as const;
+  return [ref, width, height] as const;
 }
 
 /** Copies text and reports success for a moment, so a button can say "Copied". */

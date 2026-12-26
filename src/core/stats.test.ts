@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { averageText } from './averageText';
-import { DNF, formatScore, formatSolve, scoreOf } from './score';
-import { bestHistory, histogram, nextAverageOf5, rollingAverages, summarize } from './stats';
+import { DNF, formatChange, formatScore, formatSolve, scoreOf } from './score';
+import { bestHistory, histogram, nextAverageOf5, recentChange, rollingAverages, shareBeaten, summarize } from './stats';
 import type { Solve } from './types';
 
 const solve = (ms: number, rest: Partial<Solve> = {}): Solve => ({
@@ -87,4 +87,23 @@ it('puts every finished solve in exactly one bar', () => {
   expect(bins.length).toBeLessThanOrEqual(17);
   expect(bins.at(-1)!.to).toBe(Infinity);
   expect(histogram([])).toEqual([]);
+});
+
+describe('how the last solve and the latest solves compare', () => {
+  it('counts the share of other results the last one beat', () => {
+    expect(shareBeaten([10, 20, 30, 40, 50, 35])).toBe(0.4);
+    expect(shareBeaten([10, 20, 30, 40, DNF, 35])).toBe(0.4); // a DNF counts as beaten
+    expect(shareBeaten([10, 20, 30, 40, 50, 50])).toBe(0);
+  });
+  it('says nothing about a DNF, or with too few others', () => {
+    expect([shareBeaten([10, 20, 30, 40, 50, DNF]), shareBeaten([10, 20, 30]), shareBeaten([])]).toEqual([null, null, null]);
+  });
+  it('compares the latest solves with the ones before them, without DNFs', () => {
+    expect(recentChange([99, 10, 20, DNF, 30, 40, 50], 3)).toEqual({ now: 40, before: 15 });
+    expect(recentChange([10, 20, 30], 2)).toBeNull();
+    expect(recentChange([DNF, DNF, 30, 40], 2)).toBeNull();
+  });
+  it('writes a change with its sign', () => {
+    expect([1230, -350, 4, 0].map((change) => formatChange(change, 'time'))).toEqual(['+1.23', '−0.35', '0.00', '0.00']);
+  });
 });

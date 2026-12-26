@@ -20,7 +20,7 @@ export function DevicesView({ app }: { app: App }) {
 
   if (!('bluetooth' in navigator)) {
     return (
-      <div className="page narrow">
+      <div className="page">
         <h1>Devices</h1>
         <div className="empty">
           <p>This browser cannot use Bluetooth.</p>
@@ -31,7 +31,7 @@ export function DevicesView({ app }: { app: App }) {
   }
 
   return (
-    <div className="page narrow">
+    <div className="page">
       <h1>Devices</h1>
       <ul className="card devices">
         {DEVICES.map(([kind, label, help]) => {
