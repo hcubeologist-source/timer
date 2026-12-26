@@ -14,7 +14,7 @@ export interface ModeInfo {
 }
 
 const mode = (name: string, help: string, timer: TimerKind | null = null, cube = false): ModeInfo => ({ name, help, timer, cube });
-const TOGETHER = 'The timer starts and stops the clock. The cube records every turn, so you also see your pickup and drop times. Stopping before it is solved gives +2 or DNF.';
+const TOGETHER = 'The timer starts and stops the clock. The cube records every turn, so you also see your pickup and drop times. Stopping before it is solved gives +2 or DNF, and turning it between the scramble and the start gives DNF.';
 const ON_3X3 = 'For 3x3.';
 
 /** The ways to time a solve. One is in use at a time, and the whole page follows it. */

@@ -305,8 +305,9 @@ describe('CubeTracker', () => {
   });
 
   describe('while a timer starts and stops the clock', () => {
-    let outcomes: (Recording | 'solved' | '+2' | 'dnf')[];
+    let outcomes: (Recording | 'solved' | '+2' | 'dnf' | 'too soon')[];
     const outcome = {
+      onTurnedTooSoon: () => void outcomes.push('too soon'),
       onSolved: (recording: Recording | null) => void outcomes.push(recording ?? 'solved'),
       onUnsolved: (isOneTurnShort: boolean, recording: Recording | null) => {
         outcomes.push(isOneTurnShort ? '+2' : 'dnf');
@@ -356,7 +357,7 @@ describe('CubeTracker', () => {
       tracker.begin(5000);
       play(all, 5400, 200);
       tracker.stop(1300, 6300, outcome);
-      expect(outcomes).toMatchObject([{ pickup: 400 }]);
+      expect(outcomes).toMatchObject(['too soon', { turns: "F@0 U@200 U@400 R'@600", pickup: 400 }]);
     });
     it('gives +2 for one turn too few, and DNF for more', () => {
       const stopAfter = (turns: string) => {
@@ -416,6 +417,62 @@ describe('CubeTracker', () => {
       tracker.stop(1300, 6300, outcome);
       expect([outcomes, solved]).toEqual([[], []]);
     });
+    describe('and the scrambled cube is turned before it starts', () => {
+      const solveIt = () => {
+        tracker.begin(10_000);
+        play(all, 10_400, 200);
+        tracker.stop(1300, 11_300, outcome);
+      };
+      it('makes the solve a DNF, even if the turn was taken back', () => {
+        play('L', 6000);
+        expect(status).toMatchObject({ isTurnedTooSoon: true, undo: ["L'"] });
+        play("L'", 7000);
+        expect(status).toMatchObject({ isTurnedTooSoon: true, stage: 'scrambled' });
+        solveIt();
+        expect(outcomes).toMatchObject(['too soon', { pickup: 400 }]);
+        expect(status.isTurnedTooSoon).toBe(false);
+      });
+      it('also when the cube is not solved in the end', () => {
+        play('L', 6000);
+        tracker.begin(10_000);
+        play('F U', 10_400, 200);
+        tracker.stop(1300, 11_300, outcome);
+        tracker.giveUp();
+        expect(outcomes).toEqual(['too soon', 'dnf']);
+      });
+      it('also when only its position tells of the turn', () => {
+        tracker.handle({ ...report(faceletsAfter("R U2 F' L")), timestamp: 6000 });
+        expect(status.isTurnedTooSoon).toBe(true);
+      });
+      it('starts over with a new inspection, a new scramble or a solved cube', () => {
+        play("L L'", 6000);
+        tracker.startOver();
+        expect(status).toMatchObject({ isTurnedTooSoon: false, stage: 'scrambled' });
+        play('L', 7000);
+        tracker.startOver(); // no fresh start while it is not scrambled as it should be
+        expect(status.isTurnedTooSoon).toBe(true);
+        tracker.setScramble("R U2 F'");
+        expect(status.isTurnedTooSoon).toBe(false);
+        play("L'", 8000);
+        play(all, 8500);
+        expect(status).toMatchObject({ isTurnedTooSoon: false, solved: true });
+        expect(outcomes).toEqual([]);
+      });
+      it('counts what the user calls scrambled as the scramble', () => {
+        play('L', 6000);
+        tracker.arm();
+        expect([status.isTurnedTooSoon, status.stage, scrambled]).toEqual([false, 'scrambled', 2]);
+        play('D', 7000);
+        expect(status.isTurnedTooSoon).toBe(true);
+      });
+      it('does not mistake the first turn for it when the start is heard late', () => {
+        play('F', 5400);
+        tracker.begin(5800); // really 5000
+        play("U U R'", 5900, 200);
+        tracker.stop(1500, 6500, outcome);
+        expect(outcomes).toEqual([{ turns: "F@0 U@500 U@700 R'@900", pickup: 400 }]);
+      });
+    });
     it('works without a scramble it can follow, as for blindfolded solves', () => {
       tracker.setScramble(null);
       expect(status.stage).toBe('free');
@@ -425,6 +482,7 @@ describe('CubeTracker', () => {
       expect(outcomes).toEqual([{ turns: "F@0 U@200 U@400 R'@600", pickup: 20_000 }]);
     });
     it('is one turn short however that turn goes', () => {
+      tracker.setScramble(null);
       for (const last of SOLVE.split(' ')) {
         tracker.reset();
         tracker.handle(report(faceletsAfter(last)));

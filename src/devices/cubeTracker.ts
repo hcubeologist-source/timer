@@ -35,6 +35,8 @@ export interface CubeStatus extends Step {
   undo: string[];
   /** For an unfinished solve: whether one turn would have solved it, which is a +2. */
   isOneTurnShort: boolean;
+  /** The scrambled cube was turned before the timer started, so the solve will be a DNF. */
+  isTurnedTooSoon: boolean;
 }
 
 /** What a cube recorded of a solve that a timer timed. */
@@ -70,6 +72,8 @@ interface Handlers {
 export interface Outcome {
   /** The cube is solved. The recording is missing if some of its turns are. */
   onSolved: (recording: Recording | null) => void;
+  /** The scrambled cube was turned before the clock started, which is a DNF. Comes before the others. */
+  onTurnedTooSoon: () => void;
   /** It is not. One turn short is a +2, and more is a DNF. */
   onUnsolved: (isOneTurnShort: boolean, recording: Recording | null) => void;
 }
@@ -199,7 +203,9 @@ export class CubeTracker {
   private timerStartedAt = 0;
   private stopped: { ms: number; startedAt: number; at: number; outcome: Outcome } | null = null;
   /** The latest turns before the clock started, with the cube as it was before each. */
-  private lately: { move: Move; before: CubieCube }[] = [];
+  private lately: { move: Move; before: CubieCube; at: number }[] = [];
+  /** When the scrambled cube was turned while the timer had not started yet, which is not allowed. */
+  private turnedAt: number | null = null;
 
   constructor(private readonly handlers: Handlers) {}
 
@@ -227,6 +233,7 @@ export class CubeTracker {
       ...this.step,
       undo: (this.astray ?? []).map(([face, amount]) => turnName(face, 4 - amount)).reverse(),
       isOneTurnShort: this.stage === 'unfinished' && this.isOneTurnShort(),
+      isTurnedTooSoon: this.turnedAt !== null,
     };
   }
 
@@ -246,15 +253,31 @@ export class CubeTracker {
   /** The timer started, so the turns from now on are a solve. */
   begin(time: number) {
     if (!this.isTimed || this.stage === 'solving') return;
-    const early = this.lately.filter(({ move }) => move.localTimestamp !== null && move.localTimestamp > time - EARLY_MS);
-    const began = early[0]?.before ?? this.cube;
-    if (began.toFaceCube() === SOLVED_FACELET) return; // solved with another cube
-    this.began = began;
-    this.moves = early.map(({ move }) => move);
+    this.began = this.cube;
+    this.moves = [];
+    this.takeFrom(time);
+    if (this.began.toFaceCube() === SOLVED_FACELET) return; // solved with another cube
     this.interrupted = this.unheard = this.lostReady = false;
     this.stopped = null;
     this.timerStartedAt = time;
     this.moveTo('solving');
+  }
+
+  /** Turns heard shortly before the clock started belong to the solve. */
+  private takeFrom(startedAt: number) {
+    const from = startedAt - EARLY_MS;
+    const early = this.lately.filter(({ at }) => at > from);
+    this.lately = this.lately.filter(({ at }) => at <= from);
+    this.began = early[0]?.before ?? this.began;
+    this.moves.unshift(...early.map(({ move }) => move));
+    if (this.turnedAt !== null && this.turnedAt > from) this.turnedAt = null;
+  }
+
+  /** Inspection begins. Whatever was done to the cube before is forgotten if it is scrambled as it should be. */
+  startOver() {
+    if (this.stage !== 'scrambled' || this.turnedAt === null) return;
+    this.turnedAt = null;
+    this.moveTo('scrambled');
   }
 
   /**
@@ -264,7 +287,11 @@ export class CubeTracker {
   stop(ms: number, at: number, outcome: Outcome) {
     if (!this.isTimed || this.stage !== 'solving') return;
     // Both messages of the timer say when it started, and neither can come too early.
-    this.stopped = { ms, at, startedAt: Math.min(this.timerStartedAt, at - ms), outcome };
+    const startedAt = Math.min(this.timerStartedAt, at - ms);
+    this.stopped = { ms, at, startedAt, outcome };
+    this.takeFrom(startedAt);
+    if (this.turnedAt !== null) outcome.onTurnedTooSoon();
+    this.turnedAt = null;
     this.finishIfSolved();
   }
 
@@ -287,6 +314,7 @@ export class CubeTracker {
     this.toldSolved = false;
     this.stopped = null;
     this.lately = [];
+    this.turnedAt = null;
     this.stage = 'free';
     this.locate();
     this.handlers.onCube({ type: 'sync' });
@@ -313,12 +341,15 @@ export class CubeTracker {
         // Blindfolded scrambles end in wide turns, which a cube cannot report. It is shown but not followed.
       }
     }
-    if (!this.isOpen) this.locate();
+    if (this.isOpen) return;
+    this.turnedAt = null;
+    this.locate();
   }
 
-  /** For a cube scrambled some other way: the next turn starts the clock. */
+  /** The user says the cube is scrambled, whichever way that was done. */
   arm() {
     if (this.isOpen || this.stage === 'scrambled' || this.status.solved) return;
+    this.turnedAt = null;
     this.moveTo('scrambled');
     this.handlers.onScrambled();
   }
@@ -389,6 +420,7 @@ export class CubeTracker {
     this.moves = [];
     this.lately = [];
     this.stopped = null;
+    this.turnedAt = null;
     this.interrupted = this.unheard = false;
     this.stage = isUntouched ? 'scrambled' : 'free';
     this.locate();
@@ -431,10 +463,17 @@ export class CubeTracker {
       this.moveTo('solving');
       this.handlers.onStart(event.localTimestamp ?? event.timestamp);
     } else {
-      if (this.isTimed) this.lately = [...this.lately.slice(-5), { move: event, before }];
+      const at = event.localTimestamp ?? event.timestamp;
+      this.noteTurn(at);
+      if (this.isTimed) this.lately = [...this.lately.slice(-5), { move: event, before, at }];
       this.locate([event.face, amount]);
     }
     this.finishIfSolved();
+  }
+
+  /** A turn that does not start the clock was made at `at`. */
+  private noteTurn(at: number) {
+    if (this.isTimed && this.stage === 'scrambled') this.turnedAt ??= at;
   }
 
   /** Claiming to be exactly solved cannot happen by chance, so then the cube is right and the correction is not. */
@@ -473,6 +512,7 @@ export class CubeTracker {
     this.serial = serial ?? latest;
     this.reported = claim;
     if (!this.trustIfSolved() && this.toldSolved) this.correct();
+    this.noteTurn(timestamp);
     this.changed();
     if (lostReady && this.stage !== 'scrambled') this.handlers.onStartedUnseen();
   }
@@ -486,6 +526,7 @@ export class CubeTracker {
 
   /** Works out where the cube is on the way from solved to scrambled. */
   private locate(latest?: [number, number]) {
+    if (this.facelets === SOLVED_FACELET) this.turnedAt = null; // that scramble is done with
     if (!this.paths) {
       this.step = START;
       this.astray = null;

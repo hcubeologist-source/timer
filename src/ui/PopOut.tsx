@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import type { App } from '../app';
 import { APP_NAME } from '../config';
 import { EVENT_IDS, EVENTS, type EventId } from '../core/events';
+import { CubeButtons } from './CubePanel';
 import { Scramble } from './Scramble';
 import { Notice, QuickAverages, SolveBar } from './SolveBar';
 import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
-import { useAppState, useTimer } from './useApp';
+import { useAppState, useCubePresence, useTimer } from './useApp';
 
 interface PictureInPicture {
   requestWindow(options: { width: number; height: number }): Promise<Window>;
@@ -45,6 +46,7 @@ export async function openPopOut(app: App) {
 export function PopOut({ app }: { app: App }) {
   const { popOut, settings, event } = useAppState(app);
   const { phase } = useTimer(app);
+  const cube = useCubePresence(app);
   useEffect(() => (popOut ? app.keys.attach(popOut) : undefined), [app, popOut]);
   useEffect(() => {
     if (!popOut) return;
@@ -58,6 +60,7 @@ export function PopOut({ app }: { app: App }) {
         <Scramble app={app} />
       </div>
       <TimerFace app={app} />
+      {cube === 'here' && <CubeButtons app={app} />}
       <div className="fades under">
         <QuickAverages app={app} />
         <div className="small-tools">

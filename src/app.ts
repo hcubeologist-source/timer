@@ -225,6 +225,12 @@ export class App {
     if (settings.calls !== before.calls) call(settings.calls, 8);
   }
 
+  /** The user says their cube is solved, so there is nothing to inspect. */
+  cubeIsSolved() {
+    if (this.engine.getSnapshot().phase !== 'running') this.engine.cancel();
+    this.devices.markCubeSolved();
+  }
+
   /** Inspection goes on without a sound, or with the sound it had before. */
   toggleCalls() {
     const { calls } = this.settings;
@@ -393,6 +399,21 @@ export class App {
     const saved = () => this.state.get().solves.find((solve) => solve.id === id);
     let added: { penalty: Penalty; before: Penalty } | null = null;
     this.devices.finishRecording(ms, {
+      onTurnedTooSoon: () => {
+        const solve = saved();
+        if (!solve || solve.penalty === 'dnf') return;
+        const { penalty } = solve;
+        this.edit(solve, { penalty: 'dnf' });
+        this.state.set({
+          notice: {
+            text: 'You turned the cube before you started the timer, so this solve is a DNF',
+            undo: async () => {
+              const now = saved();
+              if (now) this.edit(now, { penalty });
+            },
+          },
+        });
+      },
       onSolved: (recording) => {
         const solve = saved();
         if (!solve) return;

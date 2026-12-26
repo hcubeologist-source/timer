@@ -54,6 +54,7 @@ function useHint(app: App): string {
   if (missing) return `Connect your ${DEVICE_NAMES[missing]} to begin`;
   if (!timer && presence === 'missing') return 'Connect your cube to begin';
   if (guide) {
+    if (guide.isTurnedTooSoon) return 'Turned before the start, so this solve will be a DNF';
     if (guide.stage === 'unfinished') {
       return guide.isOneTurnShort ? 'One turn from solved when you stopped, so +2' : 'Not solved when you stopped, so DNF';
     }
@@ -130,15 +131,13 @@ function Clock({ app }: { app: App }) {
   );
 }
 
-/** Connects the timer, and offers ways out for when the cube has lost count of its own turns. */
+/** Connects the timer. */
 function Help({ app }: { app: App }) {
   const { timer } = useMode(app);
   const missing = useMissingTimer(app);
-  const presence = useCubePresence(app);
-  const guide = useCubeGuide(app);
-  const { phase, owner } = useTimer(app);
+  const { phase } = useTimer(app);
   const error = useDevicePart(app, (devices) => (missing ? devices[missing].error : undefined));
-  if (!timer && presence !== 'here') return null;
+  if (!timer) return null;
   // The box stays when it is empty, so the time does not jump when a button appears.
   return (
     <div className="help">
@@ -147,20 +146,6 @@ function Help({ app }: { app: App }) {
           <ConnectButton app={app} kind={missing}>{`Connect ${DEVICE_NAMES[missing]}`}</ConnectButton>
           {error && <p className="error">{error}</p>}
         </>
-      )}
-      {!missing && phase === 'idle' && guide?.stage === 'unsolved' && (
-        <>
-          <button onClick={() => app.devices.markCubeSolved()}>It is solved</button>
-          {!timer && <button onClick={() => app.devices.tracker.arm()}>Time it from here</button>}
-        </>
-      )}
-      {phase === 'idle' && guide?.stage === 'unfinished' && (
-        <button onClick={() => app.devices.markCubeSolved()}>It was solved</button>
-      )}
-      {phase === 'running' && owner === 'smart-cube' && (
-        <button className="quiet late" onClick={() => app.devices.markCubeSolved()}>
-          Solved, but still running?
-        </button>
       )}
     </div>
   );

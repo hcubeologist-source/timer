@@ -75,7 +75,7 @@ export class Devices {
     'smart-cube': { state: 'off' },
     'gan-timer': { state: 'off' },
     'qiyi-timer': { state: 'off' },
-    cube: { stage: 'free', solved: true, done: 0, half: false, undo: [], isOneTurnShort: false },
+    cube: { stage: 'free', solved: true, done: 0, half: false, undo: [], isOneTurnShort: false, isTurnedTooSoon: false },
     lastCube: rememberedCube(),
     askingAddress: null,
   });
@@ -145,8 +145,11 @@ export class Devices {
         options.onNotice(`Your cube missed ${count(turns, 'turn')} in that solve. The app put ${turns === 1 ? 'it' : 'them'} back in.`);
       },
     });
+    let inspectedFrom: number | null = null;
     engine.subscribe(() => {
-      const { phase, owner, startedAt } = engine.getSnapshot();
+      const { phase, owner, startedAt, inspectionAt } = engine.getSnapshot();
+      if (inspectionAt !== null && inspectionAt !== inspectedFrom) this.tracker.startOver();
+      inspectedFrom = inspectionAt;
       if (phase === 'running' && owner !== SMART_CUBE && this.state.get()[SMART_CUBE].state === 'on') this.tracker.begin(startedAt!);
       // When a solve is cancelled, the cube should stop thinking it is being timed.
       else if (phase === 'idle' && this.tracker.isOpen && !this.tracker.isStopped) this.tracker.reset();

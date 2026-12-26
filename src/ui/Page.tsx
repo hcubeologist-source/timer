@@ -19,7 +19,7 @@ import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
 import { Distribution, Trend } from './charts';
 import { useAppState, useCubePresence, useMode, useSession, useTimer } from './useApp';
-import { LiveCube } from './LiveCube';
+import { CubePanel } from './CubePanel';
 import { LatestSteps, SlowCases } from './Steps';
 
 const VIEWS: [View, IconName, string][] = [
@@ -141,7 +141,7 @@ const TimerView = memo(({ app }: { app: App }) => {
           <Scramble app={app} />
         </div>
         <div className="hero" data-with-cube={cube !== null}>
-          {cube === 'here' && <LiveCube app={app} />}
+          {cube === 'here' && <CubePanel app={app} />}
           {cube === 'missing' && <ConnectCube app={app} />}
           <TimerFace app={app} />
         </div>

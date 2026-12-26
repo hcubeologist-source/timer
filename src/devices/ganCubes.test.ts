@@ -494,7 +494,7 @@ describe('a GAN cube and a GAN timer together', () => {
   const SCRAMBLE = "R U2 F' L D B' R2 U F D' L2 B";
   const SOLVE = "B' L2 D F' U' R2 B D' L' F U2 R'".split(' ').flatMap((turn) => (turn[1] === '2' ? [turn[0], turn[0]] : [turn]));
   let cube: ReturnType<typeof ganCube>, timer: ReturnType<typeof ganTimer>, devices: Devices, engine: TimerEngine;
-  let results: Finished[], outcomes: (Recording | 'solved' | '+2' | 'dnf')[], notices: string[], next: Cube, dropAnswers: boolean;
+  let results: Finished[], outcomes: (Recording | 'solved' | '+2' | 'dnf' | 'too soon')[], notices: string[], next: Cube, dropAnswers: boolean;
   /** `lost`: the message does not arrive. `unnoticed`: not even the cube knows of the turn. */
   type Fate = 'heard' | 'lost' | 'unnoticed';
   const turn = async (moves: readonly string[], gap = 100, fate: (i: number) => Fate = () => 'heard') => {
@@ -530,6 +530,7 @@ describe('a GAN cube and a GAN timer together', () => {
       onFinish: (result) => {
         results.push(result);
         devices.finishRecording(result.ms, {
+          onTurnedTooSoon: () => outcomes.push('too soon'),
           onSolved: (recording) => outcomes.push(recording ?? 'solved'),
           onUnsolved: (isOneTurnShort) => outcomes.push(isOneTurnShort ? '+2' : 'dnf'),
         });
@@ -578,6 +579,19 @@ describe('a GAN cube and a GAN timer together', () => {
     await turn(SCRAMBLE.split(' ').flatMap((move) => (move[1] === '2' ? [move[0], move[0]] : [move])));
     await solve([...SOLVE.slice(0, -4), 'R', 'U', 'F', 'L']);
     expect([outcomes, results.length]).toEqual([['+2', 'dnf'], 2]);
+  });
+  it('gives DNF for a turn during inspection, until a new inspection starts', async () => {
+    await turn(['L']);
+    await solve(["L'", ...SOLVE.slice(0)]);
+    expect(outcomes).toMatchObject(['too soon', { pickup: expect.any(Number) }]);
+    await turn(SCRAMBLE.split(' ').flatMap((move) => (move[1] === '2' ? [move[0], move[0]] : [move])));
+    await turn(['L', "L'"], 200);
+    expect(devices.tracker.status.isTurnedTooSoon).toBe(true);
+    engine.cancel();
+    engine.startInspection(performance.now());
+    expect(devices.tracker.status.isTurnedTooSoon).toBe(false);
+    await solve(SOLVE);
+    expect(outcomes).toHaveLength(3);
   });
   it('gives no penalty to a cube that does not answer', async () => {
     await solve(SOLVE.slice(0, -1), undefined, () => (dropAnswers = true));

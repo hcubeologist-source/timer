@@ -743,7 +743,9 @@ nav,
 .hint {
   min-height: 1.45em;
   margin-top: 2px;
+  padding-inline: 12px;
   color: var(--muted);
+  text-align: center;
 }
 .face:has(.help) {
   --below: 124px;
@@ -756,15 +758,6 @@ nav,
   gap: 8px;
   min-height: 34px;
   margin-top: 6px;
-}
-.late {
-  animation: appear 0.3s 8s both;
-}
-@keyframes appear {
-  from {
-    visibility: hidden;
-    opacity: 0;
-  }
 }
 .typing input {
   width: 100%;
@@ -862,7 +855,8 @@ nav,
 
 /* The smart cube used last, while it is not connected */
 
-.connect-cube {
+.connect-cube,
+.cube-side {
   display: grid;
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   justify-items: center;
@@ -870,6 +864,22 @@ nav,
   height: 100%;
   max-height: 400px;
   min-height: 0;
+}
+.cube-side {
+  padding-bottom: 14px;
+}
+.cube-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.cube-buttons button {
+  padding-inline: 11px;
+  font-size: 0.92rem;
+}
+[data-solving='true'] .cube-buttons {
+  opacity: 0.5;
 }
 .connect-cube .cube-view {
   filter: grayscale(1);
@@ -2208,6 +2218,14 @@ kbd {
   margin: 0;
   font-size: 0.85rem;
 }
+.small-timer .cube-buttons {
+  flex-wrap: nowrap;
+  margin-bottom: 4px;
+}
+.small-timer .cube-buttons button {
+  min-height: 30px;
+  font-size: 0.85rem;
+}
 .small-timer .under {
   gap: 2px;
   padding: 0;
@@ -2471,7 +2489,8 @@ kbd {
   .image-panel .scramble-image {
     height: 84px;
   }
-  .connect-cube {
+  .connect-cube,
+  .cube-side {
     grid-template: minmax(0, 1fr) / 150px auto;
     align-items: center;
     justify-content: center;
@@ -2483,6 +2502,12 @@ kbd {
   }
   .connect-cube .quiet {
     margin-left: -14px;
+  }
+  .cube-side {
+    padding-bottom: 0;
+  }
+  .cube-side .cube-buttons {
+    flex-direction: column;
   }
   .hero[data-with-cube='true'] {
     grid-template: minmax(0, 170px) minmax(130px, 1fr) / minmax(0, 1fr);
