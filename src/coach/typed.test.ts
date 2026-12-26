@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAlg, SOLVED } from '../core/cube3';
 import { cubeNet, FACES } from '../core/cubeNet';
-import { kindOf, readMoves, type Kind } from './typed';
+import { kindOf, readMoves, withoutScramble, type Kind } from './typed';
 
 const read = (text: string, kind: Kind = 3, isScramble = false) => readMoves(text, kind, { isScramble }).join(' ');
 const problem = (text: string, kind: Kind, isScramble = false) => {
@@ -52,4 +52,12 @@ test('every move of a scramble can be drawn', () => {
   const net = (alg: string) => [...applyAlg(SOLVED, alg)].map((face) => FACES[face]).join('');
   for (const alg of ["Rw U M E' S2 x F", 'Lw Uw2 Dw Bw M2']) expect(cubeNet(3, read(alg, 3, true))).toBe(net(alg));
   expect(cubeNet(4, "2R' Rw R'")).toBe(cubeNet(4, ''));
+});
+
+test('leaves out the scramble at the top of a whole reconstruction', () => {
+  const scramble = "R2 U Fw' Uw2";
+  expect(withoutScramble(`${scramble}\n\nx' // inspection\nR U // white`, scramble).trim()).toBe("x' // inspection\nR U // white");
+  expect(withoutScramble("R2  U Fw'\nUw2", scramble)).toBe('');
+  for (const text of ["R2 U Fw' Uw2'", "R2 U Fw'", 'R U', '']) expect(withoutScramble(text, scramble)).toBe(text);
+  expect(withoutScramble('R U', '')).toBe('R U');
 });

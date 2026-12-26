@@ -408,7 +408,7 @@ function planOf({ hold, start, first, insert, spin, way, price }: Found, style: 
   }
   if (way) {
     steps.push({
-      id: 'll', part: way.list === 'pyraminx-l4e' ? 3 : 2, name: !way.name ? 'Line up' : way.list === 'pyraminx-l4e' ? 'Last four edges' : 'Last three edges',
+      id: 'll', part: way.list === 'pyraminx-l4e' ? 3 : 2, name: !way.name ? 'AUF' : way.list === 'pyraminx-l4e' ? 'Last four edges' : 'Last three edges',
       moves: [...spin, ...way.moves], facts: {}, ...(way.name && { set: way.list, caseName: way.name, caseId: caseId(way.list, way.name) }),
     });
   }

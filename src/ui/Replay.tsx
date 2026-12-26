@@ -7,6 +7,7 @@ import { formatSolve } from '../core/score';
 import { handsOf, METHODS, replayOf, splitsOf, wordsForLeft, type Splits, type Step } from '../core/steps';
 import { formatMs } from '../core/time';
 import type { Solve } from '../core/types';
+import { ORDINALS } from '../coach/splitsText';
 import { Segments } from './Controls';
 import { CubeView, useCubeScreen } from './CubeScreen';
 import { Icon } from './Icon';
@@ -286,7 +287,7 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-/** The solve as text that can be pasted into any cube site: scramble, how to hold it, then the moves by step. */
+/** The solve as text that can be pasted into any cube site: scramble, how to hold it, the moves by step and the result. */
 function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: PlayerProps['replay']): string {
   // Held another way, every sticker has the colour of another face.
   const byFace = (cube: Stickers) => cube.map((colour) => [0, 1, 2, 3, 4, 5].findIndex((face) => cube[face * 9 + 4] === colour)).join();
@@ -303,7 +304,8 @@ function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: Pla
   const lines = splits
     ? splits.steps.flatMap((step) => {
         const words = writeMoves(moves.filter((move) => move.done > step.start && move.done <= step.end));
-        const name = !step.detail || step.detail === 'Skipped' ? step.name : step.detail.startsWith(step.name) ? step.detail : `${step.name}, ${step.detail}`;
+        const pair = /^pair(\d)$/.exec(step.id)?.[1];
+        const name = pair ? `${ORDINALS[+pair - 1]} pair` : step.id === 'cross' ? `${FACE_NAMES[splits.bottom]} cross` : !step.detail || step.detail === 'Skipped' ? step.name : step.detail.startsWith(step.name) ? step.detail : `${step.name}, ${step.detail}`;
         const left = wordsForLeft(step, solve.penalty);
         const note = `${name}${words.length > 0 ? ` ${formatMs(step.to - step.from)}` : ''}${left ? ` (${left[0].toLowerCase()}${left.slice(1)})` : ''}`;
         return words.length > 0 || left ? [`${words.map(({ text }) => text).join(' ')} // ${note}`.trim()] : [];
@@ -312,9 +314,9 @@ function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: Pla
   const hands = handsOf(solve);
   const around = hands ? `, pickup ${formatMs(hands.pickup)}, drop ${formatMs(hands.drop)}` : '';
   return [
-    `${formatSolve(solve)}, ${eventInfo(solve.event).name}${around}`,
-    ...(hold === undefined ? [] : ['', solve.scramble, '', ...(hold ? [`${hold} // inspection`] : [])]),
+    ...(hold === undefined ? [] : [solve.scramble, '', ...(hold ? [`${hold} // inspection`] : [])]),
     ...lines,
+    `// ${formatSolve(solve)}${around}`,
   ].join('\n');
 }
 
@@ -368,7 +370,7 @@ function Export({ app, solve, splits, replay, length }: Omit<PlayerProps, 'autoP
         ))}
       {failed && <span className="error">The video could not be made in this browser.</span>}
       <button onClick={() => copy(writeOut(solve, splits, replay))}>
-        <Icon name={copied ? 'check' : 'copy'} /> {copied ? 'Copied' : 'Copy moves'}
+        <Icon name={copied ? 'check' : 'copy'} /> {copied ? 'Copied' : 'Copy splits'}
       </button>
     </div>
   );

@@ -8,7 +8,7 @@ import type { Review, ReviewQuestion } from '../coach/review';
 import { summaryOf, takenAs, whyNoSteps } from '../coach/reviewWords';
 import type { CoachEvent } from '../coach/sets';
 import { SCRAMBLED } from '../coach/tutor';
-import { kindOf, readMoves } from '../coach/typed';
+import { kindOf, readMoves, withoutScramble } from '../coach/typed';
 import { walkOf } from '../coach/walk';
 import { count } from '../core/count';
 import type { Stickers } from '../core/cube3';
@@ -73,9 +73,9 @@ function useReview(app: App, question: ReviewQuestion | null): Asked | null {
   return question && asked;
 }
 
-const parse = (text: string, event: CoachEvent): { moves: string[]; wrong?: string } => {
+const parse = (text: string, event: CoachEvent, scramble: string): { moves: string[]; wrong?: string } => {
   try {
-    return { moves: readMoves(text, kindOf(event)!) };
+    return { moves: readMoves(withoutScramble(text, scramble), kindOf(event)!) };
   } catch (error) {
     return { moves: [], wrong: (error as Error).message };
   }
@@ -141,7 +141,7 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
     const timer = setTimeout(() => setSettled(typed), SETTLED_MS);
     return () => clearTimeout(timer);
   }, [typed]);
-  const { moves, wrong } = useMemo(() => parse(settled, event), [settled, event]);
+  const { moves, wrong } = useMemo(() => parse(settled, event, scramble), [settled, event, scramble]);
   const isWanted = isRead || !isSlow(event);
 
   const question = useMemo((): ReviewQuestion | null => {
@@ -168,7 +168,7 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   if (isShown) {
     return (
       <ReviewView
-        key={recorded ? recorded.turns : settled} event={event} review={review} cube={asked!.question.cube} ms={recorded?.ms}
+        key={recorded ? recorded.turns : settled} event={event} scramble={scramble} review={review} cube={asked!.question.cube} ms={recorded?.ms}
         note={review.taken && takenAs(review.taken, asked!.question.cube, event)}
         head={<Scramble app={app} plain />} aside={know} onSeeCoach={onSeeCoach}
       >

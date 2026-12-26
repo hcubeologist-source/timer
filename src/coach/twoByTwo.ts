@@ -231,7 +231,7 @@ function planOf({ hold, path, state, ways, price }: Found, style: Style): Plan {
   }
   for (const way of ways) {
     const isFlat = way.list === 'ortega-oll';
-    const name = !way.name ? 'Line up' : isFlat ? 'OLL' : way.list === 'pbl' ? 'PBL' : way.list.startsWith('tcll') ? 'TCLL' : way.list.toUpperCase();
+    const name = !way.name ? 'AUF' : isFlat ? 'OLL' : way.list === 'pbl' ? 'PBL' : way.list.startsWith('tcll') ? 'TCLL' : way.list.toUpperCase();
     steps.push({
       id: isFlat ? 'oll' : way.list === 'pbl' ? 'pll' : 'll', part: isFlat ? 2 : 3, name, moves: way.moves, facts: {},
       set: way.name ? way.set : undefined, caseName: way.name || undefined, caseId: way.name ? caseId(way.list, way.name) : undefined,

@@ -87,10 +87,12 @@ export function MethodChoice() {
   return (
     <div className="method-choice">
       <Segments label="Method" options={[['yau', 'Yau'], ['redux', 'Reduction']]} value={method} onChange={(method) => choose({ method })} />
-      <label title="The last eight edges in three goes: three, two and three. Without it, in whatever order is easiest.">
-        <span>3-2-3 edge pairing</span>
-        <Switch label="3-2-3 edge pairing" value={inRounds} onChange={(inRounds) => choose({ inRounds })} />
-      </label>
+      {method === 'yau' && (
+        <label title="The last eight edges in three goes: three, two and three. Without it, in whatever order is easiest.">
+          <span>3-2-3 edge pairing</span>
+          <Switch label="3-2-3 edge pairing" value={inRounds} onChange={(inRounds) => choose({ inRounds })} />
+        </label>
+      )}
     </div>
   );
 }
@@ -143,7 +145,7 @@ export function Know({ event }: { event: CoachEvent }) {
         <section className="know-row">
           <div>
             <b>Method</b>
-            <p className="muted">Yau makes the cross on the way. Reduction does all centres, then all edges. With 3-2-3, the last eight edges go in three rounds; without it, in whatever order is easiest.</p>
+            <p className="muted">Yau makes the cross on the way, and with 3-2-3 its last eight edges go in three rounds. Reduction does all centres first, then the edges two at a time.</p>
           </div>
           <MethodChoice />
         </section>

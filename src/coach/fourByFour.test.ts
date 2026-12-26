@@ -4,12 +4,12 @@ import { applyAlg4, asCube3, onCube4, SOLVED4, SPOTS4 } from '../core/cube4';
 import { answer } from './coach';
 import { countTurns, isRotation } from './cube';
 import { fourCourse } from './course';
-import { paritiesOf } from './fourByFour';
 import { caseId, casesOf } from './lists';
 import { pictureOf } from './pictures';
 import type { Plan, Question } from './plan';
 import { LEVELS } from './sets';
 import { caseNameOf, describe, holdOf, reasonOf, spell, titleOf } from './words';
+import { paritiesOf } from './whole4';
 
 const FULL = [...LEVELS['444'][2].sets];
 const PARITY = [...LEVELS['444'][3].sets];
@@ -50,13 +50,13 @@ const joined = (cube: Uint8Array) =>
     return isEdge && same.length === 1 && cube[i] === cube[same[0]] && back(i) === back(same[0]) ? [[cube[i], back(i)].sort().join()] : [];
   })).size;
 
-test('pairs the edges three, two and three at a time, each with one slice and back', () => {
+test('pairs the edges a few at a time, each with one slice and back', () => {
   for (const method of ['yau', 'redux'] as const) {
     for (let i = 0; i < 3; i++) {
       const cube = applyAlg4(SOLVED4, scramble());
       const [plan] = ask(cube, { method });
       const course = fourCourse(plan, cube);
-      const at = plan.steps.flatMap(({ facts }, step) => (facts.round && facts.round !== 'below' ? [step] : []));
+      const at = plan.steps.flatMap(({ facts }, step) => (facts.round ? [step] : []));
       expect(at.length).toBeGreaterThan(0);
       for (const step of at) {
         const { moves, facts, pieces } = plan.steps[step];
@@ -81,7 +81,7 @@ test('puts edges in from the front, turning the cube for it', () => {
   for (const method of ['yau', 'redux', 'yau'] as const) {
     for (let i = 0; i < 4; i++) {
       const [plan] = ask(applyAlg4(SOLVED4, scramble()), { method });
-      const rounds = plan.steps.filter(({ facts }) => facts.round && facts.round !== 'below');
+      const rounds = plan.steps.filter(({ facts }) => facts.round);
       // With eight or seven edges left it begins with three.
       const left = rounds.reduce((sum, { pieces }) => sum + pieces!.length, 0);
       if (method === 'yau' && left >= 7) expect(rounds[0].pieces).toHaveLength(3);
@@ -107,10 +107,22 @@ test('holds the cross underneath when its last edge goes in', () => {
   }
 });
 
+test('pairs two at a time when the centres come first, and three only to begin or to end with', () => {
+  for (let i = 0; i < 8; i++) {
+    const [plan] = ask(applyAlg4(SOLVED4, scramble()), { method: 'redux', inRounds: i % 2 === 0 });
+    const edges = plan.steps.filter(({ id }) => id === 'edges');
+    expect(edges.every(({ facts }) => facts.round)).toBe(true);
+    const sizes = edges.map(({ pieces }) => pieces!.length);
+    expect(sizes.join('-')).not.toBe('3-2-3');
+    expect(sizes.filter((n) => n === 2).length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(3);
+  }
+}, 60_000);
+
 test('pairs them any way that is easy when somebody does not want rounds', () => {
-  for (const method of ['yau', 'redux'] as const) {
+  for (let i = 0; i < 2; i++) {
     const cube = applyAlg4(SOLVED4, scramble());
-    const [plan] = ask(cube, { method, inRounds: false });
+    const [plan] = ask(cube, { inRounds: false });
     expect(plan.steps.some(({ facts }) => facts.round)).toBe(false);
     expect(isWhole(fourCourse(plan, cube).cubes.at(-1)!)).toBe(true);
   }

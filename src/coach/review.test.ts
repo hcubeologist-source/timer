@@ -130,7 +130,8 @@ test('a recording says the same as the typed moves', () => {
     const typed = review({ ...known, cube, solve: { moves } });
     const own = review({ ...known, cube, solve: { turns: reported(cube, moves) } });
     expect(own.isSolved).toBe(true);
-    expect(own.steps.map(({ id }) => id)).toEqual(typed.steps.map(({ id }) => id));
+    // With the moves, as it is a different solve every time.
+    expect(own.steps.map(({ id }) => id), moves.join(' ')).toEqual(typed.steps.map(({ id }) => id));
     expect(own.steps.map(({ pairs }) => pairs)).toEqual(typed.steps.map(({ pairs }) => pairs));
     // The rotations are guessed, so it can come out a little different.
     expect(Math.abs(own.accuracy - typed.accuracy)).toBeLessThan(18);

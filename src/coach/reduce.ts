@@ -285,7 +285,7 @@ export interface ReduceStep {
   /** The upper half is still turned after it, so the centres are apart for now. */
   isTurned?: boolean;
   /** How a round of pairing goes, and its parts. */
-  round?: Round | 'below';
+  round?: Round;
   acts?: Act[];
 }
 export type Round = 'line' | 'cycle' | 'flip';
@@ -588,6 +588,8 @@ const MOST_BEFORE = 4;
 const MOST_LINED = 5;
 const MOST_SWAPS = 2;
 const ROUND_WIDTH = 220;
+/** There are twice as many ways to swap edges while the bottom may turn as well. */
+const TWOS_WIDTH = 60;
 const ROUND_KEPT = 36;
 /** A finished edge left in the middle has to be put away later. */
 const LEFT_BEATS = 1.2;
@@ -680,61 +682,72 @@ function pairRound(starts: readonly Pairing[], goal: number, round: Round, pool:
   return [...ends.values()].sort((a, b) => a.value - b.value).slice(0, ROUND_KEPT).map(({ end }) => end);
 }
 
-const BELOW = HALVES.flatMap((sticker, i) => (i < TWIN[i] && [faceOf(sticker), faceOf(BACKS[i])].includes(D) ? [N + i, N + TWIN[i]] : []));
-/** Brings finished edges down until all four places at the bottom are taken. */
-function putBelow(starts: readonly Pairing[]): Pairing[] {
-  const turns = OUTER.map((move) => swapOf(chunkOf([move])));
-  const done: Pairing[] = [];
-  let row = starts.map((at) => ({ at, value: 0 }));
-  const seen = new Set<string>();
-  for (let level = 0; level < 9; level++) {
-    done.push(...row.filter(({ at }) => countPairs(at.state, BELOW) === 4).map(({ at }) => at));
-    if (done.length >= ROUND_KEPT / 2) break;
-    row = row.flatMap(({ at }) => turns.flatMap((turn) => {
-      if (at.chunk?.moves.at(-1)![0] === turn.moves[0][0]) return [];
-      const next = on(at, turn);
-      const key = String.fromCharCode(...next.state.subarray(N));
-      if (seen.has(key)) return [];
-      seen.add(key);
-      return [{ at: next, value: next.beats - 3 * countPairs(next.state, BELOW) }];
-    })).sort((a, b) => a.value - b.value).slice(0, WIDTH);
+/** A slice, one place turned over or swapped, and the slice back again, in one. */
+const flips = once(() => {
+  const over = ["R U R' F R' F' R", "L' U' L F' L F L'", "F R' F' R", "F' L F L'"].map(split);
+  const ways = cheapest(over.flatMap((moves) => HOLDS_Y.flatMap((hold) => ['', 'U', "U'", 'U2'].map((lead) => chunkOf([...(lead ? [lead] : []), ...heldRound(moves, hold)])))), EDGE_PLACES).map(swapOf);
+  return [0, 1].flatMap((slice) => ways.map((way) => ({ slice, way, does: after(after(SLICES[slice].does, way.does), SLICES[1 - slice].does) })));
+});
+const MOST_BEFORE_FLIP = 3;
+/** Joins two edges that share their halves crosswise. */
+function pairCrosswise(starts: readonly Pairing[], { chunks, home }: Pool, width: number): Pairing[] {
+  const places = flips().map(({ does }) => home.map((place) => does[place]));
+  let row: Lined[] = starts.map((at) => ({ at, had: pairsAt(at.state, home), joined: 0, value: at.beats }));
+  const ends: Pairing[] = [];
+  for (let before = 0; before <= MOST_BEFORE_FLIP; before++) {
+    for (const { at, had } of row) {
+      flips().forEach(({ slice, way }, i) => {
+        const now = pairsAt(at.state, places[i]);
+        if ((now & had) !== had || countBits(now & ~had) !== 2) return;
+        ends.push(on(on(on(at, SLICES[slice], SLICED[slice]), way), SLICES[1 - slice], 0));
+      });
+    }
+    // One more swap first costs more than any other way to turn it over saves.
+    if (ends.length > 0) break;
+    row = narrowed(row.flatMap((from) => chunks.slice(SLICES.length).map((chunk) => ({ from, chunk, value: from.at.beats + chunk.by[from.at.hold].beats }))), home, width);
   }
-  return done.sort((a, b) => a.beats - b.beats).slice(0, ROUND_KEPT / 2);
+  const seen = new Set<string>();
+  return ends.sort((a, b) => a.beats - b.beats).filter(({ state }) => !seen.has(keyOf(state, home)) && seen.add(keyOf(state, home))).slice(0, ROUND_KEPT);
 }
 
-/** Pairs edges in rounds: the first four with nothing else in the way if none are done, then three, two and three. */
-function pairInRounds(start: Small, isWhole: boolean): { end: Pairing; steps: ReduceStep[] } | null {
+/**
+ * How many edges each turn there and back pairs when the centres are all done first: two at a time, and three to
+ * end with. With an even number to go three come first, or two are left for the end.
+ */
+function byTwos(left: number): number[] {
+  const twos = (n: number) => Array.from({ length: Math.max(0, n / 2) }, () => 2);
+  if (left % 2 === 1) return [...twos(left - 3), 3];
+  return left >= 10 ? [3, ...twos(left - 6), 3] : twos(left);
+}
+
+/** Pairs edges in rounds: three, two and three of the last eight, or two at a time from the first to the last. */
+function pairInRounds(start: Small, twos: readonly number[] | null): { end: Pairing; steps: ReduceStep[] } | null {
   const { home } = wholePool();
   let ways: Pairing[] = [beginning(start)];
   /** The last of each round. */
   const marks = new Set<Pairing>(ways);
-  const go = (next: Pairing[]) => {
-    ways = next;
-    next.forEach((one) => marks.add(one));
-  };
   const left = () => 12 - countBits(pairsAt(ways[0].state, home));
+  const pool = twos ? wholePool() : upperPool();
   /** The first of these that can be done. */
-  const pair = (pool: Pool, isFirst: boolean) => {
-    for (const width of [ROUND_WIDTH, ROUND_WIDTH * 8]) {
-      for (const goal of ROUND_OF[left()]) {
-        const rounds: Round[] = left() === 2 ? ['flip'] : goal === 2 ? ['cycle', 'flip'] : isFirst ? ['line', 'cycle'] : ['cycle'];
-        for (const round of rounds) {
-          const next = pairRound(ways, goal, round, pool, width);
-          if (next.length > 0) return next;
-        }
+  const pair = (goals: readonly number[], isFirst: boolean) => {
+    const narrow = twos ? TWOS_WIDTH : ROUND_WIDTH;
+    const widths = [narrow, narrow * (twos ? 3 : 8)];
+    // Two at a time is worth a longer look before it becomes something else.
+    const tries = twos ? goals.flatMap((goal) => widths.map((width) => ({ goal, width }))) : widths.flatMap((width) => goals.map((goal) => ({ goal, width })));
+    for (const { goal, width } of tries) {
+      const rounds: Round[] = left() === 2 ? ['flip'] : goal === 2 ? ['cycle', 'flip'] : isFirst ? ['line', 'cycle'] : ['cycle'];
+      for (const round of rounds) {
+        const next = round === 'flip' ? pairCrosswise(ways, pool, width) : pairRound(ways, goal, round, pool, width);
+        if (next.length > 0) return next;
       }
     }
     return [];
   };
-  while (isWhole && left() > 8) {
-    go(pair(wholePool(), false));
+  for (let round = 0; left() > 0; round++) {
+    // When a round cannot be had as planned, what is left goes on from there.
+    ways = pair(twos?.[round] && twos[round] <= left() ? [twos[round], ...ROUND_OF[left()]] : ROUND_OF[left()], round === 0);
     if (ways.length === 0) return null;
-  }
-  if (isWhole) go(putBelow(ways));
-  if (ways.length === 0) return null;
-  for (let isFirst = true; left() > 0; isFirst = false) {
-    go(pair(upperPool(), isFirst));
-    if (ways.length === 0) return null;
+    ways.forEach((one) => marks.add(one));
   }
   const [end] = ways;
   return { end, steps: roundSteps(end, marks) };
@@ -770,7 +783,7 @@ function roundSteps(end: Pairing, marks: ReadonlySet<Pairing>): ReduceStep[] {
     }
     if (!marks.has(at) || moves.length === 0) continue;
     const pairs = pairsAt(at.state, home);
-    steps.push({ id: 'edges', moves, colours: coloursOf(pairs & ~had), acts, round: pairs === had ? 'below' : isCycle ? 'cycle' : countBits(pairs & ~had) === 2 ? 'flip' : 'line' });
+    steps.push({ id: 'edges', moves, colours: coloursOf(pairs & ~had), acts, round: isCycle ? 'cycle' : countBits(pairs & ~had) === 2 ? 'flip' : 'line' });
     [moves, acts, had, isCycle, sliced, lined] = [[], [], pairs, false, 0, 0];
   }
   return steps;
@@ -796,7 +809,7 @@ export interface Wanted {
   /** Colours the cross can have. */
   crosses: readonly number[];
   method: Method;
-  /** Pairs the last eight edges as three, two and three. */
+  /** With Yau: pairs the last eight edges as three, two and three. */
   inRounds: boolean;
 }
 interface Begun {
@@ -889,12 +902,16 @@ export function reduce(stickers: Stickers, { crosses, method, inRounds }: Wanted
     const over = isRedux ? ["z'"] : [];
     const start = after(line.state, doing(over));
     const pool = isRedux ? wholePool() : upperPool();
-    const inThrees = inRounds ? pairInRounds(start, isRedux) : null;
-    const end = inThrees?.end ?? pairFreely(start, pool);
+    const twos = isRedux ? byTwos(12 - countPairs(start, pool.home)) : null;
+    const isFree = !isRedux && !inRounds;
+    const free = isFree ? pairFreely(start, pool) : null;
+    // One way of looking can come to nothing where the other does not.
+    const rounds = free ? null : pairInRounds(start, twos);
+    const end = free ?? rounds?.end ?? pairFreely(start, pool);
     if (!end) continue;
     const beats = line.beats + end.beats;
     if (found && found.beats <= beats) continue;
-    const edges = inThrees?.steps ?? freeSteps(end, pool);
+    const edges = rounds?.steps ?? freeSteps(end, pool);
     // Turning the cube over belongs to what is done after it, and to what came before when nothing does.
     const before = [...line.steps, ...(over.length > 0 ? [{ id: 'cross-edge' as const, moves: over, colours: [] }] : [])];
     const isLoose = before.at(-1)!.colours.length === 0;

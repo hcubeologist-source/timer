@@ -85,7 +85,7 @@ function pairNotes({ turns, same, best, rotations, outlook, grade, misplaced, lo
 /** A part of a solve of another puzzle than the 3x3. */
 function stageNotes({ turns, coachTurns = turns, outlook, grade, best, title = '', part }: ReviewStep): string[] {
   if (!grade) return title === 'Tips' ? ['The tips are the same for everybody.'] : [];
-  if (title === 'Line up') return [`${count(turns, 'turn')} to finish.`];
+  if (title === 'AUF') return [`${count(turns, 'turn')} to finish.`];
   const isTop = part === 2 || part === 3;
   const notes = [
     coachTurns < turns && best ? `${count(turns, 'turn')}, and ${coachTurns} would do.`

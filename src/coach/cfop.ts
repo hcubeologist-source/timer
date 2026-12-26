@@ -642,7 +642,7 @@ function searcher(search: Search) {
       if (!knows(way)) return [];
       if (way.moves.length === 0) return [{ ...end, cube: after(end.cube, way.does), beats: end.beats + LOOK_SKIP }];
       const step: PlanStep = {
-        id: way.name ? id : 'pll', part: id === 'pll' ? 3 : 2, name: way.name ? name : 'Line up', set: way.name ? way.set : undefined, caseName: way.name,
+        id: way.name ? id : 'pll', part: id === 'pll' ? 3 : 2, name: way.name ? name : 'AUF', set: way.name ? way.set : undefined, caseName: way.name,
         caseId: way.name && caseId(way.set as 'coll', way.name), moves: way.moves, facts: {},
         cost: way.beats + (way.name ? (look ?? LOOK[way.set!]!) : LOOK_SKIP),
       };

@@ -22,7 +22,8 @@ export function isSolvedAs(event: CoachEvent, cube: Stickers): boolean {
 }
 
 const CUBE_HOLDS = HOLDS.map(({ name }) => split(name));
-const holdsOf = (event: CoachEvent): readonly string[][] => (event === 'pyram' ? PYRAMINX_HOLDS.map(({ turns }) => turns) : CUBE_HOLDS);
+/** All the ways to hold it, as turns of the whole puzzle. */
+export const holdsOf = (event: CoachEvent): readonly string[][] => (event === 'pyram' ? PYRAMINX_HOLDS.map(({ turns }) => turns) : CUBE_HOLDS);
 
 /** How somebody took the puzzle before these moves, if they solve it one way or another. Null if they do not. */
 export const takenFor = (event: CoachEvent, cube: Stickers, moves: readonly string[]): string[] | null =>

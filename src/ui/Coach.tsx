@@ -133,6 +133,7 @@ function Coach({ app, event }: { app: App; event: CoachEvent }) {
 /** The coach shows how the scramble is solved. */
 function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactNode }) {
   const tutor = useTutor(app, event);
+  const { scramble } = useAppState(app);
   const { status, plans, lesson, follows, isOnward, isSolved } = useSyncExternalStore(tutor.state.subscribe, tutor.state.get);
   /** Somebody goes through the solution although their cube is not scrambled. */
   const [isLooking, setLooking] = useState(false);
@@ -174,7 +175,7 @@ function Learn({ app, event, tabs }: { app: App; event: CoachEvent; tabs: ReactN
             ) : (
               <Ways plans={plans} plan={lesson.plan} onPick={(style) => tutor.pick(style)} />
             )}
-            <Steps tutor={tutor} lesson={lesson} follows={follows && !isSolved} onLook={() => setLooking(true)} />
+            <Steps tutor={tutor} lesson={lesson} scramble={scramble ?? ''} follows={follows && !isSolved} onLook={() => setLooking(true)} />
           </>
         )}
       </aside>

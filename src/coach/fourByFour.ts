@@ -1,4 +1,4 @@
-import { applyAlg, HOLDS, opposite, pieceAt, type Stickers } from '../core/cube3';
+import { applyAlg, HOLDS, opposite, type Stickers } from '../core/cube3';
 import { applyAlg4, asCube3, onCube4 } from '../core/cube4';
 import { solveCfop } from './cfop';
 import { countTurns, fromColours, split } from './cube';
@@ -8,6 +8,7 @@ import { caseId, casesOf } from './lists';
 import type { Answer, Facts, Plan, PlanStep, Question } from './plan';
 import { beatsOf, reduce, type ReduceStep } from './reduce';
 import type { SetId } from './sets';
+import { EDGES, paritiesOf } from './whole4';
 
 /*
  * Solves a 4x4: reduce.ts makes a 3x3 of it with the cross done, and the coach for the 3x3 goes on from there.
@@ -20,25 +21,6 @@ const PLL_PARITY = split(casesOf('4x4-pll-parity')[0].algs[0]);
 /** Doing a list that everybody knows by heart costs little to recognise. */
 const LOOK_PARITY = 1.5;
 const LOOK_ONE = 3;
-
-const EDGES = [0, 1, 2, 3, 4, 5].flatMap((a) => [0, 1, 2, 3, 4, 5].flatMap((b) => (a < b && b !== opposite(a) ? [pieceAt(a, b)] : [])));
-const CORNERS = [0, 3].flatMap((a) => [1, 4].flatMap((b) => [2, 5].map((c) => pieceAt(a, b, c))));
-
-const isOdd = (places: readonly number[]) => places.reduce((odd, place, i) => places.slice(i + 1).reduce((odd, other) => odd !== other < place, odd), false);
-
-/** What is wrong with a 4x4 that looks like a 3x3. */
-export function paritiesOf(cube: Stickers): { flipped: boolean; swapped: boolean } {
-  const home = fromColours(upright(cube))!;
-  const pieceOf = (pieces: number[][], sticker: number) => pieces.findIndex((places) => places.includes(sticker));
-  /** Turning top, bottom, left or right never moves a sticker between these and the others. */
-  const isMain = (sticker: number) => [0, 3].includes(Math.floor(sticker / 9)) || ([2, 5].includes(Math.floor(sticker / 9)) && [3, 5].includes(sticker % 9));
-  const flips = EDGES.filter((places) => {
-    const main = places.find(isMain)!;
-    return !isMain(home[main]);
-  });
-  const [edges, corners] = [EDGES, CORNERS].map((pieces) => isOdd(pieces.map((places) => pieceOf(pieces, home[places[0]]))));
-  return { flipped: flips.length % 2 === 1, swapped: edges !== corners };
-}
 
 /** A cube a 3x3 could be: with one edge of the last layer turned over, or two of them swapped. */
 export function mended(cube: Stickers, { flipped, swapped }: { flipped: boolean; swapped: boolean }, top = opposite(cube[31])): Stickers {
@@ -117,7 +99,7 @@ function lastLayer(pairs: Line, own: ReadonlySet<SetId>, ask: (cube: Stickers, o
 
   const top = asCube3(flat.cube)!;
   const done = lastTurn(top);
-  if (done !== undefined) return done ? add(flat, { id: 'pll', part: 3, name: 'Line up', moves: [done], facts: {} }) : flat;
+  if (done !== undefined) return done ? add(flat, { id: 'pll', part: 3, name: 'AUF', moves: [done], facts: {} }) : flat;
   const finish = (line: Line) => {
     const cube = asCube3(line.cube)!;
     const turn = lastTurn(cube);

@@ -1,9 +1,9 @@
 import { applyTurn, HOLDS, opposite, SOLVED, type Stickers } from '../core/cube3';
-import { applyAlg4, asCube3, onCube4, SPOTS4 } from '../core/cube4';
+import { applyAlg4, asCube3, onCube4 } from '../core/cube4';
 import { applyPyraminx, goesTo, parsePyraminx, PYRAMINX, PYRAMINX_HOLDS, pyraminxSides, SIDE_COLOURS, turnPyraminx } from '../core/pyraminx';
 import { countTurns, fromColours, isRotation, onceEach, split } from './cube';
 import { effort } from './fingers';
-import { mended, paritiesOf, solveFour } from './fourByFour';
+import { mended, solveFour } from './fourByFour';
 import { holdIndexOf, rotationBetween, upright } from './guide';
 import { dislike, LOOK, PLAN_TURN } from './judge';
 import type { Plan, PlanStep } from './plan';
@@ -13,6 +13,7 @@ import { FORESEEN, gradeOf, review, stageOf, wasteOf, WORTH_SAYING, type Review,
 import { afterMoves, isSolvedAs, isUniform, takenFor } from './positions';
 import type { CoachEvent, SetId } from './sets';
 import { solveTwo } from './twoByTwo';
+import { ALL, crossEdges, hasCentres, paritiesOf } from './whole4';
 import { COLOURS } from './words';
 
 /*
@@ -73,7 +74,6 @@ const firstOf = (states: readonly Stickers[], from: number, is: (state: Stickers
   const at = states.findIndex((state, i) => i >= from && is(state, i));
   return at < 0 ? Infinity : at;
 };
-const ALL = [0, 1, 2, 3, 4, 5];
 /** Without turns of the whole puzzle before the first turn. */
 const inside = (moves: readonly string[]) => {
   const from = moves.findIndex((move) => !isRotation(move));
@@ -132,7 +132,7 @@ const two: Game = {
       const isOne = flat === Infinity;
       const isOnlyTop = moves.slice(isOne ? at : flat, solved).every((move) => isRotation(move) || move[0] === 'U' || move[0] === 'D');
       marks.push({
-        title: isOnlyTop ? 'Line up' : !isOne ? 'PBL' : isLayer ? 'Last layer' : 'Both layers at once', part: 3, at: solved, isDone: isSolved2,
+        title: isOnlyTop ? 'AUF' : !isOne ? 'PBL' : isLayer ? 'Last layer' : 'Both layers at once', part: 3, at: solved, isDone: isSolved2,
         look: () => (isOnlyTop ? 0 : isOne ? LOOK.cll! : LOOK.ortega!),
       });
     }
@@ -193,7 +193,7 @@ const pyraminx: Game = {
       const last = marks.at(-1)!.at;
       const isOnlyTop = moves.slice(last, solved).every((move) => move[0] === 'U' || isRotation(move) || isTip(move));
       marks.push({
-        title: isFour ? 'Last four edges' : isOnlyTop ? 'Line up' : 'Last three edges', part: isFour ? 3 : 2, at: solved, isDone: (state) => stage(state) >= 3,
+        title: isFour ? 'Last four edges' : isOnlyTop ? 'AUF' : 'Last three edges', part: isFour ? 3 : 2, at: solved, isDone: (state) => stage(state) >= 3,
         look: () => (isFour ? PYRAMINX_LOOK['pyraminx-l4e'] : isOnlyTop ? 0 : PYRAMINX_LOOK['pyraminx-last-layer']),
       });
       const all = firstOf(states, solved, isSolvedPyraminx);
@@ -215,20 +215,6 @@ const pyraminx: Game = {
 
 /* 4x4 */
 
-const cell = (face: number, row: number, column: number) => face * 16 + row * 4 + column;
-const CENTRE = [5, 6, 9, 10];
-/** On each side, the two stickers along every edge, and the ones round the corner from them. */
-const RIMS = ALL.map((face) => [[cell(face, 0, 1), cell(face, 0, 2)], [cell(face, 3, 1), cell(face, 3, 2)], [cell(face, 1, 0), cell(face, 2, 0)], [cell(face, 1, 3), cell(face, 2, 3)]].map((places) => ({
-  places, beside: places.map((place) => SPOTS4.findIndex(({ at }, i) => i !== place && at.every((n, axis) => n === SPOTS4[place].at[axis]))),
-})));
-const centresOf = (state: Stickers) => ALL.flatMap((face) => (isUniform(state, CENTRE.map((n) => face * 16 + n)) ? [{ face, colour: state[face * 16 + 5] }] : []));
-const hasCentres = (state: Stickers, colours: readonly number[]) => colours.every((own) => centresOf(state).some(({ colour }) => colour === own));
-/** How many whole edges of a colour lie round its centre. */
-function crossEdges(state: Stickers, colour: number): number {
-  const face = centresOf(state).find((own) => own.colour === colour)?.face;
-  if (face === undefined) return 0;
-  return RIMS[face].filter(({ places, beside }) => places.every((place) => state[place] === colour) && isUniform(state, beside)).length;
-}
 const isSolved4 = (state: Stickers) => isSolvedAs('444', state);
 const middles = (three: Stickers) => ALL.map((face) => three[face * 9 + 4]).join('');
 const CENTRES3 = new Set(HOLDS.map(({ turns }) => middles(turns.reduce(applyTurn, SOLVED))));
@@ -309,7 +295,7 @@ const four: Game = {
       const { swapped } = paritiesOf(asCube3(states[flat])!);
       const solved = firstOf(states, flat, isSolved4);
       const isOnlyTop = moves.slice(flat, solved).every((move) => move[0] === 'U' || isRotation(move));
-      marks.push({ title: isOnlyTop ? 'Line up' : swapped ? 'PLL with parity' : 'PLL', part: 3, at: solved, isDone: isSolved4 });
+      marks.push({ title: isOnlyTop ? 'AUF' : swapped ? 'PLL with parity' : 'PLL', part: 3, at: solved, isDone: isSolved4 });
     }
     return course(bottom, marks);
   },

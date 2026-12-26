@@ -4,12 +4,14 @@ import type { PlanStep } from '../coach/plan';
 import type { Grade, Review, ReviewStep } from '../coach/review';
 import { GRADE_NAMES, GRADE_SIGNS, notesOf, summaryOf, titleOfStep, verdictOf, wastedTurns, whyNoSteps, worstOf } from '../coach/reviewWords';
 import type { CoachEvent } from '../coach/sets';
+import { splitsOfReview, writeSplits } from '../coach/splitsText';
 import { walkOf } from '../coach/walk';
 import { caseNameOf, holdOf, reasonOf } from '../coach/words';
 import { count } from '../core/count';
 import type { Stickers } from '../core/cube3';
 import { FACES } from '../core/cubeNet';
 import { Segments } from './Controls';
+import { CopyButton } from './CopyButton';
 import { HoldCard } from './HoldCard';
 import { Icon } from './Icon';
 import { useChoices } from './Know';
@@ -49,6 +51,7 @@ const nameOfBest = (own: ReviewStep) =>
 
 interface Props {
   event: CoachEvent;
+  scramble: string;
   review: Review;
   /** The puzzle after the scramble, as it is held then. */
   cube: Stickers;
@@ -66,7 +69,7 @@ interface Props {
 }
 
 /** Goes over a solve somebody did, step by step, with what was good and what was not. */
-export function ReviewView({ event, review, cube, ms, note, head, aside, children, onSeeCoach }: Props) {
+export function ReviewView({ event, scramble, review, cube, ms, note, head, aside, children, onSeeCoach }: Props) {
   const { bottom, steps } = review;
   const lines = useMemo(() => linesOf(review), [review]);
   /** Lines with something to go through. A step that was skipped has nothing. */
@@ -197,7 +200,7 @@ export function ReviewView({ event, review, cube, ms, note, head, aside, childre
       </section>
       <aside className="solution" aria-label="What the coach says">
         {aside}
-        <Verdict review={review} ms={ms} />
+        <Verdict review={review} ms={ms} copy={<CopyButton of={() => writeSplits(event, scramble, cube, splitsOfReview(event, review, cube))} />} />
         <ol className="coach-steps own-steps">
           {lines.map((line, i) => {
             const { own: about, step, from } = line;
@@ -240,7 +243,7 @@ export function ReviewView({ event, review, cube, ms, note, head, aside, childre
 
 const ORDER = Object.keys(GRADE_NAMES) as Grade[];
 
-function Verdict({ review, ms }: { review: Review; ms?: number }) {
+function Verdict({ review, ms, copy }: { review: Review; ms?: number; copy: ReactNode }) {
   const { steps, accuracy, turns, rotations } = review;
   const idle = wastedTurns(review);
   const facts = [
@@ -253,6 +256,7 @@ function Verdict({ review, ms }: { review: Review; ms?: number }) {
       {steps.some(({ grade }) => grade) && <p className="accuracy"><b>{accuracy}%</b> <span className="muted">accuracy</span></p>}
       <ul>{tally.map(({ grade, n }) => <li key={grade}><Badge grade={grade} /> {n}<span className="hidden"> {GRADE_NAMES[grade]}</span></li>)}</ul>
       <p className="muted facts">{facts.join(' · ')}</p>
+      {copy}
     </div>
   );
 }

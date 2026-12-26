@@ -87,6 +87,12 @@ export function readMoves(text: string, kind: Kind = 3, { isScramble = false }: 
   return moves;
 }
 
+/** Without the scramble, for somebody who pastes a whole reconstruction that begins with it. */
+export function withoutScramble(text: string, scramble: string): string {
+  const moves = scramble.split(/\s+/).filter(Boolean).map((move) => move.replace(/[^\w]/g, '\\$&'));
+  return moves.length > 0 ? text.replace(new RegExp(`^\\s*${moves.join('\\s+')}(?=\\s|$)`), '') : text;
+}
+
 /** The moves there are, for somebody who is about to type some. */
 export function movesFor(kind: Kind): string {
   if (kind === 'pyraminx') return 'U L R B, small letters for the tips';

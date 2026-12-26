@@ -5,9 +5,11 @@ import type { Course } from '../coach/course';
 import type { Plan, PlanStep, Style } from '../coach/plan';
 import { SETS, type CoachEvent } from '../coach/sets';
 import type { Tutor } from '../coach/tutor';
+import { splitsOfPlan, writeSplits } from '../coach/splitsText';
 import { caseNameOf, holdOf, titleOf } from '../coach/words';
 import { count } from '../core/count';
 import { Switch } from './Controls';
+import { CopyButton } from './CopyButton';
 import { listOfWords, useChoices } from './Know';
 import { useLesson } from './LessonView';
 import { Pieces } from './MoveLine';
@@ -45,7 +47,7 @@ export const Piece = ({ step }: { step: PlanStep }) =>
 /** Says what a covered step is without giving away how it is done. */
 export const coveredTitle = (step: PlanStep) => (step.id === 'cross' ? 'Cross' : step.id === 'pair' ? 'Next pair' : step.id === 'v' ? 'First side' : step.name);
 
-export function Steps({ tutor, lesson, follows, onLook }: { tutor: Tutor; lesson: Course; follows: boolean; onLook: () => void }) {
+export function Steps({ tutor, lesson, scramble, follows, onLook }: { tutor: Tutor; lesson: Course; scramble: string; follows: boolean; onLook: () => void }) {
   const { done, shown, step: now } = useLesson(tutor, lesson);
   const { covered } = useChoices();
   const { event, plan, starts, steps } = lesson;
@@ -68,6 +70,7 @@ export function Steps({ tutor, lesson, follows, onLook }: { tutor: Tutor; lesson
     <>
       <div className="steps-head">
         <p className="muted">{awkward(plan, event)}</p>
+        <CopyButton of={() => writeSplits(event, scramble, lesson.cubes[0], splitsOfPlan(steps, plan))} />
         <label>
           <span>Hide until I ask</span>
           <Switch label="Hide the moves until I ask" value={covered} onChange={(covered) => choose({ covered })} />
