@@ -409,17 +409,16 @@ interface Swap extends Chunk {
   by: { beats: number; hold: number }[];
 }
 const HOLDS_Y = [0, 1, 2, 3];
-/** What it takes more to line an edge up where the half it goes to cannot be seen. */
-const OUT_OF_SIGHT = 3;
-/** With a hand given, that one puts the edges in. */
-function swapOf(chunk: Chunk, hand?: 'R' | 'L'): Swap {
-  const held = HOLDS_Y.map((hold) => {
-    const own = easeOf(heldRound(chunk.moves, hold));
-    const isOther = hand && own.moves.find(isOf('RL'))?.[0] === (hand === 'R' ? 'L' : 'R');
-    return isOther ? { ...own, beats: own.beats + OUT_OF_SIGHT } : own;
-  });
-  const ways = HOLDS_Y.map((from) => HOLDS_Y.map((to) => turnedFirst((to - from + 4) % 4, held[to])));
-  const by = ways.map((all) => all.map(({ beats }, hold) => ({ beats, hold })).reduce((a, b) => (b.beats < a.beats ? b : a)));
+const easiestOf = (ways: Held[][]) => ways.map((all) => all.map(({ beats }, hold) => ({ beats, hold })).reduce((a, b) => (b.beats < a.beats ? b : a)));
+/** What turning the cube takes more once an open slot is in front, where the hands and the eyes are. */
+const STAY_IN_FRONT = 2.5;
+function swapOf(chunk: Chunk, turning = 0): Swap {
+  const held = HOLDS_Y.map((hold) => easeOf(heldRound(chunk.moves, hold)));
+  const ways = HOLDS_Y.map((from) => HOLDS_Y.map((to): Held => {
+    const way = turnedFirst((to - from + 4) % 4, held[to]);
+    return from === to ? way : { ...way, beats: way.beats + turning };
+  }));
+  const by = easiestOf(ways);
   return { ...chunk, ways, by };
 }
 const SLICES = ["Uw'", 'Uw', 'Uw2'].map((move) => swapOf(chunkOf([move])));
@@ -431,7 +430,7 @@ const PLAIN_SLICES = SLICES.map((slice): Swap => {
   }));
   return { ...slice, ways, by: HOLDS_Y.map((hold) => ({ beats: ways[hold][hold].beats, hold })) };
 });
-const isUpper = (chunk: Swap) => SLICES.includes(chunk) || PLAIN_SLICES.includes(chunk);
+const isUpper = (chunk: Swap) => SLICES.some(({ does }) => does === chunk.does);
 const RESTORE = [HOME, doing(["Uw'"]), doing(['Uw2']), doing(['Uw'])];
 /** How far the upper half is turned by each slice, in quarters. */
 const SLICED = [3, 1, 2];
@@ -439,12 +438,55 @@ const SLICED = [3, 1, 2];
 /** The places of the edges between top and bottom, two halves after each other. */
 const MIDDLE = HALVES.flatMap((sticker, i) => (i < TWIN[i] && ![U, D].some((face) => [faceOf(sticker), faceOf(BACKS[i])].includes(face)) ? [N + i, N + TWIN[i]] : []));
 
+/** Which of those a chunk changes, by their number. */
+const slotsOf = ({ does }: { does: Small }) => [0, 1, 2, 3].filter((slot) => [0, 1].some((half) => does[MIDDLE[slot * 2 + half]] !== MIDDLE[slot * 2 + half]));
+/** The slot in front on the left and the one on the right, by how the cube is held. */
+const FRONT = HOLDS_Y.map((hold) => ["L' U L", "R U R'"].map((text) => slotsOf({ does: doing(heldRound(split(text), (4 - hold) % 4)) })[0]));
+
+/** What cannot be done with the cube held that way. */
+const NEVER: Held = { moves: [], beats: Infinity };
+/** What it takes more to pass by a slot: the next one is the one to look at. */
+const PASSING = 2.5;
+/** Whoever began with Uw goes round with y, and with y' after Uw'. */
+const isOnward = (by: number, isLeft: boolean) => by !== (isLeft ? 1 : 3);
+/**
+ * A swap for lining up. After Uw the upper halves are seen in front on the left and their other halves go in on the
+ * right, and y brings the next one. After Uw' it is the other way round. The cube is turned on its own.
+ */
+function linedUp(chunk: Chunk, isLeft: boolean): Swap {
+  const slots = slotsOf(chunk);
+  const held = HOLDS_Y.map((hold) => (slots.length === 1 && slots[0] === FRONT[hold][isLeft ? 0 : 1] ? easeOf(heldRound(chunk.moves, hold)) : NEVER));
+  const ways = HOLDS_Y.map((from) => HOLDS_Y.map((to): Held => {
+    const by = (to - from + 4) % 4;
+    if (by === 0 || held[to] === NEVER) return held[to];
+    return isOnward(by, isLeft) ? { moves: [TURNS_Y[by], ...held[to].moves], beats: held[to].beats + beatsOf([TURNS_Y[by]]) + (by === 2 ? PASSING : 0) } : NEVER;
+  }));
+  return { ...chunk, ways, by: easiestOf(ways) };
+}
+/** What it takes more when the next round cannot go on in one of the two slots in front. */
+const NOT_IN_FRONT = 5;
+/** The slice back, with the cube held so that an edge that is still to be paired is in front, on the right or the left. */
+function slicedBack(slice: Swap, state: Small): Swap {
+  const end = after(state, slice.does);
+  const left = [0, 1, 2, 3].filter((slot) => TWIN[end[MIDDLE[slot * 2]]] !== end[MIDDLE[slot * 2 + 1]]);
+  const ways = slice.ways.map((all) => all.map((way, to) => (left.some((slot) => FRONT[to].includes(slot)) ? way : { ...way, beats: way.beats + NOT_IN_FRONT })));
+  return { ...slice, ways, by: easiestOf(ways) };
+}
+/** The same after lining up, where the cube goes on round the way it went. */
+function linedBack(isLeft: boolean, state: Small): Swap {
+  const slice = slicedBack(PLAIN_SLICES[isLeft ? 1 : 0], state);
+  const ways = slice.ways.map((all, from) => all.map((way, to) => (isOnward((to - from + 4) % 4, isLeft) ? way : NEVER)));
+  return { ...slice, ways, by: easiestOf(ways) };
+}
+
 /** Edges that are still to be paired, and what may be done for it. */
 interface Pool {
   /** The slices first, then the ways to swap edges. */
   chunks: readonly Swap[];
-  /** The same for lining up. After Uw' the upper halves are seen on the right and go to the left, after Uw it is the other way round. */
+  /** The same for lining up, after Uw' and after Uw. */
   inSight: () => readonly (readonly Swap[])[];
+  /** For 3-2-3: open slots are to be in front from round to round, and finished edges may stay in the middle. */
+  isInFront: boolean;
   /** The places of the two halves of every edge, one after the other. */
   home: readonly number[];
   /** Where those halves come from once a chunk is done, and then the upper half turned back from `offset`. `middle` has only the places between top and bottom. */
@@ -452,12 +494,12 @@ interface Pool {
   /** The same for a chunk and then the first or second slice. */
   ahead: () => (readonly number[])[][];
 }
-function poolOf(swaps: readonly Chunk[], isIn: (face: number) => boolean): Pool {
-  const chunks = [...SLICES, ...swaps.map((chunk) => swapOf(chunk))];
+function poolOf(swaps: readonly Chunk[], isIn: (face: number) => boolean, turning = 0): Pool {
+  const chunks = [...SLICES, ...swaps.map((chunk) => swapOf(chunk, turning))];
   const home = HALVES.flatMap((sticker, i) => (i < TWIN[i] && [faceOf(sticker), faceOf(BACKS[i])].every(isIn) ? [N + i, N + TWIN[i]] : []));
   return {
-    chunks, home,
-    inSight: once(() => (['L', 'R'] as const).map((hand) => [...SLICES, ...swaps.map((chunk) => swapOf(chunk, hand))])),
+    chunks, home, isInFront: turning > 0,
+    inSight: once(() => [true, false].map((isLeft) => [...SLICES, ...swaps.map((chunk) => linedUp(chunk, isLeft))])),
     lookups: onceEach((offset: number) => chunks.map(({ does }) => {
       const back = after(does, RESTORE[offset]);
       return { now: home.map((place) => does[place]), safe: home.map((place) => back[place]), middle: MIDDLE.map((place) => back[place]) };
@@ -470,6 +512,8 @@ function poolOf(swaps: readonly Chunk[], isIn: (face: number) => boolean): Pool 
 }
 /** The eight edges that are left when four are done underneath, and all twelve. */
 const upperPool = once(() => poolOf(exchanges(), (face) => face !== D));
+/** The same eight for 3-2-3, where the cube stays as it is after the first three. */
+const frontPool = once(() => poolOf(exchanges(), (face) => face !== D, STAY_IN_FRONT));
 const wholePool = once(() => poolOf([...exchanges(), ...lowExchanges()], () => true));
 
 const countPairs = (state: Small, places: readonly number[]) => {
@@ -692,14 +736,19 @@ function pairRound(starts: readonly Pairing[], goal: number, round: Round, pool:
       const { at, had, joined } = from;
       const own = isLine ? pool.inSight()[at.offset === 1 ? 1 : 0] : chunks;
       for (let which = SLICES.length; which < chunks.length; which++) {
+        if (own[which].by[at.hold].beats === Infinity) continue;
         const places = lookups(at.offset)[which];
         const safe = pairsAt(at.state, places.safe);
         if ((safe & had) !== had) continue;
-        const fresh = (isLine ? pairsAt(at.state, places.middle) : safe) & ~had;
-        const n = countBits(fresh);
-        if (n > goal || (isLine && !mayStore && (safe & ~had) !== fresh)) continue;
-        if (n === goal && (!isCycle || (fresh & joined) !== 0)) {
-          const end = on(on(at, own[which]), SLICES[at.offset === 1 ? 0 : 1], 0);
+        // Lining up is about the middle. With 3-2-3, what lies there finished already is one of the three.
+        const fresh = safe & ~had;
+        const inMiddle = isLine ? pairsAt(at.state, places.middle) & (pool.isInFront ? ~0 : ~had) : 0;
+        const n = countBits(isLine ? inMiddle : fresh);
+        if (n > goal || (isLine && !mayStore && (fresh & ~inMiddle) !== 0)) continue;
+        if (n === goal && fresh !== 0 && (!isCycle || (fresh & joined) !== 0)) {
+          const last = on(at, own[which]);
+          const back = SLICES[at.offset === 1 ? 0 : 1];
+          const end = on(last, isLine ? linedBack(at.offset === 3, last.state) : pool.isInFront ? slicedBack(back, last.state) : back, 0);
           const key = keyOf(end.state, home);
           const old = ends.get(key);
           const value = end.beats + LEFT_BEATS * countPairs(end.state, MIDDLE);
@@ -752,6 +801,14 @@ function byTwos(left: number): number[] {
   return left >= 10 ? [3, ...twos(left - 6), 3] : twos(left);
 }
 
+/**
+ * How to line up, from what is best on. Once the slice is turned, what lies in the slots hangs together in rings: each
+ * upper half belongs to the lower half of another. Three can only be lined up where a ring is longer than four. One of
+ * four closes by itself, so all four join, and shorter ones have to be broken up before the slice.
+ */
+const LOOKS: { brings: number; goal?: number; mayStore?: boolean }[] = [
+  { brings: 0 }, { brings: 0, mayStore: true }, { brings: 0, goal: 4, mayStore: true }, { brings: 1 }, { brings: 2 },
+];
 /** Pairs edges in rounds: three, two and three of the last eight, or two at a time from the first to the last. */
 function pairInRounds(start: Small, twos: readonly number[] | null, slice: FirstSlice = 'any'): { end: Pairing; steps: ReduceStep[] } | null {
   const { home } = wholePool();
@@ -759,7 +816,7 @@ function pairInRounds(start: Small, twos: readonly number[] | null, slice: First
   /** The last of each round. */
   const marks = new Set<Pairing>(ways);
   const left = () => 12 - countBits(pairsAt(ways[0].state, home));
-  const pool = twos ? wholePool() : upperPool();
+  const pool = twos ? wholePool() : frontPool();
   /** The first of these that can be done. */
   const pair = (goals: readonly number[], isFirst: boolean) => {
     const narrow = twos ? TWOS_WIDTH : ROUND_WIDTH;
@@ -771,9 +828,9 @@ function pairInRounds(start: Small, twos: readonly number[] | null, slice: First
       for (const round of rounds) {
         const slices = isFirst && slice !== 'any' ? [slice === 'Uw' ? 1 : 0] : undefined;
         // Beginning with the slice comes before moving anything out of the way for it.
-        const looks: [number, number, boolean?][] = round === 'line' ? [[0, width], [0, width * 4, true], [1, width], [2, width]] : [[0, width]];
-        for (const [brings, wide, mayStore] of looks) {
-          const next = round === 'flip' ? pairCrosswise(ways, pool, wide) : pairRound(ways, goal, round, pool, wide, slices, brings, mayStore);
+        const looks = round === 'line' ? LOOKS.filter(({ mayStore }) => !twos || !mayStore).map((look) => ({ goal, ...look })) : [{ goal, brings: 0 }];
+        for (const { goal, brings, mayStore } of looks) {
+          const next = round === 'flip' ? pairCrosswise(ways, pool, width) : pairRound(ways, goal, round, pool, width, slices, brings, mayStore);
           if (next.length > 0) return next;
         }
       }
@@ -932,8 +989,8 @@ export function reduce(stickers: Stickers, { crosses, method, inRounds, firstSli
     }));
   }).sort(byBeats).slice(0, KEPT / 2);
   const isRedux = method === 'redux';
-  // One edge that is paired by chance makes it three, two and two, which is no shorter and ends less well.
-  const isUneven = ({ line }: Begun) => inRounds && !isRedux && countPairs(line.state, upperPool().home) === 1;
+  // One edge on top that is paired by chance makes it three, two and two, which is no shorter and ends less well.
+  const isUneven = ({ line }: Begun) => inRounds && !isRedux && countPairs(line.state, upperPool().home) === 1 && countPairs(line.state, MIDDLE) === 0;
   const worth = (own: Begun) => own.line.beats + (isUneven(own) ? UNEVEN_BEATS : 0);
   const begun = (isRedux ? centresOnly : crossFirst)(starts).sort((a, b) => worth(a) - worth(b));
 
@@ -947,7 +1004,8 @@ export function reduce(stickers: Stickers, { crosses, method, inRounds, firstSli
     const isFree = !isRedux && !inRounds;
     const free = isFree ? pairFreely(start, pool) : null;
     // One way of looking can come to nothing where the other does not.
-    const rounds = free ? null : pairInRounds(start, twos, isRedux ? 'any' : firstSlice);
+    const inTwos = twos && Array.from({ length: 6 }, () => 2);
+    const rounds = free ? null : pairInRounds(start, twos, isRedux ? 'any' : firstSlice) ?? (inTwos && pairInRounds(start, inTwos));
     const end = free ?? rounds?.end ?? pairFreely(start, pool);
     if (!end) continue;
     const beats = line.beats + end.beats;

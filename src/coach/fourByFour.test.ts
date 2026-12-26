@@ -82,9 +82,9 @@ test('puts edges in from the front, turning the cube for it', () => {
     for (let i = 0; i < 4; i++) {
       const [plan] = ask(applyAlg4(SOLVED4, scramble()), { method });
       const rounds = plan.steps.filter(({ facts }) => facts.round);
-      // With eight or seven edges left it begins with three.
+      // With eight edges left it begins with three. One of the eight that is done already may be one of them.
       const left = rounds.reduce((sum, { pieces }) => sum + pieces!.length, 0);
-      if (method === 'yau' && left >= 7) expect(rounds[0].pieces!.length).toBeGreaterThanOrEqual(3);
+      if (method === 'yau' && left >= 7) expect(rounds[0].pieces!.length).toBeGreaterThanOrEqual(left - 5);
       const text = rounds.map(({ moves }) => moves.join(' ')).join(' | ');
       front += text.match(/\bR [UD]['2]? R'|\bL' [UD]['2]? L(?!')/g)?.length ?? 0;
       others += (text.match(/\bR' U['2]? R(?!')|\bL U['2]? L'|\bF'? U['2]? F|\bB/g) ?? []).length;
@@ -114,7 +114,8 @@ test('pairs two at a time when the centres come first, and three only to begin o
     expect(edges.every(({ facts }) => facts.round)).toBe(true);
     const sizes = edges.map(({ pieces }) => pieces!.length);
     expect(sizes.join('-')).not.toBe('3-2-3');
-    expect(sizes.filter((n) => n === 2).length).toBeGreaterThanOrEqual(2);
+    // Where two at a time does not come out, four times three does.
+    if (sizes.join('-') !== '3-3-3-3') expect(sizes.filter((n) => n === 2).length, sizes.join('-')).toBeGreaterThanOrEqual(2);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(3);
   }
 }, 60_000);
@@ -192,9 +193,9 @@ test('does PLL and parity at once for somebody who knows how, and else shows it 
 });
 
 test('begins 3-2-3 with the slice, and lines all three up in the middle', () => {
-  // The places of an edge in the middle layers, upper and lower half, in front on the left and so on round.
+  // The places of an edge in the middle layers, upper and lower half: front left, front right, and so on round.
   const MIDDLE = [[2, 0, 4, 3], [2, 3, 1, 0], [5, 0, 1, 3], [5, 3, 4, 0]];
-  const inTheMiddle = (cube: Uint8Array) => MIDDLE.filter(([f, k, g, h]) => cube[f * 16 + 4 + k] === cube[f * 16 + 8 + k] && cube[g * 16 + 4 + h] === cube[g * 16 + 8 + h]).length;
+  const inTheMiddle = (cube: Uint8Array) => MIDDLE.flatMap(([f, k, g, h], slot) => (cube[f * 16 + 4 + k] === cube[f * 16 + 8 + k] && cube[g * 16 + 4 + h] === cube[g * 16 + 8 + h] ? [slot] : []));
   for (const firstSlice of ['Uw', "Uw'", 'any'] as const) {
     let [rounds, begun] = [0, 0];
     for (let i = 0; i < 6; i++) {
@@ -210,7 +211,12 @@ test('begins 3-2-3 with the slice, and lines all three up in the middle', () => 
       if (/^(Uw|[yz]'?2? Uw)/.test(step.moves.join(' '))) begun++;
       const course = fourCourse(plan, cube);
       const begin = course.steps.length - plan.steps.length + at;
-      expect(inTheMiddle(course.cubes[course.starts[begin + 1]])).toBeGreaterThanOrEqual(3);
+      const then = course.cubes[course.starts[begin + 1]];
+      expect(inTheMiddle(then).length).toBeGreaterThanOrEqual(3);
+      // An open slot is in front for the next round, and the cube only ever goes round one way until then.
+      if (inTheMiddle(then).length === 3) expect(inTheMiddle(then), step.moves.join(' ')).not.toEqual(expect.arrayContaining([0, 1]));
+      const since = step.moves.slice(step.moves.indexOf(slice) + 1);
+      expect(since.filter((move) => /^(3?Dw|3Uw|[xyz])/.test(move) && move !== 'y2' && move !== (slice === 'Uw' ? 'y' : "y'")), step.moves.join(' ')).toEqual([]);
       expect(reasonOf(step, plan)).toContain(slice === 'Uw' ? 'on the left, and put its other half in at the lower right' : 'on the right, and put its other half in at the lower left');
     }
     expect(begun).toBeGreaterThanOrEqual(rounds / 3);

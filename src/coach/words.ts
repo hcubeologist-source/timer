@@ -93,8 +93,9 @@ function startReason({ facts, name, moves }: PlanStep, bottom: string): string {
 
 /** The first three edges, where the upper half that is seen on one side goes over to the other when the slice turns back. */
 function lineReason(moves: readonly string[], edges: number, isMoved: boolean): string {
-  const [seen, goes] = moves.find((move) => move[0] !== 'z' && move.includes('w') && !/^3/.test(move)) === "Uw'" ? ['right', 'left'] : ['left', 'right'];
-  return `${isMoved ? 'One edge is moved out of the way, and then comes the slice.' : 'The slice comes first.'} Look at the upper half in front on the ${seen}, and put its other half in at the lower ${goes}. Turn the cube and repeat. ${edges > 3 ? 'One that the slice joins goes on top, and three' : `All ${NUMBERS[edges]}`} join in the middle when the slice turns back.`;
+  const [seen, goes, turn] = moves.find((move) => move[0] !== 'z' && move.includes('w') && !/^3/.test(move)) === "Uw'" ? ['right', 'left', "y'"] : ['left', 'right', 'y'];
+  const done = edges > 3 ? `All ${NUMBERS[edges]} are done` : edges === 3 ? 'All three join in the middle' : `${edges === 2 ? 'Both join' : 'It joins'} the one that is there already`;
+  return `${isMoved ? 'One edge is moved out of the way, and then comes the slice.' : 'The slice comes first.'} Look at the upper half in front on the ${seen}, and put its other half in at the lower ${goes}. Turn the cube with ${turn} and repeat. ${done} when the slice turns back.`;
 }
 
 /** How a round of pairing goes: one slice and back again. */

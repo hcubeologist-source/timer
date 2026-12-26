@@ -25,7 +25,8 @@ test.each(['yau', 'redux'] as const)('goes over a 4x4 solved with %s', (method) 
   expect(own.isSolved).toBe(true);
   expect(own.bottom).toBe(3);
   const titles = own.steps.map((step) => titleOfStep(step, own.bottom));
-  expect(titles.filter((title) => title.endsWith(' centre'))).toHaveLength(2);
+  // Once in some hundred solves one step finishes both of the first two.
+  expect(titles.filter((title) => title.endsWith(' centre'))).toHaveLength(plan.steps.filter(({ name }) => name === 'Centre').length);
   expect(titles.includes('Three yellow edges')).toBe(method === 'yau');
   expect(titles).toContain(method === 'yau' ? 'The other edges' : 'Edges');
   expect(own.steps.some(({ id }) => id === 'pair')).toBe(true);
