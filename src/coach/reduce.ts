@@ -52,10 +52,22 @@ function fromColours(stickers: Stickers): Small | null {
 }
 
 /** Beats of a quarter turn, and what a half turn takes more. */
-const BEATS: Record<string, number> = { U: 0.9, R: 1, L: 1.2, F: 1.4, D: 1.5, B: 2.7, Rw: 1.25, Lw: 1.45, Uw: 1.3, Fw: 1.8, Dw: 1.7, Bw: 3, '3Rw': 1.7, x: 1.5, y: 1.6, z: 1.6 };
+const BEATS: Record<string, number> = { U: 0.9, R: 1, L: 1.2, F: 1.4, D: 1.5, B: 2.7, Rw: 1.25, Lw: 1.45, Uw: 1.3, Fw: 3, Dw: 1.6, Bw: 4.5, '3Rw': 1.7, '3Dw': 1.7, '3Uw': 1.7, x: 1.5, y: 1.6, z: 1.6 };
 const HALF = 1.4;
-export const beatsOf = (moves: readonly string[]) =>
-  moves.reduce((sum, move) => sum + (BEATS[move.replace(/[2']/, (mark, at) => (at === 0 ? mark : ''))] ?? 1.4) * (move.endsWith('2') ? HALF : 1), 0);
+/** Two layers one way and three the other, such as 3Rw Rw', which the hands do as one quick turn of a slice. */
+const SLICE_BEATS = 1.8;
+const isSlice = (one: string, other = '') => /^3?Rw/.test(one) && /^3?Rw/.test(other) && nameOf(one) !== nameOf(other) && (amountOf(one) + amountOf(other)) % 4 === 0;
+export function beatsOf(moves: readonly string[]): number {
+  let sum = 0;
+  for (let i = 0; i < moves.length; i++) {
+    const half = moves[i].endsWith('2') ? HALF : 1;
+    if (isSlice(moves[i], moves[i + 1])) {
+      sum += SLICE_BEATS * half;
+      i++;
+    } else sum += (BEATS[nameOf(moves[i])] ?? 1.4) * half;
+  }
+  return sum;
+}
 const threeWays = (names: string) => names.split(' ').flatMap((name) => [name, `${name}'`, `${name}2`]);
 const amountOf = (move: string) => (move.endsWith('2') ? 2 : move.endsWith("'") ? 3 : 1);
 const nameOf = (move: string) => move.replace(/['2]$/, '');
@@ -198,7 +210,10 @@ const OUTER = threeWays('U R F L D B');
 const WIDE = threeWays('Uw Rw Fw Lw Dw Bw');
 
 const firstCentre = once(() => tableFor(ALIKE, centreOf[D], 0, cheapest(sequences([...OUTER, ...WIDE], 1, () => true), centresBut([]))));
-const secondCentre = once(() => tableFor(ALIKE, centreOf[U], 0, cheapest(sequences([...OUTER, ...WIDE], 3, (does) => isWhole(does, D)), centresBut([D]))));
+/** With the first one underneath, turning the whole cube is often easier than turning the front. */
+const secondCentre = once(() => tableFor(ALIKE, centreOf[U], 0, cheapest([
+  ...sequences([...OUTER, ...WIDE], 3, (does) => isWhole(does, D)), ...threeWays('y 3Uw 3Dw').map((move) => chunkOf([move])),
+], centresBut([D]))));
 
 /** The faces round the left one, in the order in which it turns. */
 const ROUND = [U, F, D, B];
@@ -226,19 +241,40 @@ const centreTable = onceEach((key: string) => {
   return tableFor(ALIKE, centreOf[Number(face)], 0, cheapest(sequences(FREE, longest, (does) => faces.every((face) => isWhole(does, face))), centresBut([L, R, ...faces])));
 });
 
-const lastCrossTable = once(() => {
-  const keeps = keepsSlots([1, 2, 3]);
+/** Ways to turn the whole cube round. */
+const TURNS_Y = ['', 'y', 'y2', "y'"];
+/** What a side is called once the whole cube is turned with y. */
+const ROUND_Y: Record<string, string> = { R: 'F', F: 'L', L: 'B', B: 'R' };
+/** The same turns for somebody who holds the cube `hold` times further round. */
+const heldRound = (moves: readonly string[], hold: number) =>
+  moves.map((move) => move.replace(/[RFLB]/, (face) => Array.from({ length: hold }).reduce<string>((name) => ROUND_Y[name], face)));
+
+/**
+ * The last edge of the cross goes in with the cross underneath. Its two halves come together in the middle, with
+ * the upper half turned, and it goes into the gap. There is a table for each way to hold the cube, as TURNS_Y has them.
+ */
+const lastCross = once(() => {
+  // Worked out with the gap on the left, and it looks the same from all four sides.
+  const sides = [F, R, B, L].map((face) => {
+    const at = (a: number, b: number) => HALVES.findIndex((sticker, i) => faceOf(sticker) === a && faceOf(BACKS[i]) === b);
+    return [at(D, face), at(face, D)];
+  });
+  const keeps = (does: Small) => sides.slice(0, 3).every((slot) => slot.every((place) => does[N + place] === N + place));
   const isKept = (does: Small) => keeps(does) && centreOf.every((_, face) => isWhole(does, face));
   const inner = [OUTER, OUTER, OUTER].reduce<string[][][]>((lists, moves) => [...lists, lists.at(-1)!.flatMap((list) => moves.filter((move) => list.at(-1)?.[0] !== move[0]).map((move) => [...list, move]))], [[[]]])
     .slice(1).flat().map((moves) => chunkOf(moves));
-  const around = threeWays('Uw Rw Fw Dw').flatMap((wide) => {
+  const around = threeWays('Uw').flatMap((wide) => {
     const [first, last] = [moveOf(wide), moveOf(undo(wide))];
     return inner.flatMap(({ moves, does }) => {
       const all = after(after(first, does), last);
       return isKept(all) ? [chunkOf([wide, ...moves, undo(wide)], all)] : [];
     });
   });
-  return tableFor(IN_ORDER, SLOTS[0], N, cheapest([...inner.filter(({ does }) => isKept(does)), ...around], EDGE_PLACES));
+  const chunks = [...inner.filter(({ does }) => isKept(does)), ...around];
+  return [0, 1, 2, 3].map((hold) => {
+    const held = chunks.map(({ moves, does }) => ({ does, ...easeOf(heldRound(moves, hold)) }));
+    return tableFor(IN_ORDER, sides[3], N, cheapest(held, EDGE_PLACES));
+  });
 });
 
 export interface ReduceStep {
@@ -328,11 +364,10 @@ function fourCentres({ line, offset, open }: { line: Line; offset: number; open:
 
 /** Ways to swap an edge between the top and a slot while the cross stays, with the slots open to the hands. */
 const exchanges = once(() => {
-  const lists = [
-    "R U R'", "R U' R'", "R U2 R'", "R' U R", "R' U' R", "R' U2 R", "L U L'", "L U' L'", "L U2 L'", "L' U L", "L' U' L", "L' U2 L",
-    "F' U F", "F' U' F", "F' U2 F", "F U F'", "F U' F'", "F U2 F'", "F R' F' R", "F' L F L'", "R U R' F R' F' R", "L' U' L F' L F L'",
-  ].map(split);
-  const all = lists.flatMap((moves) => ['', 'U', "U'", 'U2'].map((lead) => chunkOf([...(lead ? [lead] : []), ...moves])));
+  const plain = ["R U R'", "R U' R'", "R U2 R'", "L' U L", "L' U' L", "L' U2 L"].map(split);
+  const others = ["F R' F' R", "F' L F L'", "R U R' F R' F' R", "L' U' L F' L F L'"].map(split);
+  const all = [...plain.flatMap((moves) => [0, 1, 2, 3].map((hold) => heldRound(moves, hold))), ...others]
+    .flatMap((moves) => ['', 'U', "U'", 'U2'].map((lead) => chunkOf([...(lead ? [lead] : []), ...moves])));
   return cheapest(all, EDGE_PLACES);
 });
 /** The same with the bottom, for as long as nothing down there has to stay. */
@@ -341,7 +376,46 @@ const lowExchanges = once(() => {
   const lists = exchanges().map(({ moves }) => moves.map((move) => (move === 'U' ? "D'" : under[move] ?? undo(move))));
   return cheapest(lists.map((moves) => chunkOf(moves)), EDGE_PLACES);
 });
-const SLICES = ["Uw'", 'Uw', 'Uw2'].map((move) => chunkOf([move]));
+
+/** Turns with the whole cube held in a way, and how easy they are there. */
+interface Held {
+  moves: string[];
+  beats: number;
+}
+/** What it takes more to put an edge in at the back, where nobody sees it, or with the front instead of a side. */
+const AT_THE_BACK = 2.6;
+const WITH_THE_FRONT = 1.6;
+const isOf = (faces: string) => (move: string) => faces.includes(move[0]);
+function easeOf(moves: string[]): Held {
+  const sides = moves.filter(isOf('RLFB'));
+  const hasSide = sides.some(isOf('RL'));
+  // On top, R U R' reaches the front and R' U R the back. Underneath it is the other way round.
+  const isBack = sides.length > 1 && hasSide && !sides.some(isOf('FB')) && (sides[0] === 'R' || sides[0] === "L'") === moves.some(isOf('D'));
+  return { moves, beats: beatsOf(moves) + (isBack ? AT_THE_BACK : 0) + (sides.length > 1 && !hasSide ? WITH_THE_FRONT : 0) };
+}
+/** Turning the cube and the top, or the upper half, is one move with the layers under it when they go opposite ways. */
+const AS_ONE: Record<string, string> = { "y U'": "3Dw'", "y' U": '3Dw', 'y2 U2': '3Dw2', "y Uw'": "Dw'", "y' Uw": 'Dw', 'y2 Uw2': 'Dw2' };
+function turnedFirst(by: number, own: Held): Held {
+  if (by === 0) return own;
+  const [first, ...rest] = own.moves;
+  const one = AS_ONE[`${TURNS_Y[by]} ${first}`];
+  const start = one ? [one] : [TURNS_Y[by], first];
+  return { moves: [...start, ...rest], beats: own.beats - beatsOf([first]) + beatsOf(start) };
+}
+/** A chunk with the ways to do it, by how the cube is held before and after. */
+interface Swap extends Chunk {
+  ways: Held[][];
+  /** The easiest for each way to hold it before. */
+  by: { beats: number; hold: number }[];
+}
+const HOLDS_Y = [0, 1, 2, 3];
+function swapOf(chunk: Chunk): Swap {
+  const held = HOLDS_Y.map((hold) => easeOf(heldRound(chunk.moves, hold)));
+  const ways = HOLDS_Y.map((from) => HOLDS_Y.map((to) => turnedFirst((to - from + 4) % 4, held[to])));
+  const by = ways.map((all) => all.map(({ beats }, hold) => ({ beats, hold })).reduce((a, b) => (b.beats < a.beats ? b : a)));
+  return { ...chunk, ways, by };
+}
+const SLICES = ["Uw'", 'Uw', 'Uw2'].map((move) => swapOf(chunkOf([move])));
 const RESTORE = [HOME, doing(["Uw'"]), doing(['Uw2']), doing(['Uw'])];
 /** How far the upper half is turned by each slice, in quarters. */
 const SLICED = [3, 1, 2];
@@ -349,7 +423,7 @@ const SLICED = [3, 1, 2];
 /** Edges that are still to be paired, and what may be done for it. */
 interface Pool {
   /** The slices first, then the ways to swap edges. */
-  chunks: readonly Chunk[];
+  chunks: readonly Swap[];
   /** The places of the two halves of every edge, one after the other. */
   home: readonly number[];
   /** Where those halves come from once a chunk is done, and then the upper half turned back from `offset`. */
@@ -358,7 +432,7 @@ interface Pool {
   ahead: () => (readonly number[])[][];
 }
 function poolOf(swaps: readonly Chunk[], isIn: (face: number) => boolean): Pool {
-  const chunks = [...SLICES, ...swaps];
+  const chunks = [...SLICES, ...swaps.map(swapOf)];
   const home = HALVES.flatMap((sticker, i) => (i < TWIN[i] && [faceOf(sticker), faceOf(BACKS[i])].every(isIn) ? [N + i, N + TWIN[i]] : []));
   return {
     chunks, home,
@@ -409,11 +483,16 @@ interface Pairing {
   /** How far the upper half is turned, in quarters. */
   offset: number;
   beats: number;
-  chunk: Chunk | null;
+  /** How far the whole cube has been turned round, in quarters. `state` is as if it had not been. */
+  hold: number;
+  chunk: Swap | null;
   before: Pairing | null;
 }
-const on = (before: Pairing, chunk: Chunk, offset = before.offset): Pairing =>
-  ({ state: after(before.state, chunk.does), offset, beats: before.beats + chunk.beats, chunk, before });
+const on = (before: Pairing, chunk: Swap, offset = before.offset): Pairing => {
+  const { beats, hold } = chunk.by[before.hold];
+  return { state: after(before.state, chunk.does), offset, beats: before.beats + beats, hold, chunk, before };
+};
+const beginning = (state: Small): Pairing => ({ state, offset: 0, beats: 0, hold: 0, chunk: null, before: null });
 /** From the first to the last. */
 function pathTo(end: Pairing): Pairing[] {
   const path: Pairing[] = [];
@@ -421,10 +500,23 @@ function pathTo(end: Pairing): Pairing[] {
   return path;
 }
 
+/** The moves for each part of a path, with the whole cube turned where that is easiest from beginning to end. */
+function written(path: readonly Pairing[]): { moves: string[][]; beats: number } {
+  let ends = HOLDS_Y.map((hold) => ({ beats: hold === 0 ? 0 : Infinity, moves: [[]] as string[][] }));
+  for (const { chunk } of path.slice(1)) {
+    ends = HOLDS_Y.map((to) => {
+      const from = HOLDS_Y.reduce((a, b) => (ends[b].beats + chunk!.ways[b][to].beats < ends[a].beats + chunk!.ways[a][to].beats ? b : a));
+      const way = chunk!.ways[from][to];
+      return { beats: ends[from].beats + way.beats, moves: [...ends[from].moves, way.moves] };
+    });
+  }
+  return ends.reduce((a, b) => (b.beats < a.beats ? b : a));
+}
+
 /** Pairs edges in whatever order is easiest. The upper half is turned, edges are swapped, and it turns on or back. */
 function pairFreely(start: Small, { chunks, home, lookups }: Pool): Pairing | null {
   const all = home.length / 2;
-  let row: Pairing[] = [{ state: start, offset: 0, beats: 0, chunk: null, before: null }];
+  let row: Pairing[] = [beginning(start)];
   const seen = new Map<string, number>();
   let done: Pairing | null = null;
   for (let level = 0; level < MOST_CHUNKS && row.length > 0; level++) {
@@ -434,7 +526,7 @@ function pairFreely(start: Small, { chunks, home, lookups }: Pool): Pairing | nu
       // Two turns of the upper half are one, and one swap at a time is enough while it is turned.
       const [first, last] = [isSliced ? SLICES.length : 0, isSliced || from.offset === 0 ? chunks.length : SLICES.length];
       for (let which = first; which < last; which++) {
-        const beats = from.beats + chunks[which].beats;
+        const beats = from.beats + chunks[which].by[from.hold].beats;
         if (done && beats >= done.beats) continue;
         const offset = which < SLICES.length ? (from.offset + SLICED[which]) % 4 : from.offset;
         const places = lookups(offset)[which];
@@ -464,6 +556,7 @@ function pairFreely(start: Small, { chunks, home, lookups }: Pool): Pairing | nu
 /** One step for every turn of the upper half that joins edges, together with putting them away. */
 function freeSteps(end: Pairing, { home }: Pool): ReduceStep[] {
   const path = pathTo(end);
+  const { moves: turns } = written(path);
   const paired = path.map(({ state }) => pairsAt(state, home));
   /** An edge is done from here on. */
   const doneAt = (edge: number) => paired.findLastIndex((now) => (now & edge) === 0) + 1;
@@ -471,7 +564,7 @@ function freeSteps(end: Pairing, { home }: Pool): ReduceStep[] {
   const steps: ReduceStep[] = [];
   let [moves, from] = [[] as string[], 1];
   for (let at = 1; at < path.length; at++) {
-    moves = joined(moves, path[at].chunk!.moves);
+    moves = joined(moves, turns[at]);
     const [now, next] = [path[at], path[at + 1]];
     // The last turn back belongs to what came before it.
     if (next && (!SLICES.includes(next.chunk!) || (next.offset === 0 && now.offset !== 0))) continue;
@@ -484,7 +577,7 @@ function freeSteps(end: Pairing, { home }: Pool): ReduceStep[] {
 }
 
 /** How many edges to pair next, by how many are left, and what to try when that cannot be. Eight go as three, two and three. */
-const ROUND_OF: Record<number, number[]> = { 12: [2, 3], 11: [3, 2], 10: [2, 3], 9: [2, 3], 8: [3, 2], 7: [2, 3], 6: [3, 2], 5: [2, 3], 4: [2], 3: [3], 2: [2] };
+const ROUND_OF: Record<number, number[]> = { 12: [2, 3], 11: [3, 2], 10: [2, 3], 9: [2, 3], 8: [3, 2], 7: [3, 2], 6: [3, 2], 5: [2, 3], 4: [2], 3: [3], 2: [2] };
 /** All that matters about the edges for what is still to do: a finished one is as good as another. */
 const keyOf = (state: Small, home: readonly number[]) => {
   const halves = home.map((place) => state[place]);
@@ -507,14 +600,18 @@ interface Lined {
   joined: number;
   value: number;
 }
-const narrowed = (list: Lined[], home: readonly number[], width: number) => {
+/** One that a chunk leads to, which is only made when it is among the best. */
+interface Ahead {
+  from: Lined;
+  chunk: Swap;
+  value: number;
+}
+const narrowed = (list: (Lined | Ahead)[], home: readonly number[], width: number) => {
   const seen = new Set<string>();
   const kept: Lined[] = [];
   for (const own of list.sort((a, b) => a.value - b.value)) {
     if (kept.length === width) break;
-    // What a chunk does is only worked out for those that are looked at.
-    const { state, chunk, before } = own.at;
-    const one = before && state === before.state ? { ...own, at: { ...own.at, state: after(state, chunk!.does) } } : own;
+    const one: Lined = 'chunk' in own ? { ...own.from, at: on(own.from.at, own.chunk), value: own.value } : own;
     const key = one.at.offset + keyOf(one.at.state, home);
     if (!seen.has(key)) kept.push(one);
     seen.add(key);
@@ -543,11 +640,13 @@ function pairRound(starts: readonly Pairing[], goal: number, round: Round, pool:
       }
     }
     if (isLine || before === MOST_BEFORE) break;
-    const next: Lined[] = [];
-    for (const { at, had } of row) {
+    const next: Ahead[] = [];
+    for (const from of row) {
+      const { at, had } = from;
       for (let which = SLICES.length; which < chunks.length; which++) {
-        const most = Math.max(...ahead()[which].map((places) => countBits(pairsAt(at.state, places) & ~had)));
-        next.push({ at: { ...at, beats: at.beats + chunks[which].beats, chunk: chunks[which], before: at }, had, joined: 0, value: at.beats + chunks[which].beats - PAIR_WORTH * Math.min(most, goal - 1) });
+        const [one, other] = ahead()[which];
+        const most = Math.max(countBits(pairsAt(at.state, one) & ~had), countBits(pairsAt(at.state, other) & ~had));
+        next.push({ from, chunk: chunks[which], value: at.beats + chunks[which].by[at.hold].beats - PAIR_WORTH * Math.min(most, goal - 1) });
       }
     }
     row = narrowed(next, home, width);
@@ -556,15 +655,15 @@ function pairRound(starts: readonly Pairing[], goal: number, round: Round, pool:
   const ends = new Map<string, { end: Pairing; value: number }>();
   row = narrowed(sliced, home, width);
   for (let swaps = 1; swaps <= (isLine ? MOST_LINED : MOST_SWAPS); swaps++) {
-    const next: Lined[] = [];
-    for (const { at, had, joined } of row) {
+    const next: Ahead[] = [];
+    for (const from of row) {
+      const { at, had, joined } = from;
       for (let which = SLICES.length; which < chunks.length; which++) {
         const safe = pairsAt(at.state, lookups(at.offset)[which].safe);
         if ((safe & had) !== had) continue;
         const fresh = safe & ~had;
         const n = countBits(fresh);
         if (n > goal) continue;
-        const beats = at.beats + chunks[which].beats;
         if (n === goal && (!isCycle || (fresh & joined) !== 0)) {
           const end = on(on(at, chunks[which]), SLICES[at.offset === 1 ? 0 : 1], 0);
           const key = keyOf(end.state, home);
@@ -572,7 +671,7 @@ function pairRound(starts: readonly Pairing[], goal: number, round: Round, pool:
           const value = end.beats + LEFT_BEATS * countPairs(end.state, MIDDLE);
           if (!old || value < old.value) ends.set(key, { end, value });
         } else if (swaps < (isLine ? MOST_LINED : MOST_SWAPS)) {
-          next.push({ at: { ...at, beats, chunk: chunks[which], before: at }, had, joined, value: beats - PAIR_WORTH * n });
+          next.push({ from, chunk: chunks[which], value: at.beats + chunks[which].by[at.hold].beats - PAIR_WORTH * n });
         }
       }
     }
@@ -584,7 +683,7 @@ function pairRound(starts: readonly Pairing[], goal: number, round: Round, pool:
 const BELOW = HALVES.flatMap((sticker, i) => (i < TWIN[i] && [faceOf(sticker), faceOf(BACKS[i])].includes(D) ? [N + i, N + TWIN[i]] : []));
 /** Brings finished edges down until all four places at the bottom are taken. */
 function putBelow(starts: readonly Pairing[]): Pairing[] {
-  const turns = OUTER.map((move) => chunkOf([move]));
+  const turns = OUTER.map((move) => swapOf(chunkOf([move])));
   const done: Pairing[] = [];
   let row = starts.map((at) => ({ at, value: 0 }));
   const seen = new Set<string>();
@@ -606,7 +705,7 @@ function putBelow(starts: readonly Pairing[]): Pairing[] {
 /** Pairs edges in rounds: the first four with nothing else in the way if none are done, then three, two and three. */
 function pairInRounds(start: Small, isWhole: boolean): { end: Pairing; steps: ReduceStep[] } | null {
   const { home } = wholePool();
-  let ways: Pairing[] = [{ state: start, offset: 0, beats: 0, chunk: null, before: null }];
+  let ways: Pairing[] = [beginning(start)];
   /** The last of each round. */
   const marks = new Set<Pairing>(ways);
   const go = (next: Pairing[]) => {
@@ -645,11 +744,12 @@ function roundSteps(end: Pairing, marks: ReadonlySet<Pairing>): ReduceStep[] {
   const { home } = wholePool();
   const steps: ReduceStep[] = [];
   const path = pathTo(end);
+  const { moves: turns } = written(path);
   let [moves, acts, had] = [[] as string[], [] as Act[], pairsAt(path[0].state, home)];
   let isCycle = false;
   /** Edges the slice joined, and those lined up since. */
   let [sliced, lined] = [0, 0];
-  for (const at of path) {
+  for (const [i, at] of path.entries()) {
     if (at.chunk) {
       const isSlice = SLICES.includes(at.chunk);
       const now = pairsAt(at.offset === 0 ? at.state : after(at.state, RESTORE[at.offset]), home) & ~had;
@@ -664,7 +764,7 @@ function roundSteps(end: Pairing, marks: ReadonlySet<Pairing>): ReduceStep[] {
         acts.push({ at: place, kind: isCycle ? 'swap' : 'line', colours: coloursOf(isCycle ? 0 : now & ~lined) });
         lined = now;
       } else if (acts.at(-1)?.kind !== 'bring') acts.push({ at: place, kind: 'bring', colours: [] });
-      moves = joined(moves, at.chunk.moves);
+      moves = joined(moves, turns[i]);
       // Where two turns became one, the next part begins with it.
       acts = acts.filter((act) => act.at < moves.length);
     }
@@ -705,7 +805,12 @@ interface Begun {
   line: Line;
 }
 
+const UNEVEN_BEATS = 5;
 const byBeats = (a: { line: Line }, b: { line: Line }) => a.line.beats - b.line.beats;
+
+/** Turns the bottom where it is, instead of laying the cube on its side for it and back. */
+const standing = (moves: string[]) =>
+  (moves[0] === 'z' && moves[1]?.[0] === 'L' && moves[1][1] !== 'w' && moves[2] === "z'" ? [moves[1].replace('L', 'D'), ...moves.slice(3)] : moves);
 
 /** Three edges of the cross, the other centres and the last edge of the cross. */
 function crossFirst(starts: Begun[]): Begun[] {
@@ -716,8 +821,13 @@ function crossFirst(starts: Begun[]): Begun[] {
       const ring = ringOf(cross);
       return fourCentres(three, ring).flatMap((line) => {
         const colour = ring[three.open];
-        const way = wayFrom(lastCrossTable(), IN_ORDER.key([halfOf(line.state, cross, colour), halfOf(line.state, colour, cross)]));
-        return way ? [{ hold, cross, line: goOn(line, way, { id: 'cross-edge', colours: [[cross, colour]] }) }] : [];
+        const under = after(line.state, moveOf("z'"));
+        const way = lastCross().flatMap((table, hold) => {
+          const way = wayFrom(table, IN_ORDER.key([halfOf(under, cross, colour), halfOf(under, colour, cross)]));
+          return way ? [chunkOf(["z'", ...split(TURNS_Y[hold]), ...way.moves])] : [];
+        }).reduce<Chunk | null>((a, b) => (a && a.beats <= b.beats ? a : b), null);
+        // When it lies there already, turning the cube over belongs to what comes next.
+        return way ? [{ hold, cross, line: goOn(line, way, { id: 'cross-edge', colours: way.moves.length > 1 ? [[cross, colour]] : [] }) }] : [];
       });
     });
 }
@@ -768,11 +878,16 @@ export function reduce(stickers: Stickers, { crosses, method, inRounds }: Wanted
     }));
   }).sort(byBeats).slice(0, KEPT / 2);
   const isRedux = method === 'redux';
-  const begun = (isRedux ? centresOnly : crossFirst)(starts).sort(byBeats);
+  // One edge that is paired by chance makes it three, two and two, which is no shorter and ends less well.
+  const isUneven = ({ line }: Begun) => inRounds && !isRedux && countPairs(line.state, upperPool().home) === 1;
+  const worth = (own: Begun) => own.line.beats + (isUneven(own) ? UNEVEN_BEATS : 0);
+  const begun = (isRedux ? centresOnly : crossFirst)(starts).sort((a, b) => worth(a) - worth(b));
 
   let found: Reduced | null = null;
   for (const { hold, cross, line } of begun.slice(0, 2)) {
-    const start = after(line.state, moveOf("z'"));
+    // With Yau the cross is underneath by now.
+    const over = isRedux ? ["z'"] : [];
+    const start = after(line.state, doing(over));
     const pool = isRedux ? wholePool() : upperPool();
     const inThrees = inRounds ? pairInRounds(start, isRedux) : null;
     const end = inThrees?.end ?? pairFreely(start, pool);
@@ -780,15 +895,23 @@ export function reduce(stickers: Stickers, { crosses, method, inRounds }: Wanted
     const beats = line.beats + end.beats;
     if (found && found.beats <= beats) continue;
     const edges = inThrees?.steps ?? freeSteps(end, pool);
-    if (edges.length > 0) edges[0] = { ...edges[0], moves: ["z'", ...edges[0].moves], acts: edges[0].acts?.map((act, i) => ({ ...act, at: i === 0 ? 0 : act.at + 1 })) };
     // Turning the cube over belongs to what is done after it, and to what came before when nothing does.
-    const before = line.steps.map((step, i) => (edges.length === 0 && i === line.steps.length - 1 ? { ...step, moves: joined(step.moves, ["z'"]) } : step));
+    const before = [...line.steps, ...(over.length > 0 ? [{ id: 'cross-edge' as const, moves: over, colours: [] }] : [])];
+    const isLoose = before.at(-1)!.colours.length === 0;
+    if (isLoose && edges.length === 0) {
+      const { moves } = before.pop()!;
+      const last = before.pop();
+      if (last) before.push({ ...last, moves: joined(last.moves, moves) });
+    } else if (isLoose) {
+      const { moves } = before.pop()!;
+      edges[0] = { ...edges[0], moves: [...moves, ...edges[0].moves], acts: edges[0].acts?.map((act, i) => ({ ...act, at: i === 0 ? 0 : act.at + moves.length })) };
+    }
     const steps = before.reduce<ReduceStep[]>((all, step) => {
       const last = all.at(-1);
       if (last && last.colours.length === 0) return [...all.slice(0, -1), { ...step, moves: joined(last.moves, step.moves) }];
       return [...all, step];
     }, []);
-    found = { hold, cross, beats, steps: [...steps, ...edges].filter(({ moves }) => moves.length > 0) };
+    found = { hold, cross, beats, steps: [...steps, ...edges].map((step) => ({ ...step, moves: standing(step.moves) })).filter(({ moves }) => moves.length > 0) };
   }
   return found;
 }

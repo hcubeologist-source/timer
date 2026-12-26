@@ -253,7 +253,9 @@ function wasteIn(moves: readonly string[], moments: readonly { real: Stickers | 
       amounts.set(layers, ((amounts.get(layers) ?? 0) + amountOf(mark)) % cycle);
     }
     const instead = [...amounts].flatMap(([layers, amount]) => (amount === 0 ? [] : [layers + (amount === 1 ? '' : amount === cycle - 1 ? "'" : '2')]));
-    if (instead.length < run.length) waste.push({ from: i, to, instead });
+    // U U is how many people do U2.
+    const isHalf = run.length === 2 && run[0] === run[1] && amountOf(TURN.exec(run[0])![3]) !== 2 && cycle === 4;
+    if (instead.length < run.length && !isHalf) waste.push({ from: i, to, instead });
     i = to - 1;
   }
   return waste;

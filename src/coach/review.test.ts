@@ -211,7 +211,7 @@ test('turns that did nothing are found, and algorithms are left alone', () => {
   };
   expect(waste("R U R' U'")).toEqual([]);
   expect(waste("R U U' R'")).toEqual([["R U U' R'", '']]);
-  expect(waste('F U U R')).toEqual([['U U', 'U2']]);
+  expect(waste('F U U R')).toEqual([]);
   expect(waste("F U D U R")).toEqual([['U D U', 'U2 D']]);
   expect(waste('F U U R', [2])).toEqual([]);
   expect(waste("R2 U R U R' U' R' U' R' U R'")).toEqual([]);

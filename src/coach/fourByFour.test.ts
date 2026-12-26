@@ -76,6 +76,37 @@ test('pairs the edges three, two and three at a time, each with one slice and ba
   }
 });
 
+test('puts edges in from the front, turning the cube for it', () => {
+  let [front, others] = [0, 0];
+  for (const method of ['yau', 'redux', 'yau'] as const) {
+    for (let i = 0; i < 4; i++) {
+      const [plan] = ask(applyAlg4(SOLVED4, scramble()), { method });
+      const rounds = plan.steps.filter(({ facts }) => facts.round && facts.round !== 'below');
+      // With eight or seven edges left it begins with three.
+      const left = rounds.reduce((sum, { pieces }) => sum + pieces!.length, 0);
+      if (method === 'yau' && left >= 7) expect(rounds[0].pieces).toHaveLength(3);
+      const text = rounds.map(({ moves }) => moves.join(' ')).join(' | ');
+      front += text.match(/\bR [UD]['2]? R'|\bL' [UD]['2]? L(?!')/g)?.length ?? 0;
+      others += (text.match(/\bR' U['2]? R(?!')|\bL U['2]? L'|\bF'? U['2]? F|\bB/g) ?? []).length;
+      const centres = plan.steps.filter(({ part }) => part === 4).flatMap(({ moves }) => moves);
+      expect(centres.filter((move) => /^[FB]w/.test(move)).length).toBeLessThan(3);
+    }
+  }
+  expect(others).toBeLessThan(front / 3);
+}, 60_000);
+
+test('holds the cross underneath when its last edge goes in', () => {
+  for (let i = 0; i < 6; i++) {
+    const cube = applyAlg4(SOLVED4, scramble());
+    const [plan] = ask(cube);
+    const last = plan.steps.findLastIndex(({ id }) => id === 'cross-edge');
+    const course = fourCourse(plan, cube);
+    const end = course.cubes[course.starts[course.steps.length - plan.steps.length + last + 1]];
+    if (plan.steps.slice(last + 1).some(({ moves }) => moves[0]?.startsWith('z'))) continue;
+    expect([53, 54, 57, 58].map((place) => end[place])).toEqual([0, 0, 0, 0]);
+  }
+});
+
 test('pairs them any way that is easy when somebody does not want rounds', () => {
   for (const method of ['yau', 'redux'] as const) {
     const cube = applyAlg4(SOLVED4, scramble());

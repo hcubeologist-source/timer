@@ -16,7 +16,7 @@ Solves are stored only in your browser. Trainers and algorithm sheets are still 
 
 `src/coach` finds whole solutions for a scramble that a person can turn and learn from, for 3x3 (CFOP), 2x2, 4x4 (Yau or Reduction) and Pyraminx. `fingers.ts` judges how easy moves are for the hands and `judge.ts` how much looking a step takes. The algorithms are in `algs.json`, copied from the author's own algorithm pages with `node scripts/import-algs.mjs <export>`.
 
-For a 4x4, `reduce.ts` makes a 3x3 of it, pairing the edges in 3-2-3 rounds unless that is switched off, and `fourByFour.ts` hands that to the 3x3 solver, with the two parities a 3x3 never has.
+For a 4x4, `reduce.ts` makes a 3x3 of it, pairing the edges in 3-2-3 rounds unless that is switched off, and turning the whole cube so that they go in at the front, and `fourByFour.ts` hands that to the 3x3 solver, with the two parities a 3x3 never has.
 
 `typed.ts` reads moves somebody typed, a scramble or a solve, and names the first one that is no move of that puzzle. `review.ts` goes over a 3x3 solve step by step, and `reviewStages.ts` does the same for 2x2, 4x4 and Pyraminx: each part is held against what the coach would have done from the same position. `reviewWords.ts` puts it into words.
 
