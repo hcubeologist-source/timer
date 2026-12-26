@@ -9,7 +9,7 @@ import { after, countTurns, fromColours, heldAs, isRotation, movesOf, onceEach, 
 import { holdIndexOf, reportsOf, rotationBetween, upright } from './guide';
 import { avoided, LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
 import { casesOf, type ListId } from './lists';
-import type { FirstSlice } from './reduce';
+import type { CentreOrder, FirstSlice } from './reduce';
 import type { Plan, PlanStep } from './plan';
 import type { CoachEvent, SetId } from './sets';
 
@@ -53,6 +53,8 @@ export interface ReviewQuestion {
   inRounds?: boolean;
   /** 4x4: which way the upper half goes first for that. */
   firstSlice?: FirstSlice;
+  /** 4x4: which colour comes after which in the last four centres. */
+  centreOrder?: CentreOrder;
 }
 
 /** Moves that did nothing, or that fewer would have done. */

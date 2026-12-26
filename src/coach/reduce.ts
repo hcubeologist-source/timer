@@ -336,29 +336,61 @@ function threeEdges(line: Line, cross: number, ring: readonly number[]): { line:
   return ways.map(({ line, offset, done }) => ({ line, offset: offset!, open: [0, 1, 2, 3].find((one) => !done.includes(one))! }));
 }
 
-/** The other four centres, where they match the cross. The open slot comes to the top first. */
-function fourCentres({ line, offset, open }: { line: Line; offset: number; open: number }, ring: readonly number[]): Line[] {
+/** Blue, orange, green, red and blue again, or the other way round. */
+const BOGR = [5, 4, 2, 1];
+/** Which way round the ring the centres go: 1 or 3 on from the last one, or either. The names are for a white or yellow cross. */
+function wayRound(ring: readonly number[], order: CentreOrder): readonly number[] {
+  if (order === 'any' || !ring.includes(BOGR[0]) || !ring.includes(BOGR[1])) return [1, 3];
+  const isForward = ring[(ring.indexOf(BOGR[0]) + 1) % 4] === BOGR[1];
+  return [isForward === (order === 'BOGR') ? 1 : 3];
+}
+
+/** What it takes more to follow a step that finishes another centre than it is about, on the way or in the end. */
+const SURPRISING = 12;
+function isOnItsOwn(start: Small, moves: readonly string[], others: readonly { colour: number }[]): boolean {
+  let state = start;
+  const isFree = () => !others.some(({ colour }) => centreOf.some((places) => places.every((place) => state[place] === colour)));
+  return isFree() && moves.every((move) => {
+    state = after(state, moveOf(move));
+    return isFree();
+  });
+}
+
+/**
+ * The other four centres, where they match the cross. The open slot comes to the top first. Each goes beside the one
+ * before, so that the last two are next to each other as well and come about together.
+ */
+function fourCentres({ line, offset, open }: { line: Line; offset: number; open: number }, ring: readonly number[], order: CentreOrder): (Line & { surprises: number })[] {
   const turn = (8 - offset - open) % 4;
   const first = [['', 'L', 'L2', "L'"][turn]].filter(Boolean);
   const start = after(line.state, doing(first));
   /** The colour that belongs on each face. */
   const wanted = ROUND.map((face, slot) => ({ face, colour: ring[(slot + open) % 4] }));
-  let ways = [{ line: { state: start, beats: 0, steps: [] } as Line, done: [] as typeof wanted }];
+  const onward = wayRound(ring, order);
+  const isNext = (one: number, done: readonly (typeof wanted)[number][]) => {
+    if (done.length !== 1) return !done.includes(wanted[one]);
+    return onward.includes((one - wanted.indexOf(done[0]) + 4) % 4);
+  };
+  let ways = [{ line: { state: start, beats: 0, steps: [] } as Line, done: [] as typeof wanted, surprises: 0 }];
   for (let n = 0; n < 3; n++) {
-    ways = ways.flatMap(({ line, done }) =>
-      wanted.filter((one) => !done.includes(one)).flatMap((one) => {
+    ways = ways.flatMap(({ line, done, surprises }) =>
+      wanted.filter((_, one) => isNext(one, done)).flatMap((one) => {
         const way = wayFrom(centreTable(`${done.map(({ face }) => face).sort().join('')}>${one.face}`), ALIKE.key(placesOf(line.state, one.colour)));
-        return way ? [{ line: goOn(line, way, { id: 'centres', colours: [[one.colour]] }), done: [...done, one] }] : [];
+        if (!way) return [];
+        const next = goOn(line, way, { id: 'centres', colours: [[one.colour]] });
+        const others = done.length < 2 ? wanted.filter((other) => other !== one && !done.includes(other)) : [];
+        return [{ line: next, done: [...done, one], surprises: surprises + (isOnItsOwn(line.state, way.moves, others) ? 0 : SURPRISING) }];
       }));
-    ways = ways.sort((a, b) => a.line.beats - b.line.beats).slice(0, KEPT);
+    ways = ways.sort((a, b) => a.line.beats + a.surprises - b.line.beats - b.surprises).slice(0, KEPT);
   }
-  return ways.slice(0, 3).map(({ line: own, done }) => {
+  return ways.slice(0, 3).map(({ line: own, done, surprises }) => {
     // The last two come about together.
     const last = wanted.find((one) => !done.includes(one))!;
-    const steps = own.steps.map((step) => (step.colours[0][0] === done[2].colour ? { ...step, colours: [...step.colours, [last.colour]] } : step));
+    const isLucky = !own.steps.some(({ colours }) => colours[0][0] === done[2].colour);
+    const steps = own.steps.map((step, i) => (isLucky ? i === own.steps.length - 1 : step.colours[0][0] === done[2].colour) ? { ...step, colours: [...step.colours, ...(isLucky ? [[done[2].colour]] : []), [last.colour]] } : step);
     if (steps.length > 0) steps[0] = { ...steps[0], moves: joined(first, steps[0].moves) };
     else if (first.length > 0) steps.push({ id: 'centres', moves: first, colours: [] });
-    return { state: own.state, beats: line.beats + own.beats + beatsOf(first), steps: [...line.steps, ...steps] };
+    return { state: own.state, beats: line.beats + own.beats + beatsOf(first) + surprises, steps: [...line.steps, ...steps], surprises };
   });
 }
 
@@ -412,8 +444,15 @@ const HOLDS_Y = [0, 1, 2, 3];
 const easiestOf = (ways: Held[][]) => ways.map((all) => all.map(({ beats }, hold) => ({ beats, hold })).reduce((a, b) => (b.beats < a.beats ? b : a)));
 /** What turning the cube takes more once an open slot is in front, where the hands and the eyes are. */
 const STAY_IN_FRONT = 2.5;
+/** What it takes more to put an edge in with the front alone, such as F U F', when it can go in from the side or with a sledge, or behind. */
+const FROM_THE_SIDE = 4;
+const fromTheSide = (own: Held): Held => (own.moves.some(isOf('RL')) ? own : { ...own, beats: own.beats + FROM_THE_SIDE });
 function swapOf(chunk: Chunk, turning = 0): Swap {
-  const held = HOLDS_Y.map((hold) => easeOf(heldRound(chunk.moves, hold)));
+  const held = HOLDS_Y.map((hold) => easeOf(heldRound(chunk.moves, hold))).map((own, hold) => {
+    if (turning === 0) return own;
+    const isInFront = slotsOf(chunk).every((slot) => FRONT[hold].includes(slot));
+    return fromTheSide(isInFront ? own : { ...own, beats: own.beats + FROM_THE_SIDE });
+  });
   const ways = HOLDS_Y.map((from) => HOLDS_Y.map((to): Held => {
     const way = turnedFirst((to - from + 4) % 4, held[to]);
     return from === to ? way : { ...way, beats: way.beats + turning };
@@ -455,7 +494,7 @@ const isOnward = (by: number, isLeft: boolean) => by !== (isLeft ? 1 : 3);
  */
 function linedUp(chunk: Chunk, isLeft: boolean): Swap {
   const slots = slotsOf(chunk);
-  const held = HOLDS_Y.map((hold) => (slots.length === 1 && slots[0] === FRONT[hold][isLeft ? 0 : 1] ? easeOf(heldRound(chunk.moves, hold)) : NEVER));
+  const held = HOLDS_Y.map((hold) => (slots.length === 1 && slots[0] === FRONT[hold][isLeft ? 0 : 1] ? fromTheSide(easeOf(heldRound(chunk.moves, hold))) : NEVER));
   const ways = HOLDS_Y.map((from) => HOLDS_Y.map((to): Held => {
     const by = (to - from + 4) % 4;
     if (by === 0 || held[to] === NEVER) return held[to];
@@ -854,6 +893,8 @@ function roundSteps(end: Pairing, marks: ReadonlySet<Pairing>): ReduceStep[] {
   const { moves: turns } = written(path);
   let [moves, acts, had] = [[] as string[], [] as Act[], pairsAt(path[0].state, home)];
   let isCycle = false;
+  /** Lining up begins with a slice of its own kind. It may add only two when one lies there already. */
+  let isLine = false;
   /** Edges the slice joined, and those lined up since. */
   let [sliced, lined] = [0, 0];
   for (const [i, at] of path.entries()) {
@@ -863,7 +904,8 @@ function roundSteps(end: Pairing, marks: ReadonlySet<Pairing>): ReduceStep[] {
       const place = moves.length;
       if (isTurn && at.offset !== 0) {
         sliced = pairsAt(at.state, home) & ~had;
-        isCycle = SLICES.includes(at.chunk) && sliced !== 0;
+        isLine = PLAIN_SLICES.includes(at.chunk);
+        isCycle = !isLine && sliced !== 0;
         if (!isCycle) sliced = 0;
         acts.push({ at: place, kind: 'slice', colours: coloursOf(sliced) });
       } else if (isTurn) {
@@ -878,7 +920,7 @@ function roundSteps(end: Pairing, marks: ReadonlySet<Pairing>): ReduceStep[] {
     }
     if (!marks.has(at) || moves.length === 0) continue;
     const pairs = pairsAt(at.state, home);
-    steps.push({ id: 'edges', moves, colours: coloursOf(pairs & ~had), acts, round: isCycle ? 'cycle' : countBits(pairs & ~had) === 2 ? 'flip' : 'line' });
+    steps.push({ id: 'edges', moves, colours: coloursOf(pairs & ~had), acts, round: isCycle ? 'cycle' : !isLine && countBits(pairs & ~had) === 2 ? 'flip' : 'line' });
     [moves, acts, had, isCycle, sliced, lined] = [[], [], pairs, false, 0, 0];
   }
   return steps;
@@ -901,6 +943,8 @@ export interface Reduced {
 }
 export type Method = 'yau' | 'redux';
 export type FirstSlice = 'any' | 'Uw' | "Uw'";
+/** Which colour comes after which when the last four centres are made. */
+export type CentreOrder = 'any' | 'BOGR' | 'BRGO';
 export interface Wanted {
   /** Colours the cross can have. */
   crosses: readonly number[];
@@ -909,6 +953,7 @@ export interface Wanted {
   inRounds: boolean;
   /** Which way the upper half goes first in those rounds. */
   firstSlice?: FirstSlice;
+  centreOrder?: CentreOrder;
 }
 interface Begun {
   hold: number;
@@ -924,13 +969,13 @@ const standing = (moves: string[]) =>
   (moves[0] === 'z' && moves[1]?.[0] === 'L' && moves[1][1] !== 'w' && moves[2] === "z'" ? [moves[1].replace('L', 'D'), ...moves.slice(3)] : moves);
 
 /** Three edges of the cross, the other centres and the last edge of the cross. */
-function crossFirst(starts: Begun[]): Begun[] {
+function crossFirst(starts: Begun[], order: CentreOrder): Begun[] {
   return starts
     .flatMap(({ hold, cross, line }) => threeEdges(line, cross, ringOf(cross)).slice(0, KEPT).map((three) => ({ ...three, hold, cross })))
     .sort(byBeats).slice(0, KEPT)
     .flatMap(({ hold, cross, ...three }) => {
       const ring = ringOf(cross);
-      return fourCentres(three, ring).flatMap((line) => {
+      return fourCentres(three, ring, order).flatMap((line) => {
         const colour = ring[three.open];
         const under = after(line.state, moveOf("z'"));
         const way = lastCross().flatMap((table, hold) => {
@@ -952,9 +997,9 @@ const withoutTurningBack = (moves: readonly string[]) => moves.reduce<string[]>(
 }, []);
 
 /** Only the other centres. With nothing on the left to keep, the whole cube turns instead of three layers. */
-function centresOnly(starts: Begun[]): Begun[] {
+function centresOnly(starts: Begun[], order: CentreOrder): Begun[] {
   return starts.flatMap(({ hold, cross, line }) =>
-    [0, 1, 2, 3].flatMap((open) => fourCentres({ line, offset: (4 - open) % 4, open }, ringOf(cross))).map((own) => {
+    [0, 1, 2, 3].flatMap((open) => fourCentres({ line, offset: (4 - open) % 4, open }, ringOf(cross), order)).map((own) => {
       const kept = own.steps.slice(0, line.steps.length);
       const steps: ReduceStep[] = [];
       let carried: string[] = [];
@@ -966,12 +1011,12 @@ function centresOnly(starts: Begun[]): Begun[] {
         steps.push({ ...step, moves: withoutTurningBack(moves) });
       }
       const all = steps.flatMap(({ moves }) => moves);
-      return { hold, cross, line: { state: after(line.state, doing(all)), beats: line.beats + beatsOf(all), steps: [...kept, ...steps] } };
+      return { hold, cross, line: { state: after(line.state, doing(all)), beats: line.beats + beatsOf(all) + own.surprises, steps: [...kept, ...steps] } };
     }));
 }
 
 /** The easiest way found to centres and edges that are done, on one of these colours. */
-export function reduce(stickers: Stickers, { crosses, method, inRounds, firstSlice }: Wanted): Reduced | null {
+export function reduce(stickers: Stickers, { crosses, method, inRounds, firstSlice, centreOrder = 'any' }: Wanted): Reduced | null {
   const given = fromColours(stickers);
   if (!given) return null;
   const starts = HOLDS.flatMap(({ name }, hold) => {
@@ -992,7 +1037,7 @@ export function reduce(stickers: Stickers, { crosses, method, inRounds, firstSli
   // One edge on top that is paired by chance makes it three, two and two, which is no shorter and ends less well.
   const isUneven = ({ line }: Begun) => inRounds && !isRedux && countPairs(line.state, upperPool().home) === 1 && countPairs(line.state, MIDDLE) === 0;
   const worth = (own: Begun) => own.line.beats + (isUneven(own) ? UNEVEN_BEATS : 0);
-  const begun = (isRedux ? centresOnly : crossFirst)(starts).sort((a, b) => worth(a) - worth(b));
+  const begun = (isRedux ? centresOnly : crossFirst)(starts, centreOrder).sort((a, b) => worth(a) - worth(b));
 
   let found: Reduced | null = null;
   for (const { hold, cross, line } of begun.slice(0, 2)) {

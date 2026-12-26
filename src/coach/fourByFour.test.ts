@@ -204,6 +204,8 @@ test('begins 3-2-3 with the slice, and lines all three up in the middle', () => 
       const at = plan.steps.findIndex(({ facts }) => facts.round);
       const step = plan.steps[at];
       const left = plan.steps.reduce((sum, { facts, pieces }) => sum + (facts.round ? pieces!.length : 0), 0);
+      // Two edges crosswise are turned over in one swap. Anything longer is lining up, also when it adds only two.
+      if (step.facts.round === 'flip') expect(step.facts.acts!.filter(({ kind }) => kind === 'line').length, step.moves.join(' ')).toBeLessThan(2);
       if (left < 7 || step.facts.round !== 'line') continue;
       rounds++;
       const slice = step.moves.find((move) => /^Uw/.test(move))!;
@@ -221,6 +223,39 @@ test('begins 3-2-3 with the slice, and lines all three up in the middle', () => 
     }
     expect(begun).toBeGreaterThanOrEqual(rounds / 3);
   }
+}, 60_000);
+
+test('makes the last four centres one after the other round the cube, in the order somebody likes', () => {
+  const round = { BOGR: [5, 4, 2, 1], BRGO: [5, 1, 2, 4] };
+  let odd = 0;
+  for (const method of ['yau', 'redux'] as const) {
+    for (const centreOrder of ['BOGR', 'BRGO', 'any'] as const) {
+      for (let i = 0; i < 3; i++) {
+        const [plan] = ask(applyAlg4(SOLVED4, scramble()), { method, centreOrder, colours: [i === 0 ? 3 : 0] });
+        const made = plan.steps.filter(({ name }) => name === 'Centres').map(({ pieces }) => pieces!.map(([colour]) => colour));
+        expect(made.length).toBeLessThanOrEqual(3);
+        // The last two come together, and one that is whole already needs no step. Once in a thousand it is not to be had.
+        if (made.at(-1)!.length !== 2 || made.slice(0, -1).some((step) => step.length !== 1)) odd++;
+        if (made.length < 3) continue;
+        const [[one], [next]] = made;
+        expect(one % 3).not.toBe(next % 3);
+        if (centreOrder !== 'any') expect(next).toBe(round[centreOrder][(round[centreOrder].indexOf(one) + 1) % 4]);
+      }
+    }
+  }
+  expect(odd).toBeLessThan(2);
+}, 60_000);
+
+test('swaps the last edges in from the side, and never with the front alone', () => {
+  const orange = "U2 B D F' L B U' D2 F U2 D2 F' R2 F R2 B' U2 R B2 Fw2 Uw2 F' R' Fw2 L' U2 Rw2 R2 B Uw2 B Uw F B2 R2 L2 Fw' D2 Rw' U2 L2 Uw2 L Fw'";
+  const cubes = [orange, ...Array.from({ length: 7 }, scramble)].map((moves) => applyAlg4(SOLVED4, moves));
+  let odd = 0;
+  for (const cube of cubes) {
+    const [plan] = ask(cube);
+    const later = plan.steps.filter(({ facts }) => facts.round).slice(1).map(({ moves }) => moves.join(' '));
+    odd += later.filter((moves) => /(^| )(F U['2]? F'|F' U['2]? F)( |$)/.test(moves)).length;
+  }
+  expect(odd).toBeLessThan(2);
 }, 60_000);
 
 test('does OLL and parity at once where there is a case for it', () => {

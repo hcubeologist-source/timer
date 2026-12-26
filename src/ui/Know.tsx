@@ -85,7 +85,7 @@ export function KnowButton({ app, event }: { app: App; event: CoachEvent }) {
 
 /** 4x4: how to get to a 3x3. */
 export function MethodChoice() {
-  const { method, inRounds, firstSlice } = useChoices();
+  const { method, inRounds, firstSlice, centreOrder, colours } = useChoices();
   return (
     <div className="method-choice">
       <Segments label="Method" options={[['yau', 'Yau'], ['redux', 'Reduction']]} value={method} onChange={(method) => choose({ method })} />
@@ -99,6 +99,12 @@ export function MethodChoice() {
         <div className="first-slice" title="The turn of the two upper layers that the first three edges begin with. With Uw you look at the front left and put edges in on the right, with Uw' the other way round.">
           <span>Start with</span>
           <Segments label="Start 3-2-3 with" options={[['any', 'Either'], ['Uw', 'Uw'], ["Uw'", "Uw'"]]} value={firstSlice} onChange={(firstSlice) => choose({ firstSlice })} />
+        </div>
+      )}
+      {colours.some((face) => face % 3 === 0) && (
+        <div className="first-slice" title="The order of the last four centres with a white or yellow cross. With BOGR blue comes after red, and then orange and green. With BRGO green comes after red, and then orange and blue.">
+          <span>Last four centres</span>
+          <Segments label="Order of the last four centres" options={[['any', 'Either'], ['BOGR', 'BOGR'], ['BRGO', 'BRGO']]} value={centreOrder} onChange={(centreOrder) => choose({ centreOrder })} />
         </div>
       )}
     </div>

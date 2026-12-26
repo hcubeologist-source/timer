@@ -43,7 +43,7 @@ export function CoachView({ app }: { app: App }) {
 /** The coach for what is on screen, with the smart cube at its side if there is one. */
 function useTutor(app: App, event: CoachEvent) {
   const { scramble } = useAppState(app);
-  const { colours, sides, sets, unknown, covered, help, method, inRounds, firstSlice } = useChoices();
+  const { colours, sides, sets, unknown, covered, help, method, inRounds, firstSlice, centreOrder } = useChoices();
   const ask = async (question: Question) => {
     try {
       return await askCoach(question);
@@ -83,7 +83,7 @@ function useTutor(app: App, event: CoachEvent) {
   }, [tutor, event, scramble]);
 
   // The first question already goes out with all of these.
-  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help, event === '444' && [method, inRounds, firstSlice]]);
+  const asked = JSON.stringify([event === 'pyram' ? sides : colours, sets[event], unknown, covered, help, event === '444' && [method, inRounds, firstSlice, centreOrder]]);
   const before = useRef(asked);
   useEffect(() => {
     if (before.current === asked) return;

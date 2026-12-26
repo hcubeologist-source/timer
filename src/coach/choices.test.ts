@@ -18,6 +18,8 @@ test('keeps what is valid and drops the rest', () => {
   expect(readChoices({ colours: [] }).colours).toEqual([0]);
   expect(readChoices({ firstSlice: "Uw'" }).firstSlice).toBe("Uw'");
   expect(readChoices({ firstSlice: 'Dw' }).firstSlice).toBe('any');
+  expect(readChoices({ centreOrder: 'BRGO' }).centreOrder).toBe('BRGO');
+  expect(readChoices({ centreOrder: 'ROBG' }).centreOrder).toBe('any');
 });
 
 test('brings intuitive L4E to whoever chose before it was there, and leaves it off once it is switched off', () => {

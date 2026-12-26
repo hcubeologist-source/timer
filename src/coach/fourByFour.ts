@@ -51,10 +51,10 @@ const add = ({ cube, steps, beats }: Line, step: PlanStep, look = 0): Line => ({
 });
 const best = (lines: Line[]) => lines.reduce<Line | null>((a, b) => (a && a.beats <= b.beats ? a : b), null);
 
-export function solveFour({ cube, colours, sets, unknown, method = 'yau', inRounds = true, firstSlice }: Question): Answer {
+export function solveFour({ cube, colours, sets, unknown, method = 'yau', inRounds = true, firstSlice, centreOrder }: Question): Answer {
   const known = new Set(unknown);
   if (asCube3(cube) && isSolved(asCube3(cube)!)) return { plans: [] };
-  const reduced = reduce(cube, { crosses: colours, method, inRounds, firstSlice });
+  const reduced = reduce(cube, { crosses: colours, method, inRounds, firstSlice, centreOrder });
   if (!reduced) throw new Error('No 4x4 looks like this');
 
   /** What the coach for the 3x3 would do from here, as moves of a 4x4. */

@@ -266,7 +266,19 @@ const four: Game = {
     ];
     const least = (n: number) => (state: Stickers) => hasCentres(state, both) && crossEdges(state, ready.own) >= n;
     if (isYau) marks.push({ title: `Three ${COLOURS[ready.own]} edges`, part: 0, at: firstOf(states, two, least(3)), isDone: least(3) });
-    marks.push({ title: 'The other centres', part: 4, at: centres, isDone: (state) => hasCentres(state, ALL) && (!isYau || crossEdges(state, ready.own) >= 3) });
+    // The other four: one, the next, and the last two together, by the colours they were made in.
+    const isReady = least(isYau ? 3 : 0);
+    const others = ALL.filter((own) => !both.includes(own));
+    const from = isYau ? firstOf(states, two, isReady) : two;
+    const madeAt = (own: readonly number[]) => (from < Infinity ? firstOf(states, from, (state) => isReady(state) && hasCentres(state, own)) : Infinity);
+    const made = (n: number) => (state: Stickers) => isReady(state) && others.filter((own) => hasCentres(state, [own])).length >= n;
+    // One that is whole for a moment does not count, so the first is one of the two that are there together.
+    const [pair] = others.flatMap((a, i) => others.slice(i + 1).map((b) => ({ own: [a, b], at: madeAt([a, b]) }))).sort((x, y) => x.at - y.at);
+    const [early, late] = (pair.at < centres ? pair.own : others).map((own) => ({ own, at: madeAt([own]) })).sort((x, y) => x.at - y.at);
+    marks.push({ title: `${colour(early.own)} centre`, part: 4, at: early.at < centres ? early.at : Infinity, isDone: made(1) });
+    if (pair.at < centres) marks.push({ title: `${colour(late.own)} centre`, part: 4, at: pair.at, isDone: made(2) });
+    const last = others.filter((own) => !(pair.at < centres ? pair.own : early.at < centres ? [early.own] : []).includes(own));
+    marks.push({ title: last.length === 2 ? `${colour(last[0])} and ${COLOURS[last[1]]} centres` : 'The other centres', part: 4, at: centres, isDone: made(4) });
     if (centres === Infinity) return course(isYau ? ready.own : first, marks);
     const edges = firstOf(states, centres, (state) => asCube3(state) !== null);
     if (isYau) {
@@ -315,8 +327,8 @@ const four: Game = {
     return course(bottom, marks);
   },
   // Yau does its cross before the centres, so with the centres done and no cross it goes on like reduction.
-  coach: (state, { bottom, method }, { sets, unknown, inRounds, firstSlice }) =>
-    solveFour({ event: '444', cube: state, colours: [bottom], sets, unknown, method: hasCentres(state, ALL) && crossEdges(state, bottom) < 3 ? 'redux' : method, inRounds, firstSlice }).plans[0] ?? null,
+  coach: (state, { bottom, method }, { sets, unknown, inRounds, firstSlice, centreOrder }) =>
+    solveFour({ event: '444', cube: state, colours: [bottom], sets, unknown, method: hasCentres(state, ALL) && crossEdges(state, bottom) < 3 ? 'redux' : method, inRounds, firstSlice, centreOrder }).plans[0] ?? null,
   // Whether a hundred turns get a little shorter is luck, and nobody can see it coming.
   foresight: 3,
   takes: (_, { hold }) => split(HOLDS[hold].name),

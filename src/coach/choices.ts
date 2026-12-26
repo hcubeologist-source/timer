@@ -1,7 +1,7 @@
 import { SIDE_COLOURS } from '../core/pyraminx';
 import { recall, remember } from '../core/settings';
 import { LiveState } from '../core/liveState';
-import type { FirstSlice, Method } from './reduce';
+import type { CentreOrder, FirstSlice, Method } from './reduce';
 import { basics, LEVELS, OPTIONAL, type CoachEvent, type SetId } from './sets';
 
 export interface Choices {
@@ -18,6 +18,8 @@ export interface Choices {
   inRounds: boolean;
   /** 4x4: which way the upper half goes first for that. */
   firstSlice: FirstSlice;
+  /** 4x4: which colour comes after which in the last four centres. */
+  centreOrder: CentreOrder;
   /** How fast solutions play, 1 being normal. */
   speed: number;
   /** Solutions stay covered, step by step, until asked for. */
@@ -42,6 +44,7 @@ const DEFAULTS: Choices = {
   method: 'yau',
   inRounds: true,
   firstSlice: 'any',
+  centreOrder: 'any',
   speed: 1,
   covered: false,
   help: 'guide',
@@ -70,6 +73,7 @@ export function readChoices(value: unknown): Choices {
     method: given.method === 'redux' ? 'redux' : 'yau',
     inRounds: given.inRounds !== false,
     firstSlice: given.firstSlice === 'Uw' || given.firstSlice === "Uw'" ? given.firstSlice : 'any',
+    centreOrder: given.centreOrder === 'BOGR' || given.centreOrder === 'BRGO' ? given.centreOrder : 'any',
     speed: SPEEDS.includes(given.speed as number) ? (given.speed as number) : 1,
     covered: given.covered === true,
     help: ['guide', 'hint', 'off'].includes(given.help as string) ? (given.help as Choices['help']) : DEFAULTS.help,

@@ -8,6 +8,7 @@ import { afterMoves } from './positions';
 import { reviewStages } from './reviewStages';
 import { isWell, summaryOf, titleOfStep } from './reviewWords';
 import { LEVELS } from './sets';
+import { COLOURS } from './words';
 
 const FACES = split('U R F D L B Uw Rw Fw Dw Lw Bw');
 const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
@@ -26,7 +27,10 @@ test.each(['yau', 'redux'] as const)('goes over a 4x4 solved with %s', (method) 
   expect(own.bottom).toBe(3);
   const titles = own.steps.map((step) => titleOfStep(step, own.bottom));
   // Once in some hundred solves one step finishes both of the first two.
-  expect(titles.filter((title) => title.endsWith(' centre'))).toHaveLength(plan.steps.filter(({ name }) => name === 'Centre').length);
+  const centres = plan.steps.filter(({ id }) => id === 'centre').map(({ pieces }) => pieces!.map(([colour]) => COLOURS[colour]));
+  const told = titles.filter((title) => / centres?$/.test(title));
+  expect(told, JSON.stringify(centres)).toHaveLength(centres.length);
+  centres.forEach((colours, i) => colours.forEach((colour) => expect(told[i].toLowerCase()).toContain(colour)));
   expect(titles.includes('Three yellow edges')).toBe(method === 'yau');
   expect(titles).toContain(method === 'yau' ? 'The other edges' : 'Edges');
   expect(own.steps.some(({ id }) => id === 'pair')).toBe(true);

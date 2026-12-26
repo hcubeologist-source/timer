@@ -1,5 +1,5 @@
 import type { Stickers } from '../core/cube3';
-import type { Act, FirstSlice, Method, ReduceStep } from './reduce';
+import type { Act, CentreOrder, FirstSlice, Method, ReduceStep } from './reduce';
 import type { CoachEvent, SetId } from './sets';
 
 export interface Question {
@@ -19,6 +19,8 @@ export interface Question {
   inRounds?: boolean;
   /** 4x4: which way the upper half goes first for that. Either, unless told otherwise. */
   firstSlice?: FirstSlice;
+  /** 4x4: which colour comes after which in the last four centres. */
+  centreOrder?: CentreOrder;
 }
 
 /** What can be said about a step, for a person to learn from. */

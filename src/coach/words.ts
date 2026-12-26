@@ -94,7 +94,7 @@ function startReason({ facts, name, moves }: PlanStep, bottom: string): string {
 /** The first three edges, where the upper half that is seen on one side goes over to the other when the slice turns back. */
 function lineReason(moves: readonly string[], edges: number, isMoved: boolean): string {
   const [seen, goes, turn] = moves.find((move) => move[0] !== 'z' && move.includes('w') && !/^3/.test(move)) === "Uw'" ? ['right', 'left', "y'"] : ['left', 'right', 'y'];
-  const done = edges > 3 ? `All ${NUMBERS[edges]} are done` : edges === 3 ? 'All three join in the middle' : `${edges === 2 ? 'Both join' : 'It joins'} the one that is there already`;
+  const done = edges > 3 ? `All ${NUMBERS[edges]} are done` : edges === 3 ? 'All three join in the middle' : `With the ${edges === 2 ? 'one' : 'two'} in the middle that ${edges === 2 ? 'is' : 'are'} done already, all three are there`;
   return `${isMoved ? 'One edge is moved out of the way, and then comes the slice.' : 'The slice comes first.'} Look at the upper half in front on the ${seen}, and put its other half in at the lower ${goes}. Turn the cube with ${turn} and repeat. ${done} when the slice turns back.`;
 }
 
@@ -130,7 +130,7 @@ function bigReason({ id, name, facts, pieces, moves }: PlanStep, plan: Pick<Plan
     }
     return before === 0
       ? `It goes where it matches the edge of the cross beside it. Only the top and the layers on the right turn, so the ${cross} cross stays on the left.`
-      : 'It goes between the centres it belongs to. What is done comes apart and comes back.';
+      : 'It goes beside the last one, in the order the colours have round the cube. What is done comes apart and comes back.';
   }
   if (id === 'cross-edge') {
     if (before === 0) return `Two pieces with the same colours make one edge. It goes beside the ${cross} centre, which is on the left now.`;

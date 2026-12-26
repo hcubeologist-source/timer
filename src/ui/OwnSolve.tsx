@@ -106,7 +106,7 @@ interface Props {
 /** Somebody solves the scramble their own way, and the coach goes over it. */
 export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const { goingOver, solves } = useAppState(app);
-  const { sets, unknown, inRounds, firstSlice } = useChoices();
+  const { sets, unknown, inRounds, firstSlice, centreOrder } = useChoices();
   const place = `${event} ${scramble}`;
   const [own, setOwn] = useState<Own>(() => {
     const solve = event !== '333' ? undefined : solves.find(({ id, turns, scramble: of }) => id === goingOver && turns !== undefined && of === scramble);
@@ -145,14 +145,14 @@ export function OwnSolve({ app, event, scramble, line, onSeeCoach }: Props) {
   const isWanted = isRead || !isSlow(event);
 
   const question = useMemo((): ReviewQuestion | null => {
-    const known = { event, sets: sets[event], unknown, inRounds, firstSlice };
+    const known = { event, sets: sets[event], unknown, inRounds, firstSlice, centreOrder };
     if (recorded) {
       const turns = readTurns(recorded.turns)!;
       const end = recorded.end ? Uint8Array.from(recorded.end, (face) => FACES.indexOf(face)) : undefined;
       return { ...known, cube: positions(turns, end)[0], solve: { turns } };
     }
     return scrambled && isWanted && countTurns(moves) > 0 ? { ...known, cube: scrambled.cube, solve: { moves: [...scrambled.held, ...moves] } } : null;
-  }, [event, recorded, moves, scrambled, sets, unknown, inRounds, firstSlice, isWanted]);
+  }, [event, recorded, moves, scrambled, sets, unknown, inRounds, firstSlice, centreOrder, isWanted]);
   const asked = useReview(app, question);
   // Somebody who changes what they know sees the old answer until the new one is there, but never one about other moves.
   const isCurrent = asked !== null && question !== null && (asked.question === question || JSON.stringify(asked.question.solve) === JSON.stringify(question.solve));
