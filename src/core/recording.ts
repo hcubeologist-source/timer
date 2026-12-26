@@ -60,9 +60,12 @@ const SLICE_LEADERS = ['L', 'D', 'F'].map((letter) => FACES.indexOf(letter));
 interface Action extends Turn {
   isSlice: boolean;
   done: number;
+  /** What a slice was reported as. Two hands turning both layers at once look the same. */
+  halves?: Action[];
 }
 
-function actionsOf(turns: readonly Turn[]): Action[] {
+/** Both layers around the `apart` face are taken as turned by two hands, never as a slice. */
+function actionsOf(turns: readonly Turn[], apart?: number): Action[] {
   const paired = new Set<number>();
   const actions: Action[] = [];
   turns.forEach((turn, i) => {
@@ -73,16 +76,16 @@ function actionsOf(turns: readonly Turn[]): Action[] {
       (paired.has(j) || turns[j].face !== opposite(turn.face) || turns[j].amount === turn.amount)
     ) j++;
     const other = turns[j];
-    const isSlice = other && other.at - turn.at <= SLICE_MS && other.face === opposite(turn.face) && other.amount !== turn.amount;
+    const isSlice = other && turn.face % 3 !== (apart ?? NaN) % 3 && other.at - turn.at <= SLICE_MS
+      && other.face === opposite(turn.face) && other.amount !== turn.amount;
     if (isSlice) paired.add(j);
     // The second half of a slice can come in after the start of the next turn.
     const last = actions.at(-1);
-    actions.push({
-      ...turn,
-      isSlice,
-      at: Math.max(isSlice ? other.at : turn.at, last?.at ?? 0),
-      done: Math.max((isSlice ? j : i) + 1, last?.done ?? 0),
-    });
+    const single = (own: Turn, place: number): Action =>
+      ({ ...own, isSlice: false, at: Math.max(own.at, last?.at ?? 0), done: Math.max(place + 1, last?.done ?? 0) });
+    if (!isSlice) return void actions.push(single(turn, i));
+    const whole = single(other, j);
+    actions.push({ ...turn, isSlice, at: whole.at, done: whole.done, halves: [single(turn, i), whole] });
   });
   return actions;
 }
@@ -105,17 +108,34 @@ function nameAction({ face, amount, at, isSlice, done }: Action, faces: Faces): 
 }
 
 /**
+ * Two hands turning opposite layers report their quarter turns mixed up, such as U D' U for U2 D'. The
+ * order makes no difference to the cube, so equal ones are put next to each other, unless a step starts there.
+ */
+function sortOpposite(moves: Move[], starts: readonly number[] = []): Move[] {
+  const isOuter = ({ layer }: Move) => layer === 1 || layer === -1;
+  for (let from = 0, to; from < moves.length; from = to) {
+    to = from + 1;
+    while (to < moves.length && isOuter(moves[from]) && isOuter(moves[to]) && moves[to].axis === moves[from].axis && !starts.includes(moves[to - 1].done)) to++;
+    const run = moves.slice(from, to);
+    const sorted = [...run.filter(({ layer }) => layer === run[0].layer), ...run.filter(({ layer }) => layer !== run[0].layer)];
+    sorted.forEach((move, i) => (moves[from + i] = { ...move, at: run[i].at, done: run[i].done }));
+  }
+  return moves;
+}
+
+/**
  * Turns the reports into moves. A smart cube knows its turns only relative to its own centres, so it
  * reports M as L' and R at the same moment, and every turn after that under another name, because the
- * centres have moved. This puts both right. `hold` is how the cube is held at the start.
+ * centres have moved. This puts both right. `hold` is how the cube is held at the start, and nothing is
+ * read as a slice next to the face `apart`.
  */
-export function movesOf(turns: readonly Turn[], hold = HOLDS[0]): Move[] {
+export function movesOf(turns: readonly Turn[], hold = HOLDS[0], apart?: number): Move[] {
   let faces: Faces = hold.faces;
-  return actionsOf(turns).map((action) => {
+  return sortOpposite(actionsOf(turns, apart).map((action) => {
     const named = nameAction(action, faces);
     faces = named.faces;
     return named.move;
-  });
+  }));
 }
 
 /*
@@ -131,8 +151,8 @@ const AWKWARD_WIDE = [2, 0.5, 1.35, 2, 0.9, 3];
 /** In the first step people turn any face, but hardly ever two layers. */
 const AWKWARD_FIRST = [0, 0, 0.3, 0.2, 0.2, 0.7];
 const WIDE_FIRST = 1;
-/** M, E and S. */
-const AWKWARD_SLICE = [0.1, 1.2, 0.8];
+/** M, E and S. Turning U and D at once is common and E is not, so E is for when nothing after it makes sense without. */
+const AWKWARD_SLICE = [0.1, 3, 0.8];
 /** Beginning another way than white on top, green in front, or that turned over. */
 const OTHER_START = 0.5;
 /** The base of the solve is not underneath at the end of a step. */
@@ -157,7 +177,8 @@ interface Reading {
   cost: number;
   /** How the cube is held now, as a place in HOLDS. */
   hold: number;
-  move?: Move;
+  /** One, or two for opposite layers turned at once. */
+  moves?: Move[];
   /** Whole-cube turns just before the move. */
   rotation?: (typeof ROTATIONS)[number];
   before?: Reading;
@@ -203,16 +224,23 @@ export function readNaturally(turns: readonly Turn[], bottom: number | null, sta
       const held = HOLDS[before.hold].faces;
       const { move, faces } = nameAction(action, held);
       const shown = held[action.face];
-      const cost = action.isSlice ? AWKWARD_SLICE[move.axis] : (isFirst ? AWKWARD_FIRST : AWKWARD)[shown];
-      keep(next, { cost: before.cost + cost, hold: action.isSlice ? holdIndex.get(faces.join())! : before.hold, move, before });
-      if (action.isSlice) continue;
+      const awkward = isFirst ? AWKWARD_FIRST : AWKWARD;
+      if (action.halves) {
+        keep(next, { cost: before.cost + AWKWARD_SLICE[move.axis], hold: holdIndex.get(faces.join())!, moves: [move], before });
+        keep(next, {
+          cost: before.cost + awkward[shown] + awkward[opposite(shown)],
+          hold: before.hold, moves: action.halves.map((half) => nameAction(half, held).move), before,
+        });
+        continue;
+      }
+      keep(next, { cost: before.cost + awkward[shown], hold: before.hold, moves: [move], before });
       // The same, as a wide turn of the other two layers: the centres go along with the hand.
       const other = opposite(shown);
       const wide = faceTurn(other, action.amount);
       keep(next, {
         cost: before.cost + AWKWARD_WIDE[other] + (isFirst ? WIDE_FIRST : 0),
         hold: holdIndex.get(turnFaces(held, wide).join())!,
-        move: { ...wide, layer: wide.layer === 1 ? 0.5 : -0.5, name: FACES[other].toLowerCase() + mark(action.amount), at: action.at, done: action.done },
+        moves: [{ ...wide, layer: wide.layer === 1 ? 0.5 : -0.5, name: FACES[other].toLowerCase() + mark(action.amount), at: action.at, done: action.done }],
         before,
       });
     }
@@ -226,15 +254,15 @@ export function readNaturally(turns: readonly Turn[], bottom: number | null, sta
   const path = [ending];
   while (ending.before) path.unshift((ending = ending.before));
   const moves: Move[] = [];
-  path.forEach(({ move, rotation }, i) => {
-    if (move) moves.push(move);
+  path.forEach(({ moves: own, rotation }, i) => {
+    if (own) moves.push(...own);
     else if (rotation) {
       const { at, done } = moves.at(-1)!;
-      const gap = (path[i + 1].move!.at - at) / (rotation.moves.length + 1);
+      const gap = (path[i + 1].moves![0].at - at) / (rotation.moves.length + 1);
       rotation.moves.forEach((turn, k) => moves.push({ ...turn, at: at + gap * (k + 1), done: done + 0.5 }));
     }
   });
-  return { hold: HOLDS[path[0].hold], moves };
+  return { hold: HOLDS[path[0].hold], moves: sortOpposite(moves, starts) };
 }
 
 /** The hold with the given face underneath, turned as little as possible from white on top, green in front. */

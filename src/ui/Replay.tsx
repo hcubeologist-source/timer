@@ -4,7 +4,7 @@ import { applyAlg, applyTurn, HOLDS, SOLVED, type Stickers } from '../core/cube3
 import { eventInfo } from '../core/events';
 import { isRotation, writeMoves, type Word } from '../core/recording';
 import { formatSolve } from '../core/score';
-import { handsOf, METHODS, replayOf, splitsOf, type Splits } from '../core/steps';
+import { handsOf, METHODS, replayOf, splitsOf, wordsForLeft, type Splits, type Step } from '../core/steps';
 import { formatMs } from '../core/time';
 import type { Solve } from '../core/types';
 import { Segments } from './Controls';
@@ -181,7 +181,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
           </thead>
           <tbody>
             {hands && <HandsRow name="Pickup" words="until the first turn" ms={hands.pickup} onClick={() => go(0)} />}
-            {(splits?.steps ?? [{ id: 'all', name: 'Solve', part: 0, from: 0, to: turning, start: 0, end: Infinity, pause: 0, turns: 0, detail: undefined, colours: undefined }]).map((row) => {
+            {(splits?.steps ?? [{ id: 'all', name: 'Solve', part: 0, from: 0, to: turning, start: 0, end: Infinity, pause: 0, turns: 0 }]).map((row: Step) => {
               const words = writeMoves(moves.filter((move) => move.done > row.start && move.done <= row.end));
               const isNow = done !== null && turned >= row.start && turned < row.end;
               const begin = (word: Word) => word.half ?? word.done;
@@ -190,6 +190,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
                 return turned < (next ? begin(next) : row.end + 1) && turned <= row.end ? 'now' : 'done';
               };
               const jump = () => go(row.from === 0 ? 0 : lead + row.from);
+              const left = wordsForLeft(row, solve.penalty);
               return (
                 <tr key={row.id} data-now={isNow} data-part={splits ? row.part : undefined} onClick={jump}>
                   <th scope="row">
@@ -202,6 +203,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
                       </span>
                     )}
                     {row.detail && <small>{row.detail}</small>}
+                    {left && <small className="left">{left}</small>}
                   </th>
                   <td className="words">
                     {words.map((word, i) => (
@@ -227,7 +229,7 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
         </table>
         {!splits && (
           <p className="muted">
-            {solve.end ? 'The cube was not solved' : `This solve does not follow ${app.settings.method === 'auto' ? 'a method that can be recognised' : METHODS[app.settings.method]}`}, so it has no steps.
+            {solve.end ? 'No step was finished before this solve ended' : `This solve does not follow ${app.settings.method === 'auto' ? 'a method that can be recognised' : METHODS[app.settings.method]}`}, so it has no steps.
           </p>
         )}
       </div>
@@ -302,7 +304,9 @@ function writeOut(solve: Solve, splits: Splits | null, { moves, end: seen }: Pla
     ? splits.steps.flatMap((step) => {
         const words = writeMoves(moves.filter((move) => move.done > step.start && move.done <= step.end));
         const name = !step.detail || step.detail === 'Skipped' ? step.name : step.detail.startsWith(step.name) ? step.detail : `${step.name}, ${step.detail}`;
-        return words.length > 0 ? [`${words.map(({ text }) => text).join(' ')} // ${name} ${formatMs(step.to - step.from)}`] : [];
+        const left = wordsForLeft(step, solve.penalty);
+        const note = `${name}${words.length > 0 ? ` ${formatMs(step.to - step.from)}` : ''}${left ? ` (${left[0].toLowerCase()}${left.slice(1)})` : ''}`;
+        return words.length > 0 || left ? [`${words.map(({ text }) => text).join(' ')} // ${note}`.trim()] : [];
       })
     : [writeMoves(moves).map(({ text }) => text).join(' ')];
   const hands = handsOf(solve);
@@ -328,7 +332,7 @@ function Export({ solve, splits, replay, length }: Omit<PlayerProps, 'app' | 'au
     setFailed(false);
     setProgress(0);
     try {
-      const film = { timeline: replay.timeline, moves: replay.moves, splits, ms: length, pickup: handsOf(solve)?.pickup ?? 0, result: formatSolve(solve), title };
+      const film = { timeline: replay.timeline, moves: replay.moves, splits, penalty: solve.penalty, ms: length, pickup: handsOf(solve)?.pickup ?? 0, result: formatSolve(solve), title };
       const video = await recordVideo(film, shape, work.current.signal, setProgress);
       if (!video) return;
       const url = URL.createObjectURL(video.blob);

@@ -10,7 +10,8 @@ export interface SplitSolve {
 export function splitAll(solves: readonly Solve[], wanted: Method | null): { method: Method; solves: SplitSolve[] } | null {
   const split = solves.flatMap((solve) => {
     const splits = solve.penalty === 'dnf' ? null : splitsOf(solve, wanted);
-    return splits ? [{ solve, splits }] : [];
+    // Half a solve would make every average look better than it is.
+    return splits && splits.steps.at(-1)!.left !== 'more' ? [{ solve, splits }] : [];
   });
   const counts = new Map<Method, number>();
   for (const { splits } of split) counts.set(splits.method, (counts.get(splits.method) ?? 0) + 1);
@@ -43,12 +44,14 @@ const add = (steps: readonly Pick<Step, 'from' | 'to' | 'pause' | 'turns'>[]) =>
   turns: steps.reduce((sum, step) => sum + step.turns, 0),
 });
 
-/** The steps of one solve added up by part, so the four pairs become F2L. */
+/** The steps of one solve added up by part, so the four pairs become F2L. Without the parts it did not get to. */
 export const partsOf = ({ method, steps }: Splits) =>
-  PARTS[method].map((part, i) => {
+  PARTS[method].flatMap((part, i) => {
     const own = steps.filter((step) => step.part === i);
+    if (own.length === 0) return [];
     const detail = own.length === 1 ? own[0].detail : undefined;
-    return { ...part, part: i, from: own[0].from, to: own.at(-1)!.to, steps: own, detail, ...add(own) };
+    const left = own.find((step) => step.left)?.left;
+    return [{ ...part, part: i, from: own[0].from, to: own.at(-1)!.to, steps: own, detail, left, ...add(own) }];
   });
 
 /** What each step takes on average. Skipped steps count as zero, so that the steps add up to the whole. */

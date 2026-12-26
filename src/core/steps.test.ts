@@ -5,7 +5,7 @@ import { nameOll, namePll } from './lastLayer';
 import { holdWithBottom, isRecordingOf, movesOf, positions, readNaturally, readTurns, writeMoves, writeTurns } from './recording';
 import { Timeline } from './replay';
 import { isSolved, simulateSolve } from './simulatedSolve';
-import { splitSolve, type Method, type Step } from './steps';
+import { splitSolve, wordsForLeft, type Method, type Step } from './steps';
 
 /** Real steps, one string each. The last ones undo nothing, so every earlier step ends where it says. */
 const CFOP = {
@@ -132,6 +132,33 @@ describe('recordings', () => {
       expect(read(steps)[5]).toBe(oll);
     });
 
+    /** What two hands do: every quarter turn of the second layer comes just after one of the first. */
+    const G = ["R2 U R' U R' U' R U' R2 U' D R' U R D'", "R' U' R U D' R2 U R' U R U' R U' R2 D"];
+    it.each(G.flatMap((alg) => [10, 40, 75].map((gap): [string, number] => [alg, gap])))('with U and D turned at once in %s, %i ms apart', (alg, gap) => {
+      const { turns, ends } = simulateSolve([...CFOP.steps.slice(0, 6), alg]);
+      const at = turns.findIndex(({ face }, i) => i > ends[5] && face % 3 === 0 && turns[i + 1].face === (face + 3) % 6);
+      const early = turns[at + 1].at - turns[at].at - gap;
+      const quick = turns.map((turn, i) => (i > at ? { ...turn, at: turn.at - early } : turn));
+      const splits = splitSolve(quick)!;
+      const { moves } = readNaturally(quick, splits.bottom, splits.steps.map(({ start }) => start));
+      const pll = splits.steps[6];
+      const words = writeMoves(moves.filter(({ done }) => done > pll.start && done <= pll.end)).map(({ text }) => text);
+      expect(words.join(' ')).toBe(alg);
+      expect(pll.turns).toBe(words.length);
+    });
+
+    it('with U2 and D turned at once, whatever comes in first', () => {
+      const { turns } = simulateSolve(["R U R' U2 D' R U2 R' D"]);
+      const [one, two, down] = turns.slice(3, 6);
+      expect([one.face, two.face, down.face]).toEqual([0, 0, 3]);
+      for (const order of [[one, down, two], [down, one, two], [one, two, down]]) {
+        const mixed = [...turns.slice(0, 3), ...order.map((turn, i) => ({ ...turn, at: one.at + i * 45 })), ...turns.slice(6)];
+        const { moves } = readNaturally(mixed, 3, []);
+        expect(writeMoves(moves).map(({ text }) => text).join(' ')).toMatch(/^R U R' (U2 D'|D' U2) R U2 R' D$/);
+        expect(isSolved(moves.reduce(applyTurn, positions(mixed)[0]))).toBe(true);
+      }
+    });
+
     it('with the cube turned round between the steps', () => {
       const found = read(CFOP_TURNING.steps);
       expect(found[2]).toBe("y U' R U R'");
@@ -222,6 +249,93 @@ describe('splitSolve', () => {
     expect(splitSolve(turns, 'cfop')!.steps.map(({ name }) => name)).toEqual(CFOP.names);
     expect(splitSolve(turns, 'zz')!.method).toBe('zz');
     expect(splitSolve(turns, 'roux')?.steps.at(-1)!.to ?? turns.at(-1)!.at).toBe(turns.at(-1)!.at);
+  });
+
+  describe('of a cube that was put down unsolved', () => {
+    /** The solve without its last turns. */
+    const cut = (steps: string[], off: number, wanted: Method | null = null) => {
+      const { turns, ends } = simulateSolve(steps);
+      const all = positions(turns);
+      const whole = splitSolve(turns, wanted)!;
+      const count = turns.length - off;
+      return { whole, ends, count, turns, splits: splitSolve(turns.slice(0, count), wanted, all[count]) };
+    };
+
+    it.each(cases)('has every step of %s when one turn is left, in every way of holding the cube', (_, method, steps) => {
+      for (const { name } of HOLDS) {
+        const { whole, count, turns, splits } = cut([`${name} ${steps[0]}`, ...steps.slice(1)], 1);
+        expect(splits!.method).toBe(method);
+        expect(splits!.steps.slice(0, -1)).toEqual(whole.steps.slice(0, -1));
+        const { id, detail } = whole.steps.at(-1)!;
+        expect(splits!.steps.at(-1)).toMatchObject({ id, end: count, to: turns[count - 1].at, left: 'turn' });
+        expect(splits!.steps.at(-1)!.detail).toBe(detail);
+      }
+    });
+
+    it('knows that a half turn is one turn, and where a skipped step was left', () => {
+      const half = cut([...CFOP.steps.slice(0, 6), `${CFOP.steps[6]} U`], 2).splits!; // U then U
+      expect(half.steps.map(({ left }) => left)).toEqual([...Array(6).fill(undefined), 'turn']);
+      const skip = cut([...CFOP.steps.slice(0, 6), 'U'], 1).splits!;
+      expect(skip.steps.at(-1)).toMatchObject({ detail: 'Skipped', turns: 0, left: 'turn' });
+    });
+
+    it.each(cases)('keeps the steps of %s that were finished, wherever it stops', (_, method, steps) => {
+      const { turns } = simulateSolve(steps);
+      const whole = splitSolve(turns)!;
+      const all = positions(turns);
+      let tried = 0;
+      for (let count = Math.max(8, whole.steps[method === 'cfop' || method === 'lbl' ? 1 : 0].end); count < turns.length - 2; count++) {
+        const splits = splitSolve(turns.slice(0, count), method, all[count])!;
+        const last = splits.steps.at(-1)!;
+        if (last.left !== 'more') continue; // one turn left
+        tried++;
+        expect(splits.steps.slice(0, -1).map(({ id, end }) => [id, end])).toEqual(whole.steps.filter(({ end }) => end <= count).slice(0, splits.steps.length - 1).map(({ id, end }) => [id, end]));
+        expect(last).toMatchObject({ id: whole.steps[splits.steps.length - 1].id, end: count });
+        expect(splits.ms).toBe(turns[count - 1].at);
+      }
+      expect(tried).toBeGreaterThan(5);
+    });
+
+    it.each(cases)('recognises %s once its last layer or edges began', (_, method, steps) => {
+      const { turns, ends } = simulateSolve(steps);
+      const count = ends.at(-2)! + 3;
+      expect(splitSolve(turns.slice(0, count), null, positions(turns)[count])!.method).toBe(method);
+    });
+
+    it('recognises half a ZZ or Roux solve from its first block', () => {
+      for (const { name } of HOLDS) {
+        for (const [method, [start, ...rest]] of [['zz', ZZ.steps], ['roux', ROUX.steps]] as const) {
+          const { turns, ends } = simulateSolve([`${name} ${start}`, ...rest]);
+          const count = ends[method === 'zz' ? 1 : 0] + 3;
+          const splits = splitSolve(turns.slice(0, count), null, positions(turns)[count])!;
+          expect(splits.method).toBe(method);
+          expect(splits.steps.at(-1)).toMatchObject({ name: 'Second block', left: 'more', end: count });
+          expect(splits.bottom).toBe(splitSolve(turns)!.bottom);
+        }
+      }
+    });
+
+    it('names the case that went wrong', () => {
+      const { splits } = cut(CFOP.steps, 4);
+      expect(splits!.steps.slice(-2).map(({ detail, left }) => [detail, left])).toEqual([['OLL 27, Sune', undefined], ['T perm', 'more']]);
+      // Put down when the last layer was oriented.
+      const none = cut(CFOP.steps, simulateSolve([CFOP.steps[6]]).turns.length).splits!;
+      expect(none.steps.at(-1)).toMatchObject({ detail: 'T perm', turns: 0, pause: 0, left: 'more' });
+      expect(none.steps.at(-1)!.from).toBe(none.steps.at(-1)!.to);
+    });
+
+    it('has no steps when none was finished', () => {
+      const mess = simulateSolve(["R2 U F2 L D' B2 R F' U2 L2 D B' R' U L2"]).turns;
+      expect(splitSolve(mess, null, positions(mess, applyAlg(SOLVED, "F R U B L' D2 F2 R'"))[0])).toBeNull();
+    });
+
+    it('is told in words', () => {
+      expect(wordsForLeft({ left: 'turn', turns: 9 }, 2000)).toBe('One turn left, +2');
+      expect(wordsForLeft({ left: 'turn', turns: 9 }, 0)).toBe('One turn left');
+      expect(wordsForLeft({ left: 'more', turns: 9 }, 'dnf')).toBe('Not finished, DNF');
+      expect(wordsForLeft({ left: 'more', turns: 0 }, 'dnf')).toBe('Not started, DNF');
+      expect(wordsForLeft({ turns: 9 }, 'dnf')).toBeNull();
+    });
   });
 
   it('does not make up steps for a scramble that was undone', () => {

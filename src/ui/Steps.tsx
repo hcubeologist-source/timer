@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { App } from '../app';
 import { count } from '../core/count';
 import { formatChange } from '../core/score';
-import { handsOf, METHODS, PARTS, splitsOf, wholeOf, type Hands } from '../core/steps';
+import { handsOf, METHODS, PARTS, splitsOf, wholeOf, wordsForLeft, type Hands, type Step } from '../core/steps';
 import { asSplits, averageCases, averageSteps, partsOf, splitAll, type CaseAverage, type SplitSolve } from '../core/stepStats';
 import { formatMs } from '../core/time';
 import type { Solve } from '../core/types';
@@ -40,6 +40,8 @@ interface Column {
   name: string;
   ms: number;
   detail?: string;
+  left?: Step['left'];
+  turns?: number;
   /** Missing for the time without the cube in the hands. */
   part?: number;
 }
@@ -78,7 +80,7 @@ export function LatestSteps({ app, controls }: { app: App; controls: ReactNode }
       {!splits || !latest ? (
         <p className="muted waiting">
           {latest?.end
-            ? 'The cube was not solved, so this solve has no steps.'
+            ? 'No step was finished before this solve ended.'
             : latest?.turns
               ? 'This solve does not follow a method that can be recognised.'
               : 'Solve with your smart cube and each step appears here.'}
@@ -87,17 +89,21 @@ export function LatestSteps({ app, controls }: { app: App; controls: ReactNode }
       ) : (
         <div className="compared" data-hands={hands !== null}>
           <span className="who">
-            Last<b>{formatMs(wholeOf(splits))}</b>
+            {latest.penalty === 'dnf' ? 'Last, DNF' : latest.penalty > 0 ? `Last, +${latest.penalty / 1000}` : 'Last'}
+            <b>{formatMs(wholeOf(splits))}</b>
           </span>
           <button className="bars" onClick={() => app.open({ type: 'solve', id: latest.id })} aria-label="Play the last solve back">
             <span className="part-names" style={{ gridTemplateColumns: columns(lastParts) }}>
-              {lastParts.map((part, i) => {
-                const change = usual ? part.ms - usualParts[i].ms : 0;
+              {lastParts.map((part) => {
+                const other = usualParts.find(({ id }) => id === part.id);
+                const change = other && part.left !== 'more' ? part.ms - other.ms : 0;
+                const left = wordsForLeft({ left: part.left, turns: part.turns ?? 0 }, latest.penalty);
                 return (
                   <span key={part.id}>
                     <small>{part.detail && part.detail !== 'Skipped' ? shortCase(part.detail) : part.name}</small>
                     <b>{part.detail === 'Skipped' ? 'Skipped' : formatMs(part.ms)}</b>
-                    {usual && part.part !== undefined && part.detail !== 'Skipped' && Math.abs(change) >= 10 && (
+                    {left && <small className="left" title={left}>{left.split(', ')[1] ?? left}</small>}
+                    {!left && usual && part.part !== undefined && part.detail !== 'Skipped' && Math.abs(change) >= 10 && (
                       <small data-tone={change < 0 ? 'good' : 'bad'}>{formatChange(change, 'time')}</small>
                     )}
                   </span>

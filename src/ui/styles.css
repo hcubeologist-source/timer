@@ -924,6 +924,14 @@ nav,
   border-radius: 3px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--part) 42%, var(--surface)) var(--pause), var(--part) var(--pause)) padding-box;
 }
+/* Where a cube was put down unsolved. */
+.step-bar i[data-left] {
+  box-shadow: inset -4px 0 0 var(--bad);
+}
+.step-table th .left,
+.part-names .left {
+  color: var(--bad);
+}
 /* The cube is not in the hands yet, or no longer. */
 .step-bar .hands {
   border: 0;
@@ -2274,6 +2282,7 @@ kbd {
   }
   .compared .part-names > span {
     display: grid;
+    align-content: start;
   }
 }
 @container (min-width: 480px) and (max-width: 640px) {
@@ -2522,6 +2531,7 @@ kbd {
   }
   .compared .part-names > span {
     display: grid;
+    align-content: start;
     padding-right: 6px;
     line-height: 1.3;
   }

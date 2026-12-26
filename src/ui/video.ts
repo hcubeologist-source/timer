@@ -2,15 +2,17 @@ import { writeMoves, type Move } from '../core/recording';
 import type { Timeline } from '../core/replay';
 import { PARTS, type Splits } from '../core/steps';
 import { formatMs } from '../core/time';
+import type { Solve } from '../core/types';
 import { drawCube, FRONT_VIEW } from './cubeCanvas';
 
 const PART_COLOURS = ['#00a888', '#d28e05', '#9887ef', '#e24d8b', '#338ced'];
-const [BACKGROUND, TEXT, MUTED] = ['#0b0d11', '#f0f3f7', '#98a3b2'];
+const [BACKGROUND, TEXT, MUTED, BAD] = ['#0b0d11', '#f0f3f7', '#98a3b2', '#ff6b5e'];
 
 export interface Film {
   timeline: Timeline;
   moves: readonly Move[];
   splits: Splits | null;
+  penalty: Solve['penalty'];
   ms: number;
   /** How long the clock runs before the first turn. */
   pickup: number;
@@ -49,9 +51,14 @@ export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: numbe
 
   const base = tall ? height * 0.735 : height - 236;
   ctx.fillStyle = TEXT;
-  ctx.font = font(tall ? 210 : 136, 640);
+  const big = time >= ms ? film.result : formatMs(shown);
+  const size = tall ? 210 : 136;
+  ctx.font = font(size, 640);
+  // A DNF with its time behind it can be wider than the picture.
+  ctx.font = font(Math.floor(size * Math.min(1, (width - 2 * margin) / ctx.measureText(big).width)), 640);
   ctx.textAlign = tall ? 'center' : 'left';
-  ctx.fillText(time >= ms ? film.result : formatMs(shown), tall ? width / 2 : margin - 6, base);
+  ctx.fillText(big, tall ? width / 2 : margin - 6, base);
+  const taken = tall ? 0 : margin + ctx.measureText(big).width + 24;
 
   // The latest moves, newest at the right and brightest.
   const done = timeline.movesDone(time - pickup);
@@ -63,8 +70,10 @@ export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: numbe
   words.reverse().forEach((word, i) => {
     ctx.fillStyle = TEXT;
     ctx.globalAlpha = Math.max(0.12, 1 - i * 0.15);
+    const wide = ctx.measureText(word).width;
+    if (x - wide < taken) return void (x = -Infinity);
     ctx.fillText(word, x, y);
-    x -= ctx.measureText(word).width + 24;
+    x -= wide + 24;
   });
   ctx.globalAlpha = 1;
 
@@ -107,7 +116,17 @@ export function drawFrame(ctx: CanvasRenderingContext2D, film: Film, time: numbe
     ctx.fillStyle = TEXT;
     const time = formatMs(Math.min(shown, to) - from);
     ctx.fillText(time, start, top + thick + 88);
-    free = start + Math.max(nameWide, ctx.measureText(time).width) + 26;
+    let timeWide = ctx.measureText(time).width;
+    // The step the solve ended in says what it cost.
+    const cost = shown >= to && own.some(({ left }) => left) && film.penalty !== 0 ? (film.penalty === 2000 ? '+2' : 'DNF') : '';
+    if (cost) {
+      ctx.fillStyle = BAD;
+      const wide = ctx.measureText(cost).width;
+      const fits = start + timeWide + 12 + wide <= width - margin + 20;
+      ctx.fillText(cost, fits ? start + timeWide + 12 : start - wide - 12, top + thick + 88);
+      timeWide += wide + 12;
+    }
+    free = start + Math.max(nameWide, timeWide) + 26;
   }
 }
 

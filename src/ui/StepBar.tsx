@@ -13,7 +13,7 @@ interface Props {
 
 /**
  * A solve as one bar: a colour for each part, paler while looking and solid while turning. Outlined at the
- * ends is the time without the cube in the hands.
+ * ends is the time without the cube in the hands. The step an unsolved cube was put down in has a red end.
  */
 export function StepBar({ splits, scale, ticks }: Props) {
   const { steps, hands } = splits;
@@ -23,11 +23,12 @@ export function StepBar({ splits, scale, ticks }: Props) {
     <span className="step-bar" style={{ width: percent(ms / (scale ?? ms)) }} aria-hidden="true">
       {pickup > 0 && <i className="hands" style={{ left: 0, width: percent(pickup / ms) }} />}
       {drop > 0 && <i className="hands" style={{ left: percent(1 - drop / ms), width: percent(drop / ms) }} />}
-      {steps.map(({ id, part, from, to, pause }) =>
+      {steps.map(({ id, part, from, to, pause, left }) =>
         to === from ? null : (
           <i
             key={id}
             data-part={part}
+            data-left={left}
             style={{ left: percent((pickup + from) / ms), width: percent((to - from) / ms), '--pause': percent(pause / (to - from)) } as CSSProperties}
           />
         ),

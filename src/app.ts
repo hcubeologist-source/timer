@@ -94,6 +94,8 @@ export class App {
   private readonly openSessions = recallSessions();
   /** Scrambles seen for the current event, so the previous one can be brought back. */
   private trail: string[] = [];
+  /** Whether the timer went back to zero since the last solve. */
+  private isTimerReset = false;
   private trailAt = -1;
   private view: { from: Solve[]; id: string; result: SessionView } | null = null;
 
@@ -126,7 +128,10 @@ export class App {
     });
     this.devices = new Devices(this.engine, {
       onScrambled: () => this.inspects && this.engine.startInspection(performance.now()),
-      onReset: () => this.state.set({ cleared: true }),
+      onReset: () => {
+        this.isTimerReset = true;
+        this.state.set({ cleared: true });
+      },
       resetInspects: () => this.inspects,
       onNotice: (text) => this.state.set({ notice: { text } }),
     });
@@ -422,6 +427,7 @@ export class App {
       at: Date.now(),
       ...result,
     };
+    this.isTimerReset = false;
     this.state.set({ solves: newestFirst([solve, ...solves]), notice: null, cleared: false });
     void this.save(solve);
     this.nextScramble();
@@ -439,14 +445,23 @@ export class App {
   async remove(solve: Solve) {
     await this.attempt(async () => {
       await this.store.remove(solve.id);
-      const { solves } = this.state.get();
+      const { solves, sessionId, cleared } = this.state.get();
+      const { timer } = MODES[this.mode];
+      // The solve before it would look like the time on the timer, which it is not.
+      const isOnTimer = timer !== null && this.devices.state.get()[timer].state === 'on'
+        && solves.find(({ session }) => session === sessionId)?.id === solve.id;
       this.state.set({
         solves: solves.filter((s) => s.id !== solve.id),
+        cleared: cleared || isOnTimer,
         notice: {
           text: `Deleted ${formatSolve(solve)}`,
           undo: async () => {
             await this.store.put(solve);
-            this.state.set({ solves: newestFirst([solve, ...this.state.get().solves]) });
+            const now = this.state.get();
+            this.state.set({
+              solves: newestFirst([solve, ...now.solves]),
+              cleared: isOnTimer ? cleared || this.isTimerReset : now.cleared,
+            });
           },
         },
       });
