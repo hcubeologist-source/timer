@@ -12,6 +12,10 @@ A free, open source timer for speedcubing. The name is a placeholder.
 
 Solves are stored only in your browser. Trainers and algorithm sheets are still to come.
 
+## Coach
+
+`src/coach` finds whole solutions for a scramble that a person can turn and learn from, for 3x3 (CFOP) and 2x2. `fingers.ts` judges how easy moves are for the hands and `judge.ts` how much looking a step takes. The algorithms are in `algs.json`, copied from the author's own algorithm pages with `node scripts/import-algs.mjs <export>`.
+
 ## Run it
 
 ```

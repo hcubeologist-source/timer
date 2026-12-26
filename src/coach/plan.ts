@@ -1,0 +1,77 @@
+import type { Stickers } from '../core/cube3';
+import type { CoachEvent, SetId } from './sets';
+
+export interface Question {
+  event: CoachEvent;
+  /** The colours as they are now, faces in the order URFDLB. */
+  cube: Stickers;
+  /** Colours to build on, as faces. */
+  colours: readonly number[];
+  sets: readonly SetId[];
+  /** Cases somebody does not know, as "set:name". */
+  unknown: readonly string[];
+  /** The way the cube is held, as a place in HOLDS, when a solve is under way. Otherwise the best one is chosen. */
+  hold?: number;
+}
+
+/** What can be said about a step, for a person to learn from. */
+export interface Facts {
+  /** Cross: the fewest turns it could have been done in. */
+  shortest?: number;
+  /** Cross: how many pairs came along with it. */
+  extra?: number;
+  /** Where the corner and the edge of the pair are, as they lie in the hands. */
+  corner?: Spot;
+  edge?: Spot;
+  /** The slot the pair goes to, seen in the hands. */
+  slot?: string;
+  /** A piece was stuck in a slot and is taken out first. */
+  stuck?: boolean;
+  /** One look does what usually takes two. */
+  skips?: 'oll' | 'edges';
+}
+/** A place on the cube in the hands, such as "top, back right". */
+export interface Spot {
+  where: string;
+  hidden: boolean;
+}
+
+export interface PlanStep {
+  id: 'cross' | 'pair' | 'oll' | 'pll' | 'll' | 'face' | 'layer';
+  /** Its place among the parts of a solve, for the colour. */
+  part: number;
+  name: string;
+  /** The case and the list it is from, as "set:name". */
+  caseId?: string;
+  caseName?: string;
+  set?: SetId;
+  /** The moves as they are done, turns of the whole cube included. */
+  moves: string[];
+  /** Colours of the pair, as faces. */
+  colours?: number[];
+  facts: Facts;
+}
+
+export type Style = 'easy' | 'short' | 'next';
+
+export interface Plan {
+  style: Style;
+  /** How to take the cube before the first move, as a place in HOLDS. */
+  hold: number;
+  /** The colour underneath. */
+  bottom: number;
+  steps: PlanStep[];
+  turns: number;
+  rotations: number;
+  /** Beats of turning, see fingers.ts. */
+  beats: number;
+  /** What it was ranked by, looking included. */
+  price: number;
+  /** For the next level: the sets it uses that are new. */
+  fresh: SetId[];
+}
+
+export interface Answer {
+  /** Easiest first. Empty for a solved cube. */
+  plans: Plan[];
+}
