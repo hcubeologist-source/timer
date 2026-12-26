@@ -15,6 +15,7 @@ import {
   turn,
   turnName,
   turnsBetween,
+  type Step,
 } from './cubeState';
 import { writeTurns } from '../core/recording';
 
@@ -24,11 +25,10 @@ import { writeTurns } from '../core/recording';
  */
 export type CubeStage = 'free' | 'unsolved' | 'scrambling' | 'scrambled' | 'solving';
 
-export interface CubeStatus {
+/** `done` counts the scramble moves already made. */
+export interface CubeStatus extends Step {
   stage: CubeStage;
   solved: boolean;
-  /** Scramble moves already made. */
-  done: number;
   /** Turns that would undo a mistake in the scramble. */
   undo: string[];
 }
@@ -113,6 +113,8 @@ const ghost = (face: number, amount: 1 | 3) => ({
   face, direction: amount === 1 ? 0 : 1, move: turnName(face, amount), localTimestamp: null, cubeTimestamp: null,
 });
 
+const START: Step = { done: 0, half: false };
+
 const isNewer = (serial: number, than: number) => {
   const ahead = (serial - than) & 0xff;
   return ahead > 0 && ahead < 128;
@@ -131,11 +133,11 @@ export class CubeTracker {
   private correction: CubieCube | null = null;
   private stage: CubeStage = 'free';
   /** Positions along the scramble, one set for each way of holding the cube. */
-  private paths: Map<string, number>[] | null = null;
+  private paths: Map<string, Step>[] | null = null;
   /** The hold the user scrambles in. Kept between solves. */
   private hold = 0;
   private scrambleLength = 0;
-  private done = 0;
+  private step: Step = START;
   /** Turns made since the cube left the scramble. Null when it was never on it. */
   private astray: [number, number][] | null = null;
   private moves: Move[] = [];
@@ -165,7 +167,7 @@ export class CubeTracker {
     return {
       stage: this.stage,
       solved: this.facelets === SOLVED_FACELET,
-      done: this.done,
+      ...this.step,
       undo: (this.astray ?? []).map(([face, amount]) => turnName(face, 4 - amount)).reverse(),
     };
   }
@@ -348,23 +350,23 @@ export class CubeTracker {
   /** Works out where the cube is on the way from solved to scrambled. */
   private locate(latest?: [number, number]) {
     if (!this.paths) {
-      this.done = 0;
+      this.step = START;
       this.astray = null;
       this.moveTo('free');
       return;
     }
-    const done = this.movesDone(this.paths);
-    if (done !== undefined) {
-      this.done = done;
+    const step = this.findStep(this.paths);
+    if (step) {
+      this.step = step;
       this.astray = [];
       const wasScrambled = this.stage === 'scrambled';
-      const isScrambled = done === this.scrambleLength;
+      const isScrambled = step.done === this.scrambleLength;
       this.moveTo(isScrambled ? 'scrambled' : 'scrambling');
       if (isScrambled && !wasScrambled) this.handlers.onScrambled();
       return;
     }
     this.astray = latest && this.astray ? addTurn(this.astray, ...latest) : null;
-    if (!this.astray) this.done = 0;
+    if (!this.astray) this.step = START;
     this.moveTo(this.astray ? 'scrambling' : 'unsolved');
   }
 
@@ -372,12 +374,12 @@ export class CubeTracker {
    * After one or two turns, a mistake in the usual hold looks the same as a correct start in another
    * one. So the hold only changes once three moves in a row fit a different one.
    */
-  private movesDone(paths: Map<string, number>[]): number | undefined {
+  private findStep(paths: Map<string, Step>[]): Step | undefined {
     const { facelets } = this;
-    const done = paths[this.hold].get(facelets);
-    if (done !== undefined) return done;
+    const step = paths[this.hold].get(facelets);
+    if (step) return step;
     const sure = Math.min(3, this.scrambleLength);
-    const hold = paths.findIndex((path) => (path.get(facelets) ?? 0) >= sure);
+    const hold = paths.findIndex((path) => (path.get(facelets)?.done ?? 0) >= sure);
     if (hold < 0) return undefined;
     this.hold = hold;
     return paths[hold].get(facelets);

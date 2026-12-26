@@ -65,29 +65,41 @@ const HOLDS: number[][] = (() => {
   return [...holds.values()];
 })();
 
+/** A position on the way through a scramble. */
+export interface Step {
+  /** Moves finished, in order. */
+  done: number;
+  /** The first half of a double turn that comes next is made. */
+  half: boolean;
+  /** How far the move after that one is, when it turns the opposite side and so can go first. */
+  ahead?: 'half' | 'done';
+}
+
 /**
- * For each of the 24 ways to hold the cube, every position it passes through while the scramble is
- * done, with the number of moves finished by then. The first hold is the standard one. A half-done
- * double turn counts as not finished.
+ * Where a cube can be on its way through a scramble, for every way of holding it. A double turn can be made
+ * in either direction, and two opposite sides in either order or both at once.
  */
-export function scramblePaths(alg: string): Map<string, number>[] {
+export function scramblePaths(alg: string): Map<string, Step>[] {
   const turns = parseTurns(alg);
+  const halves = (amount: number) => (amount === 2 ? [1, 3] : []);
   return HOLDS.map((hold) => {
-    const path = new Map<string, number>();
+    const path = new Map<string, Step>();
     let cube = new CubieCube();
     turns.forEach(([face, amount], i) => {
-      path.set(cube.toFaceCube(), i);
-      if (amount === 2) {
-        // Either direction is fine for the first half of a double turn.
-        path.set(turn(cube, hold[face], 1).toFaceCube(), i);
-        path.set(turn(cube, hold[face], 3).toFaceCube(), i);
-      }
       const next = turns[i + 1];
-      // Opposite faces can be turned in either order.
-      if (next && next[0] === (face + 3) % 6) path.set(turn(cube, hold[next[0]], next[1]).toFaceCube(), i);
+      const isFree = next && next[0] === (face + 3) % 6;
+      for (const part of [0, ...halves(amount)]) {
+        const here = part === 0 ? cube : turn(cube, hold[face], part);
+        const step: Step = { done: i, half: part !== 0 };
+        const add = (at: CubieCube, found: Step) => path.set(at.toFaceCube(), found);
+        add(here, step);
+        if (!isFree) continue;
+        for (const quarter of halves(next[1])) add(turn(here, hold[next[0]], quarter), { ...step, ahead: 'half' });
+        add(turn(here, hold[next[0]], next[1]), { ...step, ahead: 'done' });
+      }
       cube = turn(cube, hold[face], amount);
     });
-    path.set(cube.toFaceCube(), turns.length);
+    path.set(cube.toFaceCube(), { done: turns.length, half: false });
     return path;
   });
 }

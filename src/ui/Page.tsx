@@ -1,14 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import type { App, View } from '../app';
 import { APP_NAME } from '../config';
 import { eventInfo, shortName } from '../core/events';
 import { recall, remember } from '../core/settings';
 import { IconButton, Segments } from './Controls';
-import { DevicesView } from './DevicesView';
+import { AddressDialog, DevicesView } from './DevicesView';
 import { Dialogs } from './Dialogs';
 import { EventIcon, Icon, type IconName } from './Icon';
 import { canPopOut, openPopOut, PopOut } from './PopOut';
-import { Scramble, ScrambleImage, useCubeGuide } from './Scramble';
+import { ConnectCube, useMissingCube } from './ConnectCube';
+import { Scramble, ScrambleImage } from './Scramble';
 import { SettingsView } from './SettingsView';
 import { Metrics, Notice, SolveBar } from './SolveBar';
 import { SolveList } from './SolveList';
@@ -16,7 +17,7 @@ import { Averages, StatsView } from './Stats';
 import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
 import { Distribution, Trend } from './charts';
-import { useAppState, useDevices, useSession, useTimer } from './useApp';
+import { useAppState, useCubeInUse, useDevicePart, useSession, useTimer } from './useApp';
 import { LiveCube } from './LiveCube';
 import { LatestSteps, SlowCases } from './Steps';
 
@@ -56,15 +57,17 @@ export function Page({ app }: { app: App }) {
       </main>
       <Notice app={app} />
       <Dialogs app={app} />
+      {view !== 'devices' && <AddressDialog app={app} />}
       <PopOut app={app} />
     </div>
   );
 }
 
-function Nav({ app }: { app: App }) {
+const Nav = memo(({ app }: { app: App }) => {
   const { view } = useAppState(app);
-  const devices = useDevices(app);
-  const connected = (['smart-cube', 'gan-timer', 'qiyi-timer'] as const).some((kind) => devices[kind].state === 'on');
+  const connected = useDevicePart(app, (devices) =>
+    (['smart-cube', 'gan-timer', 'qiyi-timer'] as const).some((kind) => devices[kind].state === 'on'),
+  );
   return (
     <nav aria-label={APP_NAME}>
       <img className="mark" src="/icon.svg" alt="" width={30} height={30} />
@@ -77,9 +80,9 @@ function Nav({ app }: { app: App }) {
       ))}
     </nav>
   );
-}
+});
 
-function TopBar({ app }: { app: App }) {
+const TopBar = memo(({ app }: { app: App }) => {
   const { event, popOut, settings, view } = useAppState(app);
   const { kind, inspection } = eventInfo(event);
   const onTimer = view === 'timer';
@@ -126,12 +129,13 @@ function TopBar({ app }: { app: App }) {
       )}
     </header>
   );
-}
+});
 
-function TimerView({ app }: { app: App }) {
+const TimerView = memo(({ app }: { app: App }) => {
   const { event, scramble, settings } = useAppState(app);
   const { summary } = useSession(app);
-  const cube = useCubeGuide(app);
+  const cube = useCubeInUse(app);
+  const isMissing = useMissingCube(app);
   const { kind } = eventInfo(event);
   return (
     <div className="timer-view">
@@ -142,8 +146,9 @@ function TimerView({ app }: { app: App }) {
         <div className="fades">
           <Scramble app={app} />
         </div>
-        <div className="hero">
+        <div className="hero" data-with-cube={cube || isMissing}>
           {cube && <LiveCube app={app} />}
+          {isMissing && <ConnectCube app={app} />}
           <TimerFace app={app} />
         </div>
         <div className="fades under">
@@ -151,7 +156,7 @@ function TimerView({ app }: { app: App }) {
         </div>
         <div className="fades dock">
           <Metrics app={app} />
-          {kind !== 'multi' && <Dock app={app} withCube={cube !== null} />}
+          {kind !== 'multi' && <Dock app={app} withCube={cube} />}
         </div>
       </section>
       <aside className="panel-side">
@@ -177,7 +182,7 @@ function TimerView({ app }: { app: App }) {
       </aside>
     </div>
   );
-}
+});
 
 const SPANS = [[50, '50'], [100, '100'], [500, '500'], [0, 'All']] as const;
 

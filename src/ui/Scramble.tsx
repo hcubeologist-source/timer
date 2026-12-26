@@ -1,19 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from '../app';
 import { cubeNet, FACES } from '../core/cubeNet';
-import { eventInfo, isSmartCubeEvent, type EventId } from '../core/events';
+import { eventInfo, type EventId } from '../core/events';
+import type { Step } from '../devices/cubeState';
 import { IconButton } from './Controls';
 import { drawPuzzle } from './puzzlePicture';
-import { useAppState, useCopy, useDevices } from './useApp';
-
-/** Where the smart cube is in the scramble on screen, if one is connected. */
-export function useCubeGuide(app: App) {
-  const { event } = useAppState(app);
-  const devices = useDevices(app);
-  const { state } = devices['smart-cube'];
-  const following = (state === 'on' || state === 'reconnecting') && isSmartCubeEvent(event) && devices.cube.stage !== 'free';
-  return following ? { ...devices.cube, reconnecting: state === 'reconnecting' } : null;
-}
+import { useAppState, useCopy, useCubeGuide } from './useApp';
 
 export function Scramble({ app }: { app: App }) {
   const { event, scramble, scrambleFailed, hasPrevious, settings } = useAppState(app);
@@ -38,7 +30,7 @@ export function Scramble({ app }: { app: App }) {
           {scramble === null ? (
             <p className="muted">Making the first scramble…</p>
           ) : guide && guide.stage !== 'solving' ? (
-            <GuidedMoves scramble={scramble} done={guide.done} undo={guide.undo} />
+            <GuidedMoves scramble={scramble} {...guide} />
           ) : (
             scramble.split('\n').map((line, i) => (
               <p key={i}>
@@ -80,23 +72,36 @@ export function Scramble({ app }: { app: App }) {
   );
 }
 
+interface MoveProps {
+  children: string;
+  state?: 'done' | 'next' | 'undo';
+  /** The first quarter of a half turn is made. */
+  half?: boolean;
+}
+
 /** Moves stay whole when the line wraps. */
-const Move = ({ children, state }: { children: string; state?: 'done' | 'next' | 'undo' }) => (
+const Move = ({ children, state, half }: MoveProps) => (
   <>
-    <span className="move" data-state={state}>
-      {children}
+    <span className="move" data-state={state} data-half={half || undefined}>
+      {half ? <><i>{children[0]}</i>{children.slice(1)}</> : children}
     </span>{' '}
   </>
 );
 
 /** The scramble with finished moves faded, the next one marked, and any wrong turns to undo first. */
-function GuidedMoves({ scramble, done, undo }: { scramble: string; done: number; undo: string[] }) {
+function GuidedMoves({ scramble, done, half, ahead, undo }: { scramble: string; undo: string[] } & Step) {
+  const stateOf = (i: number) => {
+    if (i < done || (i === done + 1 && ahead === 'done')) return 'done';
+    return i === done && undo.length === 0 ? 'next' : undefined;
+  };
   return (
     <p>
       {scramble.split(' ').map((move, i) => (
         <span key={i}>
           {i === done && undo.map((turn, j) => <Move key={j} state="undo">{turn}</Move>)}
-          <Move state={i < done ? 'done' : i === done && undo.length === 0 ? 'next' : undefined}>{move}</Move>
+          <Move state={stateOf(i)} half={(i === done && half) || (i === done + 1 && ahead === 'half')}>
+            {move}
+          </Move>
         </span>
       ))}
       {done === scramble.split(' ').length && undo.map((turn, j) => <Move key={j} state="undo">{turn}</Move>)}

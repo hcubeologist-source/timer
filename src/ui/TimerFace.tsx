@@ -4,9 +4,8 @@ import { eventInfo } from '../core/events';
 import { formatSolve } from '../core/score';
 import { formatMs } from '../core/time';
 import { typedHint } from '../core/typed';
-import { useCubeGuide } from './Scramble';
 import { Insight } from './SolveBar';
-import { useAppState, useSession, useTimer } from './useApp';
+import { useAppState, useCubeGuide, useSession, useTimer } from './useApp';
 
 /** Phones and tablets, where there is usually no keyboard to mention. */
 const TOUCH_ONLY = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -53,7 +52,8 @@ function Clock({ app }: { app: App }) {
           : inspectionText(now - inspectionAt!);
       if (element.textContent !== text) {
         element.textContent = text;
-        element.style.setProperty('--chars', String(Math.max(5, text.length)));
+        const chars = String(Math.max(5, text.length));
+        if (element.style.getPropertyValue('--chars') !== chars) element.style.setProperty('--chars', chars);
       }
       if (inspectionAt !== null) {
         const elapsed = now - inspectionAt;
@@ -76,7 +76,7 @@ function Clock({ app }: { app: App }) {
     if (guide) {
       if (guide.stage === 'scrambled') return 'Your first turn starts the clock';
       if (guide.stage === 'unsolved') return 'Solve your cube to begin';
-      return guide.done === 0 && guide.undo.length === 0 ? 'Do the scramble on your cube' : 'Keep scrambling';
+      return guide.done === 0 && !guide.half && !guide.ahead && guide.undo.length === 0 ? 'Do the scramble on your cube' : 'Keep scrambling';
     }
     const inspects = settings.inspection && eventInfo(event).inspection && phase === 'idle';
     const start = inspects ? 'start inspection' : 'start';
@@ -86,7 +86,7 @@ function Clock({ app }: { app: App }) {
   };
 
   return (
-    <div className="face" data-phase={phase} data-touch-start>
+    <div className="face" data-phase={phase} data-with-help={guide !== null && !guide.reconnecting} data-touch-start>
       {/* The key gives React a fresh element after a solve, since the text was changed behind its back. */}
       <div className="digits" ref={digits} style={chars(resting)} key={counting ? 'counting' : 'resting'}>
         {counting ? null : loaded ? resting : ''}

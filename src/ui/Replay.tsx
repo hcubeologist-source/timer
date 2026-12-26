@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { App } from '../app';
 import { applyAlg, applyTurn, HOLDS, SOLVED } from '../core/cube3';
 import { eventInfo } from '../core/events';
-import { isRotation, writeMoves } from '../core/recording';
+import { isRotation, writeMoves, type Word } from '../core/recording';
 import { formatSolve } from '../core/score';
 import { METHODS, replayOf, splitsOf, type Splits } from '../core/steps';
 import { formatMs } from '../core/time';
@@ -172,6 +172,11 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
             {(splits?.steps ?? [{ id: 'all', name: 'Solve', part: 0, from: 0, to: length, start: 0, end: Infinity, pause: 0, turns: 0, detail: undefined, colours: undefined }]).map((row) => {
               const words = writeMoves(moves.filter((move) => move.done > row.start && move.done <= row.end));
               const isNow = done !== null && turned >= row.start && turned < row.end;
+              const begin = (word: Word) => word.half ?? word.done;
+              const stateOf = (word: Word, next?: Word) => {
+                if (turned < begin(word)) return 'next';
+                return turned < (next ? begin(next) : row.end + 1) && turned <= row.end ? 'now' : 'done';
+              };
               const jump = () => {
                 setPlaying(false);
                 seek(row.from);
@@ -193,14 +198,14 @@ function Player({ app, solve, splits, replay, autoPlay }: PlayerProps) {
                     {words.map((word, i) => (
                       <span
                         key={i}
-                        data-state={turned < word.done ? 'next' : turned < (words[i + 1]?.done ?? row.end + 1) && turned <= row.end ? 'now' : 'done'}
+                        data-state={stateOf(word, words[i + 1])}
                         onClick={(event) => {
                           event.stopPropagation();
                           setPlaying(false);
                           seek(word.to);
                         }}
                       >
-                        {word.text}
+                        {word.half !== undefined && turned >= word.half && turned < word.done ? <><i>{word.text[0]}</i>{word.text.slice(1)}</> : word.text}
                       </span>
                     ))}
                   </td>

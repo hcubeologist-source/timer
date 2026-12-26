@@ -246,3 +246,76 @@ describe('losing the connection to a cube', () => {
     expect(texts.some((text) => text.startsWith('sent fe5e03'))).toBe(true);
   });
 });
+
+describe('opening the page again after using a smart cube', () => {
+  let fake: ReturnType<typeof qiyiCube>, stored: Map<string, string>, known: Cube[], asked: number;
+  const open = () =>
+    new Devices(new TimerEngine({ onFinish: () => {} }), {
+      onScrambled: () => {}, onReset: () => {}, resetInspects: () => true, onNotice: () => {},
+    });
+  beforeEach(async () => {
+    fake = qiyiCube();
+    stored = new Map();
+    known = [];
+    asked = 0;
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    });
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: async () => (asked++, fake.cube), getDevices: async () => known },
+    });
+    const before = open();
+    expect(before.state.get().lastCube).toBeNull();
+    void before.connect('smart-cube');
+    await later(6000);
+    expect(before.state.get().lastCube).toBe('QY-QYSC-A-1234');
+    fake.cube.gatt.connected = false; // the browser ends it when the page closes
+  });
+
+  it('remembers which cube it was, and waits for a press if the browser forgot it', async () => {
+    const devices = open();
+    void devices.findLastCube();
+    await later(5000);
+    expect(devices.state.get()).toMatchObject({ lastCube: 'QY-QYSC-A-1234', 'smart-cube': { state: 'off' } });
+    void devices.connect('smart-cube');
+    await later(6000);
+    expect(devices.state.get()['smart-cube'].state).toBe('on');
+    expect(asked).toBe(2);
+  });
+  it('opens a cube the browser still knows as soon as it wakes up, without asking', async () => {
+    const cube = Object.assign(fake.cube, { watchAdvertisements: async () => {} });
+    known = [cube];
+    const devices = open();
+    void devices.findLastCube();
+    await later(5000);
+    expect(devices.state.get()['smart-cube'].state).toBe('off');
+    cube.dispatchEvent(new Event('advertisementreceived'));
+    await later(6000);
+    expect(devices.state.get()['smart-cube'].state).toBe('on');
+    expect(asked).toBe(1);
+    fake.turn('R');
+    expect(devices.tracker.facelets).toBe(faceletsAfter('R'));
+  });
+  it('is quiet about a cube that cannot be reached', async () => {
+    fake.cube.reachable = false;
+    known = [fake.cube];
+    const devices = open();
+    void devices.findLastCube();
+    await later(6000);
+    expect(devices.state.get()['smart-cube']).toEqual({ state: 'off', error: undefined });
+    expect(devices.state.get().lastCube).toBe('QY-QYSC-A-1234');
+  });
+  it('forgets the cube when the user goes on without it', async () => {
+    known = [Object.assign(fake.cube, { watchAdvertisements: async () => {} })];
+    const devices = open();
+    void devices.findLastCube();
+    await later(100);
+    await devices.stopUsingCube();
+    fake.cube.dispatchEvent(new Event('advertisementreceived'));
+    await later(6000);
+    expect(devices.state.get()).toMatchObject({ lastCube: null, 'smart-cube': { state: 'off' } });
+    expect(open().state.get().lastCube).toBeNull();
+  });
+});

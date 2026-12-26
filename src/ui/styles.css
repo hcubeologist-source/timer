@@ -494,7 +494,19 @@ nav,
 [data-solving='true'] :is(nav, .top-bar, .fades),
 [data-solving='true'].small-timer .fades {
   opacity: 0;
-  pointer-events: none;
+}
+/* Keeps clicks off what cannot be seen. One cover, because switching off the pointer for every part would
+   style the whole page again just as the solve starts. */
+[data-solving='true']::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+}
+[data-solving='true'] .hero,
+[data-solving='true'] > .face {
+  position: relative;
+  z-index: 4;
 }
 [data-solving='true'] .panel-side {
   border-color: transparent;
@@ -528,6 +540,13 @@ nav,
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr) 316px;
   height: 100%;
+}
+/* Each part is painted by itself, so a turn of a smart cube does not paint the whole page again. */
+.list-side,
+.panel-side,
+.scramble,
+.dock {
+  isolation: isolate;
 }
 .list-side,
 .panel-side {
@@ -614,6 +633,16 @@ nav,
   background: var(--bad);
   color: var(--bg);
 }
+/* A half turn that is half done: the letter is done, the 2 is still to do. */
+.move i {
+  display: inline-block;
+  border-radius: 5px 0 0 5px;
+  margin-left: -0.14em;
+  padding: 0 0.05em 0 0.14em;
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  color: color-mix(in srgb, var(--text), transparent 45%);
+  font-style: normal;
+}
 .cube-number {
   margin-right: 0.6em;
   color: var(--muted);
@@ -696,7 +725,7 @@ nav,
   margin-top: 2px;
   color: var(--muted);
 }
-.face:has(.cube-help) {
+.face[data-with-help='true'] {
   --below: 124px;
 }
 .cube-help {
@@ -771,7 +800,7 @@ nav,
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 150px;
 }
-.hero:has(.live-cube) {
+.hero[data-with-cube='true'] {
   grid-template-columns: minmax(0, clamp(290px, 20vw, 400px)) minmax(0, clamp(500px, 34vw, 780px));
   justify-content: center;
   align-items: center;
@@ -798,6 +827,51 @@ nav,
 }
 .live-cube {
   max-height: 400px;
+}
+.hero .live-cube {
+  animation: arrive 0.5s cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes arrive {
+  from {
+    opacity: 0.3;
+    filter: grayscale(1);
+    transform: scale(0.94);
+  }
+}
+
+/* The smart cube used last, while it is not connected */
+
+.connect-cube {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  justify-items: center;
+  gap: 10px;
+  height: 100%;
+  max-height: 400px;
+  min-height: 0;
+}
+.connect-cube .cube-view {
+  filter: grayscale(1);
+  opacity: 0.34;
+}
+.connect-cube[data-connecting='true'] .cube-view {
+  animation: waiting 1.4s ease-in-out infinite alternate;
+}
+@keyframes waiting {
+  to {
+    opacity: 0.62;
+    filter: grayscale(0.4);
+  }
+}
+.connect-cube > div {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: 100%;
+  text-align: center;
+}
+.connect-cube p {
+  overflow-wrap: anywhere;
 }
 .cube-card .live-cube {
   height: 230px;
@@ -1848,6 +1922,15 @@ dialog.wide {
   background: var(--part, var(--accent));
   color: var(--surface);
 }
+.words i {
+  display: inline-block;
+  border-radius: 4px 0 0 4px;
+  margin-left: -4px;
+  padding: 0 1px 0 4px;
+  background: color-mix(in srgb, var(--part, var(--accent)) 30%, var(--surface));
+  color: var(--text);
+  font-style: normal;
+}
 .step-table [data-now='true'] :is(th, td) {
   background: color-mix(in srgb, var(--part, var(--accent)) 11%, transparent);
 }
@@ -2279,7 +2362,20 @@ kbd {
   .image-panel .scramble-image {
     height: 84px;
   }
-  .hero:has(.live-cube) {
+  .connect-cube {
+    grid-template: minmax(0, 1fr) / 150px auto;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .connect-cube > div {
+    justify-items: start;
+    text-align: left;
+  }
+  .connect-cube .quiet {
+    margin-left: -14px;
+  }
+  .hero[data-with-cube='true'] {
     grid-template: minmax(0, 170px) minmax(130px, 1fr) / minmax(0, 1fr);
     padding-top: 6px;
   }
@@ -2451,6 +2547,7 @@ kbd {
 }
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation-duration: 0.01ms !important;
     transition: none !important;
   }
 }

@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react';
 import type { App } from '../app';
 import { isSmartCubeEvent } from '../core/events';
 import { isAddress, type DeviceKind } from '../devices/manager';
+import { DialogBox } from './Controls';
 import { DeviceLog } from './DeviceLog';
-import { useAppState, useDevices } from './useApp';
+import { useAppState, useDevicePart, useDevices } from './useApp';
 import { LiveCube } from './LiveCube';
 
 const DEVICES: [DeviceKind, string, string][] = [
@@ -73,7 +74,11 @@ export function DevicesView({ app }: { app: App }) {
           );
         })}
       </ul>
-      {state.askingAddress && <AddressForm key={state.askingAddress.deviceName} {...state.askingAddress} />}
+      {state.askingAddress && (
+        <div className="card">
+          <AddressForm key={state.askingAddress.deviceName} {...state.askingAddress} />
+        </div>
+      )}
 
       {cubeOn && (
         <section className="card cube-card">
@@ -109,6 +114,17 @@ export function DevicesView({ app }: { app: App }) {
   );
 }
 
+/** The same question on the other pages, where a smart cube can be connected too. */
+export function AddressDialog({ app }: { app: App }) {
+  const asking = useDevicePart(app, (devices) => devices.askingAddress);
+  if (!asking) return null;
+  return (
+    <DialogBox title="One more thing" onClose={() => asking.answer(null)}>
+      <AddressForm {...asking} />
+    </DialogBox>
+  );
+}
+
 interface AddressFormProps {
   deviceName: string;
   guess: string;
@@ -125,7 +141,7 @@ function AddressForm({ deviceName, guess, answer }: AddressFormProps) {
     else setTried(true);
   };
   return (
-    <form className="card address" onSubmit={submit}>
+    <form className="address" onSubmit={submit}>
       <label htmlFor="address">Bluetooth address of {deviceName || 'this device'}</label>
       <p className="muted">
         In Chrome, open <code>chrome://bluetooth-internals/#devices</code>, press Start Scan and copy the address next

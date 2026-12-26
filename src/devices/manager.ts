@@ -26,6 +26,8 @@ export interface DeviceStatus {
 
 export interface DevicesState extends Record<DeviceKind, DeviceStatus> {
   cube: CubeStatus;
+  /** The name of the smart cube used last. Null once the user stopped using one. */
+  lastCube: string | null;
   /** Set while a device needs an address typed in. */
   askingAddress: { deviceName: string; guess: string; answer: (address: string | null) => void } | null;
 }
@@ -33,6 +35,8 @@ export interface DevicesState extends Record<DeviceKind, DeviceStatus> {
 /** How long to keep trying to get a cube back. It may have to be woken with a turn first. */
 const RECONNECT_FOR_MS = 60_000;
 const RETRY_AFTER_MS = 500;
+/** How long to look for the cube used last after the page was opened. */
+const SEARCH_FOR_MS = 120_000;
 /** How long the cube must be still before it is asked where it is. Sooner in a solve, which may be over. */
 const STILL_MS = 700;
 const STILL_IN_SOLVE_MS = 250;
@@ -48,12 +52,21 @@ const ADDRESS = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i;
 export const isAddress = (text: string) => ADDRESS.test(text.trim());
 
 function explain(error: unknown): string | undefined {
-  // Closing the browser's device picker is a choice, not a fault.
-  if (error instanceof DOMException && error.name === 'NotFoundError') return undefined;
+  // Closing the browser's device picker is a choice, not a fault, and so is stopping it half-way.
+  if (error instanceof DOMException && ['NotFoundError', 'AbortError'].includes(error.name)) return undefined;
   if (error instanceof DOMException && error.name === 'NetworkError') {
     return 'Could not reach the device. Turn it on, bring it closer, and close any other app connected to it.';
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+const SMART_CUBE = 'smart-cube' satisfies DeviceKind;
+const LAST_CUBE = 'last-cube';
+const addressKey = (name: string) => `cube-address:${name}`;
+
+function rememberedCube(): string | null {
+  const name = recall(LAST_CUBE);
+  return typeof name === 'string' ? name : null;
 }
 
 export class Devices {
@@ -61,7 +74,8 @@ export class Devices {
     'smart-cube': { state: 'off' },
     'gan-timer': { state: 'off' },
     'qiyi-timer': { state: 'off' },
-    cube: { stage: 'free', solved: true, done: 0, undo: [] },
+    cube: { stage: 'free', solved: true, done: 0, half: false, undo: [] },
+    lastCube: rememberedCube(),
     askingAddress: null,
   });
 
@@ -82,6 +96,8 @@ export class Devices {
   private askPosition: (() => void) | null = null;
   /** Ends everything still under way for the cube once the user disconnects it. */
   private cubeWork = new AbortController();
+  /** Ends the search for the cube used last. */
+  private search: AbortController | null = null;
 
   constructor(
     private readonly engine: TimerEngine,
@@ -109,7 +125,10 @@ export class Devices {
         options.onNotice('The connection to the cube dropped just as this solve began, so it is not timed.');
       },
       onScrambled: options.onScrambled,
-      onStatus: (cube) => this.state.set({ cube }),
+      onStatus: (cube) => {
+        // Most turns of a solve change nothing here, and then nothing has to be drawn again.
+        if (JSON.stringify(cube) !== JSON.stringify(this.state.get().cube)) this.state.set({ cube });
+      },
       onCube: (change) => {
         // Also for a turn that only its position told of: then more may have got lost after it.
         if (change.type === 'turn') this.checkPositionSoon();
@@ -147,12 +166,10 @@ export class Devices {
   /** `showAll` offers every device nearby, for a timer the browser does not recognise. */
   async connect(kind: DeviceKind, showAll = false) {
     if (this.state.get()[kind].state !== 'off') return;
+    if (kind === 'smart-cube') return this.openCube();
     this.set(kind, { state: 'connecting' });
     try {
-      if (kind === 'smart-cube') {
-        this.cubeWork = new AbortController();
-        await this.connectCube(this.cubeWork.signal);
-      } else await this.connectTimer(kind, showAll);
+      await this.connectTimer(kind, showAll);
     } catch (error) {
       delete this.closers[kind];
       this.set(kind, { state: 'off', error: explain(error) });
@@ -161,31 +178,92 @@ export class Devices {
     }
   }
 
+  /** Without a device, the user chooses one. A `known` one is opened quietly: the user did not ask for it now. */
+  private async openCube(known?: BluetoothDevice) {
+    const kind = 'smart-cube';
+    this.search?.abort();
+    const { signal } = (this.cubeWork = new AbortController());
+    this.set(kind, { state: 'connecting' });
+    try {
+      await this.connectCube(signal, known);
+    } catch (error) {
+      if (signal.aborted) return;
+      delete this.closers[kind];
+      this.set(kind, { state: 'off', error: known ? undefined : explain(error) });
+    } finally {
+      if (!signal.aborted) this.state.set({ askingAddress: null });
+    }
+  }
+
+  /**
+   * After the page was reloaded, opens the cube used last as soon as it is awake. Only some browsers still
+   * know a device then. With the others the user has to press Connect.
+   */
+  async findLastCube() {
+    const { lastCube } = this.state.get();
+    const bluetooth = (globalThis.navigator as Navigator | undefined)?.bluetooth;
+    if (!lastCube || !bluetooth?.getDevices) return;
+    const { signal } = (this.search = new AbortController());
+    const known = await bluetooth.getDevices().catch(() => []);
+    const device = known.find(({ name }) => name?.trim() === lastCube);
+    if (!device || signal.aborted) return;
+    const timer = setTimeout(() => this.search?.abort(), SEARCH_FOR_MS);
+    const isAwake = await new Promise<boolean>((resolve) => {
+      signal.addEventListener('abort', () => resolve(false), { once: true });
+      if (!device.watchAdvertisements) return resolve(true);
+      (device as EventTarget).addEventListener('advertisementreceived', () => resolve(true), { once: true, signal });
+      device.watchAdvertisements({ signal }).catch(() => resolve(false));
+    });
+    clearTimeout(timer);
+    if (isAwake && !signal.aborted && this.state.get()[SMART_CUBE].state === 'off') await this.openCube(device);
+  }
+
+  /** The user goes on without a cube, so it is no longer waited for. */
+  async stopUsingCube() {
+    this.search?.abort();
+    forget(LAST_CUBE);
+    this.state.set({ lastCube: null });
+    if (this.state.get()[SMART_CUBE].state !== 'off') await this.disconnect(SMART_CUBE);
+  }
+
   async disconnect(kind: DeviceKind) {
-    if (kind === 'smart-cube') this.cubeWork.abort();
+    if (kind === 'smart-cube') {
+      this.cubeWork.abort();
+      forget(LAST_CUBE);
+      this.state.set({ lastCube: null });
+    }
     const close = this.closers[kind];
     this.lost(kind);
     await close?.().catch(() => {});
   }
 
-  /** `again` is a cube to open once more, without asking the user to choose. */
-  private async connectCube(signal: AbortSignal, again?: BluetoothDevice) {
+  /** `known` is a cube to open without asking the user to choose, `again` after its connection was lost. */
+  private async connectCube(signal: AbortSignal, known?: BluetoothDevice, again = false) {
     const kind = 'smart-cube';
-    let device = again;
+    let device = known;
+    let addressFrom: string | null = null;
     const connection: SmartCubeConnection = await connectSmartCube({
       signal,
-      device: again,
+      device: known,
       onDevice: (chosen) => {
         device = chosen;
         this.closers[kind] = async () => chosen.gatt?.disconnect();
       },
-      // Asked twice: first for an address we already know, then as a last resort. Only the last
-      // resort bothers the user.
-      macAddressProvider: async ({ name }, isLastResort) =>
-        isLastResort && !again ? this.askAddress((name ?? '').trim(), null) : null,
+      // Asked twice: first for an address we already know, then as a last resort. The driver remembers
+      // addresses by itself, but some browsers give a device another identity after a reload. Its name stays.
+      macAddressProvider: async ({ name = '' }, isLastResort) => {
+        if (!isLastResort || again) return null;
+        const address = recall(addressKey(name.trim()));
+        if (typeof address !== 'string') return known ? null : this.askAddress(name.trim(), null);
+        addressFrom = addressKey(name.trim());
+        return address;
+      },
       onStatus: (progress) => {
         if (!again && !signal.aborted) this.set(kind, { state: 'connecting', progress });
       },
+    }).catch((error) => {
+      if (addressFrom && !signal.aborted) forget(addressFrom); // it may have been the wrong one
+      throw error;
     });
     if (signal.aborted) return connection.disconnect();
     const name = connection.deviceName.trim() || connection.protocol.name;
@@ -195,6 +273,9 @@ export class Devices {
       this.cubeKey = `cube-solved:${connection.deviceMAC || connection.deviceName.trim()}`;
       const solvedAs = recall(this.cubeKey);
       this.tracker.connect(typeof solvedAs === 'string' ? solvedAs : null);
+      if (connection.deviceMAC) remember(addressKey(name), connection.deviceMAC);
+      remember(LAST_CUBE, name);
+      this.state.set({ lastCube: name });
     }
     this.set(kind, { state: 'on', name });
     this.closers[kind] = () => connection.disconnect();
@@ -248,7 +329,7 @@ export class Devices {
         await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
         if (signal.aborted) return;
         try {
-          return await this.connectCube(signal, device);
+          return await this.connectCube(signal, device, true);
         } catch (error) {
           if (signal.aborted) return;
           this.note(kind, `could not reconnect: ${error instanceof Error ? error.message : String(error)}`);

@@ -245,13 +245,23 @@ export function holdWithBottom(face: number) {
   return fits.find((hold) => hold.faces[front] === front) ?? fits[0];
 }
 
+export interface Word {
+  text: string;
+  from: number;
+  to: number;
+  /** How many moves are finished after it. */
+  done: number;
+  /** The same for the first half of a half turn. */
+  half?: number;
+}
+
 /** Moves as text, with two equal quarter turns in a row written as one half turn. */
-export function writeMoves(moves: readonly Move[]): { text: string; from: number; to: number; done: number }[] {
-  const words: { text: string; from: number; to: number; done: number }[] = [];
+export function writeMoves(moves: readonly Move[]): Word[] {
+  const words: Word[] = [];
   moves.forEach((move, i) => {
     const last = words.at(-1);
     if (last && moves[i - 1].name === move.name && last.text === move.name) {
-      words[words.length - 1] = { ...last, text: `${move.name[0]}2`, to: move.at, done: move.done };
+      words[words.length - 1] = { ...last, text: `${move.name[0]}2`, to: move.at, done: move.done, half: last.done };
     } else words.push({ text: move.name, from: move.at, to: move.at, done: move.done });
   });
   return words;

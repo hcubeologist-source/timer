@@ -23,10 +23,19 @@ describe('cube positions', () => {
   });
   it('knows the scramble in all 24 holds', () => {
     const paths = scramblePaths("R U2 F'");
-    expect(new Set(paths.map((path) => [...path].find(([, done]) => done === 3)![0]))).toHaveProperty('size', 24);
-    expect(paths.some((path) => path.get(faceletsAfter("F U2 L'")) === 3)).toBe(true); // another face in front
-    expect(paths[0].get(faceletsAfter("R U'"))).toBe(1); // half of U2, turned the other way
-    expect(scramblePaths('R L U')[0].get(faceletsAfter('L'))).toBe(0); // opposite faces, other order
+    expect(new Set(paths.map((path) => [...path].find(([, { done }]) => done === 3)![0]))).toHaveProperty('size', 24);
+    expect(paths.some((path) => path.get(faceletsAfter("F U2 L'"))?.done === 3)).toBe(true); // another face in front
+    expect(paths[0].get(faceletsAfter('R'))).toEqual({ done: 1, half: false });
+    expect(paths[0].get(faceletsAfter('R U'))).toEqual({ done: 1, half: true });
+    expect(paths[0].get(faceletsAfter("R U'"))).toEqual({ done: 1, half: true }); // turned the other way
+    expect(paths[0].get(faceletsAfter('R U2'))).toEqual({ done: 2, half: false });
+  });
+  it('lets opposite faces go in either order, or half and half', () => {
+    const [path] = scramblePaths('R2 L2 U');
+    expect(path.get(faceletsAfter('L'))).toEqual({ done: 0, half: false, ahead: 'half' });
+    expect(path.get(faceletsAfter("R L'"))).toEqual({ done: 0, half: true, ahead: 'half' });
+    expect(path.get(faceletsAfter('L2 R'))).toEqual({ done: 0, half: true, ahead: 'done' });
+    expect(path.get(faceletsAfter('L2 R2'))).toEqual({ done: 2, half: false });
   });
 });
 

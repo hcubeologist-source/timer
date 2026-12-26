@@ -162,6 +162,7 @@ export class App {
   }
 
   async start() {
+    void this.devices.findLastCube();
     addEventListener('hashchange', () => {
       const view = location.hash.slice(1) || 'timer';
       if (VIEWS.includes(view)) this.state.set({ view: view as View });
