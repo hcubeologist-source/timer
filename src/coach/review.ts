@@ -5,10 +5,10 @@ import { readNaturally, writeMoves, type Turn } from '../core/recording';
 import { splitSolve, type Method } from '../core/steps';
 import { crossLook, hasCross, HOLD_MOVES, isLook, openSlots, pairsFrom, SLOT_FACES, SLOTS, solveCfop, SPIN_BEATS, toil, type Search } from './cfop';
 import { CLOSE, tidy } from './coach';
-import { countTurns, fromColours, heldAs, isRotation, undone, type Cube } from './cube';
+import { after, countTurns, fromColours, heldAs, isRotation, movesOf, onceEach, split, undone, type Cube } from './cube';
 import { holdIndexOf, reportsOf, rotationBetween, upright } from './guide';
 import { avoided, LOOK, LOOK_PAIR, LOST_SIGHT, SAME_PIECE, SEARCH, STUCK } from './judge';
-import { casesOf } from './lists';
+import { casesOf, type ListId } from './lists';
 import type { Plan, PlanStep } from './plan';
 import type { SetId } from './sets';
 
@@ -33,6 +33,10 @@ const WORTH_SAYING = 1.6;
 const SAVES = { flat: 11, edges: 2.5 };
 /** A smart cube cannot feel being turned as a whole, so in a recording that is a guess and counts for less. */
 const GUESSED = 0.5;
+/** Turns in the longest algorithm for the top, and a few more. */
+const LONGEST = 22;
+/** Within so many turns of the coach's algorithm it was one too, even if the first two layers are whole halfway through. */
+const HARDLY_MORE = 2;
 const LOOKED = { crosses: 40, beam: 90 };
 
 export interface ReviewQuestion {
@@ -50,6 +54,15 @@ export interface Waste {
   from: number;
   to: number;
   instead: string[];
+}
+
+/** An algorithm for the top that did not do what it was for, and left another case. */
+export interface Slip {
+  left?: string;
+  /** What is left is a case with the top flat. */
+  isFlat: boolean;
+  /** The case the algorithm solves, if it is one people learn. */
+  meant?: string;
 }
 
 export interface ReviewStep {
@@ -79,6 +92,16 @@ export interface ReviewStep {
   looks?: number;
   /** Turns of the whole cube within it. */
   rotations: number;
+  /** It went wrong, and the next step is another try. */
+  slip?: Slip;
+  /** How many tries came before this one. */
+  again?: number;
+  /** No algorithm is this long, so something had to be put right on the way. */
+  isLong?: boolean;
+  /** Turns after which the pair was in, but the wrong way round or in the wrong slot. */
+  misplaced?: { after: number; isOtherSlot: boolean };
+  /** Pairs that were in already and had to go in again. */
+  lostPairs?: number[][];
   /** Nothing had to be done for it. */
   isSkipped?: boolean;
   /** Cross: the fewest turns it can be done in, and the pairs that came along. */
@@ -225,6 +248,12 @@ function builtOn(moves: readonly string[], moments: readonly Moment[]): number |
   return all[0]?.bottom ?? null;
 }
 
+/** Two blocks can come about by chance on the way to a cross. With Roux there is none before the first two layers are done. */
+function hasEarlyCross(moves: readonly string[], moments: readonly Moment[]): boolean {
+  const bottom = builtOn(moves, moments);
+  return bottom !== null && marksOf(moves, moments, bottom).some(({ stage, at }) => stage === 1 && stageOf(moments[at].cube, bottom) < 5);
+}
+
 /** Leading turns of the whole cube, and the rest without any at the end. */
 function parted(moves: readonly string[]) {
   const start = moves.findIndex((move) => !isRotation(move));
@@ -244,14 +273,11 @@ const withoutAuf = (moves: readonly string[]) => {
   return from < 0 ? [] : moves.slice(from, moves.findLastIndex((move) => !isTop(move)) + 1);
 };
 /** Algorithms that are one to whoever knows them, however they are put together. */
-const known = (() => {
-  let all: Set<string> | undefined;
-  return (moves: readonly string[]) => {
-    all ??= new Set((['full-oll', 'full-pll', 'coll', 'zbll'] as const).flatMap((list) =>
-      casesOf(list).flatMap(({ algs }) => algs.map((alg) => withoutAuf(alg.split(' ')).join(' ')))));
-    return all.has(withoutAuf(moves).join(' '));
-  };
-})();
+const ONE_LOOK = 'full-oll full-pll coll zbll';
+const TWO_LOOKS = '2-look-oll 2-look-pll';
+const algsOf = onceEach((lists: string) => new Set((split(lists) as ListId[]).flatMap((list) =>
+  casesOf(list).flatMap(({ algs }) => algs.map((alg) => withoutAuf(split(alg)).join(' '))))));
+const isKnown = (moves: readonly string[], lists = ONE_LOOK) => algsOf(lists).has(withoutAuf(moves).join(' '));
 
 /** Better a way with something new in it than none. */
 function wayOn(search: Search): Plan | null {
@@ -260,8 +286,9 @@ function wayOn(search: Search): Plan | null {
 }
 
 export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
-  const read = 'turns' in solve ? recorded(cube, solve.turns) : typed(cube, solve.moves);
+  let read = 'turns' in solve ? recorded(cube, solve.turns) : typed(cube, solve.moves);
   const { moves, moments, times } = read;
+  if (read.method === 'roux' && !isSame(moments.at(-1)!.real, SOLVED) && hasEarlyCross(moves, moments)) read = { ...read, splits: null, method: null };
   const bottom = read.splits?.bottom ?? builtOn(moves, moments);
   const marks = bottom === null ? [] : marksOf(moves, moments, bottom);
   // Blocks are no cross and pairs, and neither is a solve in which everything falls into place at the end.
@@ -389,9 +416,10 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
       const [first] = taken;
       const easier = key ? pairsFrom({ ...search(moments[at]), hold: HOLDS[moments[at].hold].faces[bottom] === 3 ? moments[at].hold : holdOn(bottom) }).find(({ colours }) => keyOf(colours!) === key) : undefined;
       const isEasier = easier !== undefined && easier.cost! < cost - WORTH_SAYING;
+      const slot = fresh.length === 1 ? SLOT_FACES.findIndex((slot) => keyOf(slot.map((face) => HOLDS[holdOn(bottom)].faces.indexOf(face))) === key) : -1;
       const isOther = first !== undefined && (first.id !== 'pair' || keyOf(first.colours ?? []) !== key);
       push({
-        id: 'pair', part: 1, pair: count + 1, pairs: fresh, from: at, to, lost, outlook: FORESEEN * (later - (plan.price - bestCost)),
+        id: 'pair', part: 1, pair: count + 1, pairs: fresh, from: at, to, lost, ...pairSlips(moments, at, to, bottom, slot), outlook: FORESEEN * (later - (plan.price - bestCost)),
         same: isEasier ? { ...easier, moves: [...(HOLDS[moments[at].hold].faces[bottom] === 3 ? [] : rotationBetween(moments[at].hold, holdOn(bottom))), ...easier.moves] } : undefined,
         best: lost > WORTH_SAYING && isOther ? from(moments[at], plan, first) : undefined,
       }, bestCost);
@@ -399,42 +427,59 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
     [at, count] = [to, now.length];
   }
 
-  const flat = reached(6);
   const lacks = base.isSolved ? undefined : ['U', 'U2', "U'"].find((move) => isSame(upright(parseAlg(move).reduce(applyTurn, HOLDS[holdOn(bottom)].turns.reduce(applyTurn, end.real))), SOLVED));
-  const solved = reached(7) ?? (lacks && flat !== undefined ? moves.length : undefined);
-  if (count === 4 && flat !== undefined) {
-    const caseName = nameOll(moments[at].real, bottom) ?? undefined;
-    const isAtOnce = solved === flat;
-    if (isLook(heldOn(moments[at].cube, bottom), 'flat')) push({ id: 'oll', part: 2, pairs: [], from: at, to: at, outlook: 0, grade: null, isSkipped: true });
-    else {
-      const plan = wayOn(search(moments[at], false, plain))!;
-      const { cost, looks } = algorithms(moves, moments, at, flat, bottom, own, 'oll', isGuessed);
-      const wanted = plan.steps.filter(({ part }) => part === 2);
-      const bestCost = wanted.reduce((sum, step) => sum + step.cost!, 0);
-      let [lost, best] = [cost - bestCost, bestCost];
-      // All of the last layer at once may have been on purpose.
-      const whole = isAtOnce ? planAt(at) : null;
-      if (whole && (own.has('zbll') || own.has('coll'))) {
-        const total = whole.steps.reduce((sum, step) => sum + step.cost!, 0);
-        if (cost - total < lost) [lost, best] = [cost - total, total];
-      }
-      push({ id: 'oll', part: 2, pairs: [], from: at, to: flat, caseName, lost, outlook: 0, looks, best: lost > WORTH_SAYING && wanted[0] ? from(moments[at], plan, { ...wanted[0], moves: wanted.flatMap((step) => step.moves) }) : undefined }, best);
-    }
-    at = flat;
-    if (solved !== undefined) {
-      const caseName = namePll(moments[at].real, bottom) ?? undefined;
-      const list = moves.slice(at, solved);
-      if (withoutAuf(list).length === 0) {
-        push({ id: 'pll', part: 3, pairs: [], from: at, to: solved, outlook: 0, grade: null, isSkipped: true });
+  const solved = count === 4 ? reached(7) ?? (lacks ? moves.length : undefined) : undefined;
+  if (count === 4) {
+    const start = at;
+    const parts = segments(moves, moments, start, solved ?? moments.findLastIndex(({ cube }) => stageOf(cube, bottom) >= 5), bottom, 5);
+    const isFlat = (place: number) => isLook(heldOn(moments[place].cube, bottom), 'flat');
+    const tried = { oll: 0, pll: 0 };
+    const topPlan = onceEach((place: number) => wayOn(search(moments[place], false, plain)));
+    if (isFlat(at)) push({ id: 'oll', part: 2, pairs: [], from: at, to: at, outlook: 0, grade: null, isSkipped: true });
+    for (let first = 0; first < parts.length;) {
+      const id = isFlat(at) ? 'pll' : 'oll';
+      // One step goes on for as long as each algorithm in it did some good.
+      // Some algorithms are two others in a row, with the first two layers whole in between.
+      let last = Math.max(first, parts.findLastIndex(({ to }, i) => i > first && isKnown(moves.slice(at, to), `${ONE_LOOK} ${TWO_LOOKS}`)));
+      let slip: Slip | null = null;
+      const isDone = (to: number) => (id === 'oll' ? isFlat(to) : to === solved || (solved !== undefined && moves.slice(to, solved).every(isTop)));
+      const isAtOnce = parts.some(({ to }, i) => i >= first && isDone(to) && countTurns(moves.slice(at, to)) <= countTurns(topPlan(at)!.steps.filter(({ part }) => id === 'pll' || part === 2).flatMap((step) => step.moves)) + HARDLY_MORE);
+      while (!isDone(parts[last].to) && (isAtOnce || !(slip = slipIn(moments, at, parts[last].to, bottom, id, topPlan, moves, own.has(`full-${id}`)))) && last + 1 < parts.length) last++;
+      if (!slip && !isDone(parts[last].to)) break;
+      const to = !slip && id === 'pll' ? solved! : parts[last].to;
+      if (id === 'pll' && withoutAuf(moves.slice(at, to)).length === 0) {
+        push({ id, part: 3, pairs: [], from: at, to, outlook: 0, grade: null, isSkipped: true });
       } else {
-        const plan = wayOn(search(moments[at], false, plain))!;
-        const { cost, looks } = algorithms(moves, moments, at, solved, bottom, own, 'pll', isGuessed);
-        const bestCost = plan.steps.reduce((sum, step) => sum + step.cost!, 0);
-        const lost = cost - bestCost;
-        push({ id: 'pll', part: 3, pairs: [], from: at, to: solved, caseName, lost, outlook: 0, looks, best: lost > WORTH_SAYING ? from(moments[at], plan, { ...plan.steps[0], moves: plan.steps.flatMap((step) => step.moves) }) : undefined }, bestCost);
+        const name = (id === 'oll' ? nameOll : namePll)(moments[at].real, bottom);
+        const caseName = name === NO_CASE ? undefined : name ?? undefined;
+        const plan = topPlan(at)!;
+        const { cost, looks } = algorithms(moves, parts.slice(first, last + 1), at, to, own, id, isGuessed);
+        const wanted = (of: Plan) => of.steps.filter(({ part }) => id === 'pll' || part === 2);
+        const costOf = (of: Plan) => wanted(of).reduce((sum, step) => sum + step.cost!, 0);
+        const bestCost = costOf(plan);
+        let [lost, best] = [cost - bestCost, bestCost];
+        if (slip) {
+          const again = topPlan(to);
+          lost += again ? costOf(again) : 0;
+        } else if (id === 'oll' && to === solved && (own.has('zbll') || own.has('coll'))) {
+          // All of the last layer at once may have been on purpose.
+          const whole = planAt(at);
+          const total = whole ? whole.steps.reduce((sum, step) => sum + step.cost!, 0) : Infinity;
+          if (cost - total < lost) [lost, best] = [cost - total, total];
+        }
+        const isLong = !isKnown(moves.slice(at, to)) && parts.slice(first, last + 1).some(({ rest }) => countTurns(rest) > LONGEST);
+        const steps = wanted(plan);
+        push({
+          id, part: id === 'oll' ? 2 : 3, pairs: [], from: at, to, caseName, lost, outlook: 0, looks, slip: slip ?? undefined, isLong: isLong || undefined, again: tried[id] || undefined,
+          best: lost > WORTH_SAYING && steps[0] ? from(moments[at], plan, { ...steps[0], moves: steps.flatMap((step) => step.moves) }) : undefined,
+        }, best);
       }
-      at = solved;
+      tried[id]++;
+      at = to;
+      first = last + 1;
+      if (at === solved) break;
     }
+    if (at === solved && steps.at(-1)?.id !== 'pll') push({ id: 'pll', part: 3, pairs: [], from: at, to: at, outlook: 0, grade: null, isSkipped: true });
   }
 
   const isOver = solved !== undefined && (base.isSolved || lacks !== undefined);
@@ -450,26 +495,95 @@ export function review({ cube, solve, sets, unknown }: ReviewQuestion): Review {
   };
 }
 
+/** What had to be undone while a pair was put in: the pair itself, or others that were in already. */
+function pairSlips(moments: readonly Moment[], from: number, to: number, bottom: number, slot: number): Pick<ReviewStep, 'misplaced' | 'lostPairs'> {
+  const { faces } = HOLDS[holdOn(bottom)];
+  const before = openSlots(heldOn(moments[from].cube, bottom));
+  /** The slots the corner and the edge of the pair are in, or -1. */
+  const placesOf = (held: Cube) => {
+    const where = undone(held);
+    return [SLOTS[slot].corner, SLOTS[slot].edge].map((home, i) => SLOTS.findIndex((other) => SAME_PIECE[i === 0 ? other.corner : other.edge].includes(where[home])));
+  };
+  const lost = new Set<number>();
+  let misplaced: ReviewStep['misplaced'];
+  const [corner, edge] = slot < 0 ? [0, 0] : placesOf(heldOn(moments[from].cube, bottom));
+  const isIn = corner >= 0 && corner === edge;
+  for (let at = from + 1; at < to; at++) {
+    const held = heldOn(moments[at].cube, bottom);
+    if (!hasCross(held)) continue;
+    const open = openSlots(held);
+    // Turning the cross away and back takes pairs along, but then it is not whole in between.
+    for (const one of open) if (!before.includes(one)) lost.add(one);
+    if (isIn || misplaced || slot < 0) continue;
+    const [corner, edge] = placesOf(held);
+    if (corner >= 0 && corner === edge) misplaced = { after: at, isOtherSlot: corner !== slot };
+  }
+  return { misplaced, lostPairs: lost.size > 0 ? [...lost].map((one) => SLOT_FACES[one].map((face) => faces.indexOf(face))) : undefined };
+}
+
 /** Stretches of the last layer after each of which the first two are whole again, so each is an algorithm. */
 function segments(moves: readonly string[], moments: readonly Moment[], from: number, to: number, bottom: number, stage: number) {
-  const list: { lead: string[]; rest: string[] }[] = [];
+  const list: { lead: string[]; rest: string[]; to: number }[] = [];
   let start = from;
   for (let at = from + 1; at <= to; at++) {
     if (at < to && stageOf(moments[at].cube, bottom) < stage) continue;
     const own = moves.slice(start, at);
     // Turns of the top alone are part of the algorithm after them, or of the last one.
     if (own.every(isTop) && at < to) continue;
-    if (own.every(isTop) && list.length > 0) list.at(-1)!.rest.push(...own);
-    else list.push(parted(own));
+    if (own.every(isTop) && list.length > 0) {
+      list.at(-1)!.rest.push(...own);
+      list.at(-1)!.to = at;
+    } else {
+      // An algorithm that tips the cube over ends with tipping it back.
+      let end = at;
+      while (end < to && isRotation(moves[end]) && HOLDS[moments[end].hold].faces[bottom] !== 3) end++;
+      if (HOLDS[moments[end].hold].faces[bottom] === 3) at = end;
+      list.push({ ...parted(moves.slice(start, at)), to: at });
+    }
     start = at;
   }
   return list;
 }
 
+/** What a case with nothing to do is called. */
+const NO_CASE = 'Skipped';
+const edgesUp = (held: Cube) => [1, 3, 5, 7].filter((place) => held[place] < 9).length;
+/** Whether the top corners are right among themselves, however the top is turned. */
+const hasCorners = (held: Cube) => {
+  const [first, ...others] = [2, 8, 6, 0].map((place) => [2, 8, 6, 0].indexOf(held[place]));
+  return first >= 0 && others.every((home, i) => home === (first + i + 1) % 4);
+};
+const sameButTop = (a: Cube, b: Cube) => ['', 'U', 'U2', "U'"].some((turn) => after(a, movesOf(split(turn))).every((sticker, i) => sticker === b[i]));
+
+/** What went wrong with an algorithm for the top, or null if it did what it should or half of it. */
+function slipIn(moments: readonly Moment[], from: number, to: number, bottom: number, look: 'oll' | 'pll', planAt: (at: number) => Plan | null, moves: readonly string[], knowsAll: boolean): Slip | null {
+  const [before, now] = [heldOn(moments[from].cube, bottom), heldOn(moments[to].cube, bottom)];
+  if (sameButTop(before, now)) return null; // turns that did nothing are counted elsewhere
+  const own = moves.slice(from, to);
+  // Half of the work was done. That is how two looks go, unless it was the whole algorithm for another case.
+  const isHalf = look === 'oll' ? edgesUp(now) > edgesUp(before) : isLook(now, 'flat') && hasCorners(now) && !hasCorners(before);
+  if (isHalf && !(knowsAll && isKnown(own) && !isKnown(own, TWO_LOOKS))) return null;
+  // Somebody who does not know the case may get there step by step, as the coach would.
+  const plan = planAt(from);
+  if (plan) {
+    const way = [...rotationBetween(moments[from].hold, plan.hold), ...plan.steps[0].moves];
+    const there = fromColours(upright(way.flatMap(parseAlg).reduce(applyTurn, HOLDS[moments[from].hold].turns.reduce(applyTurn, moments[from].real))))!;
+    if (sameButTop(heldOn(there, bottom), now)) return null;
+  }
+  // What was turned solves one case and no other. That is the one it was the algorithm for.
+  const solves = undone(after(undone(moments[from].cube), moments[to].cube)).map((sticker) => Math.floor(sticker / 9));
+  const isFlat = isLook(now, 'flat');
+  const nameOf = (cube: Stickers) => {
+    const oll = nameOll(cube, bottom);
+    const name = oll === NO_CASE ? namePll(cube, bottom) : oll;
+    return name === NO_CASE ? undefined : name ?? undefined;
+  };
+  return { left: nameOf(moments[to].real), isFlat, meant: isKnown(own) ? nameOf(solves) : undefined };
+}
+
 /** What somebody's algorithms for a look at the top cost, and how many there were. */
-function algorithms(moves: readonly string[], moments: readonly Moment[], from: number, to: number, bottom: number, sets: ReadonlySet<SetId>, look: 'oll' | 'pll', isGuessed: boolean) {
-  const parts = segments(moves, moments, from, to, bottom, 5);
-  const looks = known(moves.slice(from, to)) ? 1 : parts.length;
+function algorithms(moves: readonly string[], parts: ReturnType<typeof segments>, from: number, to: number, sets: ReadonlySet<SetId>, look: 'oll' | 'pll', isGuessed: boolean) {
+  const looks = isKnown(moves.slice(from, to)) ? 1 : parts.length;
   const [full, basic] = [`full-${look}`, `2-look-${look}`] as const;
   const turning = parts.reduce((sum, { lead, rest }) => sum + spinCost(lead, isGuessed) + doing(rest), 0);
   return { looks, cost: turning + (looks > 1 ? looks * LOOK[basic]! : LOOK[sets.has(full) ? full : basic]!) };

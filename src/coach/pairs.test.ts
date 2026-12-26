@@ -53,7 +53,8 @@ test('a keyhole puts in one pair and leaves the rest alone, and only comes up wh
         if (!step.facts.keyhole) continue;
         found++;
         expect(hasCross(held)).toBe(true);
-        expect(pairsIn(held)).toBe(before + 1);
+        // Now and then another one falls into place with it.
+        expect(pairsIn(held)).toBeGreaterThan(before);
         expect(step.moves.filter((move) => move[0] === 'D')).toHaveLength(2);
         expect(reasonOf(step, plan)).toMatch(/^The (corner|edge) is home already\. (Edge|Corner) .* Then the bottom turns back\.$/);
         expect(step.caseId).toBeUndefined();

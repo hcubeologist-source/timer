@@ -1,6 +1,6 @@
 import { count } from '../core/count';
 import { countTurns, isRotation } from './cube';
-import type { Grade, Review, ReviewStep } from './review';
+import type { Grade, Review, ReviewStep, Slip } from './review';
 import { COLOURS } from './words';
 
 /* What the coach says about a solve somebody did themselves. */
@@ -33,13 +33,13 @@ export function titleOfStep(step: ReviewStep, bottom: number): string {
     case 'rest':
       return 'Not finished';
     default:
-      return step.id.toUpperCase();
+      return `${step.id.toUpperCase()}${step.again ? ' again' : ''}`;
   }
 }
 /** The same in the middle of a sentence. */
 const named = (step: ReviewStep, bottom: number) => {
   const title = titleOfStep(step, bottom);
-  return step.id === 'oll' || step.id === 'pll' ? title : `the ${title[0].toLowerCase()}${title.slice(1)}`;
+  return step.id === 'oll' || step.id === 'pll' ? (step.again ? `the ${['second', 'third'][step.again - 1] ?? 'last'} ${step.id.toUpperCase()}` : title) : `the ${title[0].toLowerCase()}${title.slice(1)}`;
 };
 
 const turnsIn = (moves: readonly string[]) => countTurns(moves);
@@ -57,8 +57,12 @@ function crossNotes({ turns, shortest = turns, pairs, outlook, grade, best }: Re
   return notes;
 }
 
-function pairNotes({ turns, same, best, rotations, outlook, grade }: ReviewStep): string[] {
+function pairNotes({ turns, same, best, rotations, outlook, grade, misplaced, lostPairs, to }: ReviewStep, moves: readonly string[]): string[] {
   const notes: string[] = [];
+  if (misplaced) {
+    notes.push(`It went in ${misplaced.isOtherSlot ? 'at the wrong slot' : 'the wrong way round'} first and had to come out again, which took ${count(turnsIn(moves.slice(misplaced.after, to)), 'turn')}.`);
+  }
+  if (lostPairs) notes.push(`The ${list(lostPairs.map(pairName))} ${lostPairs.length === 1 ? 'pair' : 'pairs'} came out on the way and had to go in again.`);
   if (same) {
     const fewer = turns - turnsIn(same.moves);
     notes.push(fewer > 0 ? `This pair goes in with ${count(turnsIn(same.moves), 'turn')} instead of ${turns}.` : 'There is an easier way to put this pair in.');
@@ -71,7 +75,28 @@ function pairNotes({ turns, same, best, rotations, outlook, grade }: ReviewStep)
   return notes;
 }
 
-function topNotes({ looks = 1, best, caseName, grade }: ReviewStep): string[] {
+/** Turns until what an algorithm was for is done after all. */
+function laterTurns({ id, to }: ReviewStep, { steps }: Pick<Review, 'steps'>): number {
+  const later = steps.filter((step) => step.from >= to && (step.id === 'oll' || step.id === 'pll'));
+  const end = id === 'oll' ? later.findIndex((step) => step.id === 'pll') : -1;
+  return (end < 0 ? later : later.slice(0, end)).reduce((sum, step) => sum + step.turns, 0);
+}
+
+/** An algorithm that went wrong: which case it was, what was turned, and what that led to. */
+function slipNotes({ id, caseName, isLong }: ReviewStep, slip: Slip, extra: number): string[] {
+  const notes: string[] = [];
+  const had = caseName ? `You had ${caseName}` : 'Only the top was left to turn';
+  if (slip.meant && slip.meant === caseName) notes.push(`${had}, and did the right algorithm from the wrong side.`);
+  else if (slip.meant) notes.push(`${had}, but ${caseName ? 'did' : 'you did'} the algorithm for ${slip.meant}.`);
+  else notes.push(`${had}, and the algorithm did not come out right.`);
+  if (isLong) notes.push('The first two layers came apart in it and had to be put back.');
+  const isBack = id === 'pll' && !slip.isFlat;
+  notes.push(`That left ${!slip.left ? 'another case' : slip.left === caseName ? `${slip.left} again` : slip.left}${isBack ? ', so the top had to be done again' : ''}${extra > 0 ? `, and took ${count(extra, 'more turn')}` : ''}.`);
+  return notes;
+}
+
+function topNotes({ looks = 1, best, caseName, grade, isLong }: ReviewStep): string[] {
+  if (isLong) return ['The first two layers came apart in it and had to be put back.'];
   if (!best) return [grade === 'brilliant' ? 'Easier than the algorithm the coach knows.' : looks > 1 ? `Done in ${looks} algorithms, which is fine here.` : 'The right algorithm, in one go.'];
   if (looks > 1) return [`It took ${looks} algorithms. ${caseName ? 'One is enough for this case.' : 'There is a shorter way.'}`];
   return ['There is an easier algorithm for this case.'];
@@ -83,9 +108,10 @@ export function notesOf(step: ReviewStep, review: Review): string[] {
   if (step.isSkipped) return [];
   const notes =
     id === 'cross' ? crossNotes(step)
-    : id === 'pair' ? pairNotes(step)
+    : id === 'pair' ? pairNotes(step, review.moves)
     : id === 'f2l' ? [`Corners first and then edges took ${count(turns, 'turn')}. Putting them in as pairs takes about ${coachTurns}.`]
     : id === 'rest' ? [turns > 0 ? 'These turns did not finish a step.' : 'This is as far as it goes.', 'The coach shows what comes next.']
+    : step.slip ? slipNotes(step, step.slip, laterTurns(step, review))
     : topNotes(step);
   if ((id === 'pair' || id === 'f2l') && !isWell(step) && review.moves.slice(from, to).some((move) => /^[FBfb]2/.test(move))) {
     notes.push('Half turns in front or at the back are awkward. Turning the whole cube first is easier.');
