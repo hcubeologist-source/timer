@@ -4,6 +4,7 @@ import { eventInfo } from '../core/events';
 import { DNF, formatChange, formatScore, formatShort } from '../core/score';
 import { averageName, nextAverageOf5, shareBeaten } from '../core/stats';
 import { IconButton } from './Controls';
+import { Icon } from './Icon';
 import { useAppState, useSession } from './useApp';
 
 /** The two averages everyone watches, under the time. */
@@ -150,6 +151,11 @@ export function SolveBar({ app, compact = false }: { app: App; compact?: boolean
       <button aria-pressed={latest.penalty === 'dnf'} onClick={() => toggle('dnf')}>
         DNF
       </button>
+      {!compact && latest.turns !== undefined && (
+        <button className="primary with-icon" onClick={() => app.open({ type: 'solve', id: latest.id, play: true })}>
+          <Icon name="play" /> Replay
+        </button>
+      )}
       {!compact && (
         <IconButton icon="note" label="Details and note" onClick={() => app.open({ type: 'solve', id: latest.id })} />
       )}

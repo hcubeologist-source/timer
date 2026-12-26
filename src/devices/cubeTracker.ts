@@ -14,6 +14,7 @@ import {
   turn,
   turnName,
 } from './cubeState';
+import { writeTurns } from '../core/recording';
 
 /**
  * free: connected, but the current event has no scramble the cube can follow
@@ -35,7 +36,8 @@ export type CubeChange = { type: 'turn'; move: string } | { type: 'sync' };
 interface Handlers {
   onScrambled: () => void;
   onStart: (time: number) => void;
-  onSolved: (ms: number) => void;
+  /** `turns` is the recording of the solve. Missing if any turn of it was. */
+  onSolved: (ms: number, turns?: string) => void;
   /** The cube was solved while its connection was down, so nobody knows when. */
   onSolvedUnseen: () => void;
   /** The scrambled cube was turned while its connection was down, so nobody knows when. */
@@ -51,21 +53,31 @@ type Move = Pick<
 >;
 
 /**
- * Time from the first turn to the last.
+ * When each turn was made, in milliseconds since the first. The last one is the time of the solve.
  *
  * Bluetooth delivers turns late and unevenly, so the cube's own clock is the better ruler, but it
  * drifts. Fitting it to the computer's clock (a method first used in csTimer) gets the best of
  * both. If the fit disagrees wildly with the computer, the computer wins.
  */
-export function solveDuration(moves: readonly Move[]): number {
+export function turnTimes(moves: readonly Move[]): number[] {
   const heard = moves.filter((m) => m.localTimestamp !== null);
-  if (heard.length < 2) return 0;
-  const measured = heard.at(-1)!.localTimestamp! - heard[0].localTimestamp!;
-  if (moves.filter((m) => m.cubeTimestamp !== null && m.localTimestamp !== null).length < 2) return measured;
-  const fitted = cubeTimestampLinearFit(moves.map((m) => ({ ...m }))).at(-1)!.cubeTimestamp!;
-  const trusted = Number.isFinite(fitted) && Math.abs(fitted - measured) <= 250 + measured * 0.05;
-  return trusted ? fitted : measured;
+  if (heard.length < 2) return moves.map(() => 0);
+  const began = heard[0].localTimestamp!;
+  const measured = heard.at(-1)!.localTimestamp! - began;
+  const inOrder = (times: readonly number[], end: number) => {
+    let latest = 0;
+    return times.map((time, i) => (latest = i === times.length - 1 ? end : Math.min(end, Math.max(latest, time))));
+  };
+  if (moves.filter((m) => m.cubeTimestamp !== null && m.localTimestamp !== null).length >= 2) {
+    const fitted = cubeTimestampLinearFit(moves.map((m) => ({ ...m }))).map((m) => m.cubeTimestamp!);
+    const end = fitted.at(-1)!;
+    if (Number.isFinite(end) && Math.abs(end - measured) <= 250 + measured * 0.05) return inOrder(fitted, end);
+  }
+  // A turn that was never heard is taken to come right after the one before it.
+  return inOrder(moves.map((m) => (m.localTimestamp === null ? 0 : m.localTimestamp - began)), measured);
 }
+
+export const solveDuration = (moves: readonly Move[]): number => turnTimes(moves).at(-1) ?? 0;
 
 const isNewer = (serial: number, than: number) => {
   const ahead = (serial - than) & 0xff;
@@ -93,6 +105,8 @@ export class CubeTracker {
   /** Turns made since the cube left the scramble. Null when it was never on it. */
   private astray: [number, number][] | null = null;
   private moves: Move[] = [];
+  /** The cube before the first of those moves. */
+  private began = new CubieCube();
   private serial: number | undefined;
   /** The connection was lost during this solve. */
   private interrupted = false;
@@ -190,6 +204,7 @@ export class CubeTracker {
 
   private onMove(event: SmartCubeMoveEvent & { timestamp: number }) {
     const amount = event.direction === 0 ? 1 : 3;
+    const before = this.cube;
     // A turn recovered late may already be part of a position the cube reported since.
     const alreadyCounted =
       event.serial !== undefined && this.serial !== undefined && !isNewer(event.serial, this.serial);
@@ -204,6 +219,7 @@ export class CubeTracker {
       this.moves.push(event);
     } else if (this.stage === 'scrambled') {
       this.moves = [event];
+      this.began = before;
       this.lostReady = false;
       this.moveTo('solving');
       this.handlers.onStart(event.localTimestamp ?? event.timestamp);
@@ -276,11 +292,14 @@ export class CubeTracker {
   }
 
   private finish() {
-    const { interrupted, unheard } = this;
-    const ms = solveDuration(interrupted ? this.moves.map((move) => ({ ...move, cubeTimestamp: null })) : this.moves);
+    const { interrupted, unheard, moves, began } = this;
+    const times = turnTimes(interrupted ? moves.map((move) => ({ ...move, cubeTimestamp: null })) : moves);
+    const turns = moves.map((move, i) => ({ face: move.face, amount: move.direction === 0 ? 1 as const : -1 as const, at: times[i] }));
+    const end = turns.reduce((cube, { face, amount }) => turn(cube, face, amount === 1 ? 1 : 3), began);
+    const isWhole = end.toFaceCube() === SOLVED_FACELET;
     this.reset();
     if (unheard) this.handlers.onSolvedUnseen();
-    else this.handlers.onSolved(ms);
+    else this.handlers.onSolved(times.at(-1) ?? 0, isWhole ? writeTurns(turns) : undefined);
   }
 
   private moveTo(stage: CubeStage) {

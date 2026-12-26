@@ -1,4 +1,5 @@
 import type { Key } from './keys';
+import type { Method } from './steps';
 import type { EventId } from './types';
 
 export interface Settings {
@@ -12,6 +13,8 @@ export interface Settings {
   cubeInspection: boolean;
   /** Start and stop inspection with the reset button of a GAN or QiYi timer. */
   resetInspection: boolean;
+  /** How smart cube solves are split into steps. */
+  method: 'auto' | Method;
   entry: 'timer' | 'typing';
   holdMs: number;
   /** What the clock shows during a solve. */
@@ -32,6 +35,7 @@ export const DEFAULTS: Settings = {
   inspectionPenalty: true,
   cubeInspection: true,
   resetInspection: true,
+  method: 'auto',
   entry: 'timer',
   holdMs: 300,
   running: 'full',
@@ -45,6 +49,7 @@ export const DEFAULTS: Settings = {
 
 const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
   calls: ['voice', 'beep', 'off'],
+  method: ['auto', 'cfop', 'roux', 'zz', 'lbl'],
   entry: ['timer', 'typing'],
   holdMs: [0, 300, 550],
   running: ['full', 'tenths', 'seconds', 'hidden'],

@@ -18,6 +18,11 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  play: 'M7 4.5v15l12-7.5z',
+  pause: 'M8 5v14M16 5v14',
+  back: 'm17 6-7 6 7 6zM7 6v12',
+  forward: 'm7 6 7 6-7 6zM17 6v12',
+  video: 'M3 6h12v12H3zM15 10.5 21 7v10l-6-3.5',
   type: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8',
 };
 

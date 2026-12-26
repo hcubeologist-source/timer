@@ -7,6 +7,7 @@ import { averageName, bestHistory, dayOf, recentChange, solvesPerDay, summarize,
 import type { Solve } from '../core/types';
 import { Segments } from './Controls';
 import { Calendar, Distribution, formatDate, Sparkline, Trend } from './charts';
+import { StepStats } from './Steps';
 import { useAppState } from './useApp';
 
 /** Current and best, for the single and each average the session is long enough for, with the recent run between. */
@@ -191,6 +192,7 @@ export function StatsView({ app }: { app: App }) {
               </header>
               <Averages app={app} solves={solves} summary={summary} kind={kind} />
             </section>
+            <StepStats app={app} solves={solves} />
             {kind !== 'multi' && (
               <section className="panel third">
                 <header className="panel-head">

@@ -15,6 +15,10 @@ export interface Finished {
   ms: number;
   source: Source;
   penalty: Penalty;
+  /** How long inspection took, in milliseconds. Missing without inspection. */
+  inspection?: number;
+  /** Every turn of the solve, from a smart cube. */
+  turns?: string;
 }
 
 interface Options {
@@ -46,6 +50,7 @@ export class TimerEngine {
   private snapshot: Snapshot = IDLE;
   private contactAt = 0;
   private penalty: Penalty = 0;
+  private inspection: number | undefined;
   /** Set when a press has done its job, so holding on does not also begin the next step. */
   private waitingForRelease: Source | null = null;
   private readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -123,16 +128,20 @@ export class TimerEngine {
   start(time: number, source: Source) {
     const { phase, owner, inspectionAt } = this.snapshot;
     if (phase === 'running' && (!isDevice(source) || (owner !== null && isDevice(owner)))) return;
-    this.penalty = inspectionAt === null ? 0 : inspectionPenalty(time - inspectionAt);
+    this.inspection = inspectionAt === null ? undefined : time - inspectionAt;
+    this.penalty = this.inspection === undefined ? 0 : inspectionPenalty(this.inspection);
     this.set({ phase: 'running', startedAt: time, inspectionAt: null, owner: source });
   }
 
   /** A device finished with its own measured time. Counts even if its start was missed. */
-  deviceFinish(ms: number, source: Source) {
+  deviceFinish(ms: number, source: Source, turns?: string) {
     const { phase, owner } = this.snapshot;
     if (phase === 'running' && owner !== source && owner !== null && isDevice(owner)) return;
-    if (phase !== 'running') this.penalty = 0;
-    this.finish(ms, source);
+    if (phase !== 'running') {
+      this.penalty = 0;
+      this.inspection = undefined;
+    }
+    this.finish(ms, source, turns);
   }
 
   /** Throws the current attempt or inspection away without recording it. */
@@ -151,10 +160,13 @@ export class TimerEngine {
     this.set(inspectionAt === null ? IDLE : { phase: 'inspecting', startedAt: null, inspectionAt, owner: null });
   }
 
-  private finish(ms: number, source: Source) {
-    const { penalty } = this;
+  private finish(ms: number, source: Source, turns?: string) {
+    const { penalty, inspection } = this;
     this.set(IDLE);
-    if (Number.isFinite(ms) && ms > 0) this.options.onFinish({ ms, source, penalty });
+    if (!Number.isFinite(ms) || ms <= 0) return;
+    this.options.onFinish({
+      ms, source, penalty, ...(inspection !== undefined && { inspection }), ...(turns !== undefined && { turns }),
+    });
   }
 
   private set(next: Snapshot) {

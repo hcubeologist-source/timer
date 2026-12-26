@@ -4,7 +4,7 @@ import { isSmartCubeEvent } from '../core/events';
 import { isAddress, type DeviceKind } from '../devices/manager';
 import { DeviceLog } from './DeviceLog';
 import { useAppState, useDevices } from './useApp';
-import { VirtualCube } from './VirtualCube';
+import { LiveCube } from './LiveCube';
 
 const DEVICES: [DeviceKind, string, string][] = [
   ['smart-cube', 'Smart cube', 'Turn a face to wake it, then connect. GAN, MoYu, QiYi, Giiker and GoCube.'],
@@ -70,7 +70,7 @@ export function DevicesView({ app }: { app: App }) {
 
       {cubeOn && (
         <section className="card cube-card">
-          <VirtualCube app={app} />
+          <LiveCube app={app} />
           <div>
             <h2>Does this match your cube?</h2>
             <p className="muted">

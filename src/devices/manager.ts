@@ -81,9 +81,9 @@ export class Devices {
     listenToWire((line) => this.note('smart-cube', line));
     this.tracker = new CubeTracker({
       onStart: (time) => engine.start(time, 'smart-cube'),
-      onSolved: (ms) => {
+      onSolved: (ms, turns) => {
         // If a timer is already timing this solve, its result is the one that counts.
-        if (engine.getSnapshot().owner === 'smart-cube') engine.deviceFinish(ms, 'smart-cube');
+        if (engine.getSnapshot().owner === 'smart-cube') engine.deviceFinish(ms, 'smart-cube', turns);
       },
       onSolvedUnseen: () => {
         engine.cancel('smart-cube');

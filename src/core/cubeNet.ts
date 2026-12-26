@@ -1,10 +1,10 @@
 /** Faces in the order their stickers are listed. */
 export const FACES = 'URFDLB';
 
-type Vector = readonly [number, number, number];
+export type Vector = readonly [number, number, number];
 
 /** Which way each face points, with x to the right, y down and z towards the viewer. */
-const NORMALS: readonly Vector[] = [[0, -1, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], [-1, 0, 0], [0, 0, -1]];
+export const NORMALS: readonly Vector[] = [[0, -1, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], [-1, 0, 0], [0, 0, -1]];
 const ROTATIONS: Record<string, string> = { x: 'R', y: 'U', z: 'F' };
 
 /** Where a sticker sits when the cube is unfolded. `right` and `down` are measured from the face's middle. */
@@ -12,8 +12,16 @@ const place = (face: number, right: number, down: number, edge: number): Vector 
   ([[right, -edge, down], [edge, down, -right], [right, down, edge], [right, edge, -down], [-edge, down, right], [-right, down, -edge]] as const)[face];
 
 /** A quarter turn about an axis, clockwise for someone looking at the positive end when `way` is 1. */
-const rotate = ([x, y, z]: Vector, axis: number, way: number): Vector =>
+export const rotate = ([x, y, z]: Vector, axis: number, way: number): Vector =>
   axis === 0 ? [x, -z * way, y * way] : axis === 1 ? [z * way, y, -x * way] : [-y * way, x * way, z];
+
+/** The middle of the small cube under every sticker, in steps of two from the centre, and where the sticker faces. */
+export const stickerSpots = (size: number): { at: Vector; normal: Vector }[] =>
+  Array.from({ length: 6 * size * size }, (_, i) => {
+    const f = Math.floor(i / (size * size));
+    const [row, column] = [Math.floor((i % (size * size)) / size), i % size];
+    return { at: place(f, 2 * column - size + 1, 2 * row - size + 1, size - 1), normal: NORMALS[f] };
+  });
 
 const cache = new Map<string, number[]>();
 
@@ -23,11 +31,7 @@ function quarterTurn(size: number, face: number, layers: number): number[] {
   const known = cache.get(key);
   if (known) return known;
   const edge = size - 1;
-  const spots = Array.from({ length: 6 * size * size }, (_, i) => {
-    const f = Math.floor(i / (size * size));
-    const [row, column] = [Math.floor((i % (size * size)) / size), i % size];
-    return { at: place(f, 2 * column - edge, 2 * row - edge, edge), normal: NORMALS[f] };
-  });
+  const spots = stickerSpots(size);
   const id = (at: Vector, normal: Vector) => [...at, ...normal].map((n) => n + 0).join();
   const indexOf = new Map(spots.map(({ at, normal }, i) => [id(at, normal), i]));
   const axis = NORMALS[face].findIndex((n) => n !== 0);

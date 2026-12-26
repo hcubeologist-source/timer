@@ -11,6 +11,7 @@ import type { Session, Solve } from '../core/types';
 import { DialogBox, IconButton } from './Controls';
 import { EventIcon, Icon } from './Icon';
 import { loadPictures } from './puzzlePicture';
+import { Replay } from './Replay';
 import { ScrambleImage } from './Scramble';
 import { useAppState, useCopy } from './useApp';
 
@@ -58,8 +59,8 @@ function Content({ app, dialog }: { app: App; dialog: Dialog }) {
       const solve = solves.find((s) => s.id === dialog.id);
       if (!solve) return null;
       return (
-        <DialogBox title={eventInfo(solve.event).name} onClose={close}>
-          <SolveDetails app={app} solve={solve} key={solve.id} />
+        <DialogBox title={`${eventInfo(solve.event).name}, ${formatSolve(solve)}`} heading={<SolveHeading app={app} solve={solve} />} wide={solve.turns !== undefined} onClose={close}>
+          <SolveDetails app={app} solve={solve} play={dialog.play ?? false} key={solve.id} />
         </DialogBox>
       );
     }
@@ -210,17 +211,41 @@ function ClearSession({ app, session, keep }: { app: App; session: Session; keep
 }
 
 const SOURCES: Record<Solve['source'], string> = {
-  keyboard: 'Keyboard',
-  touch: 'Touch',
-  'four-key': 'Four keys',
-  'smart-cube': 'Smart cube',
-  'gan-timer': 'GAN timer',
-  'qiyi-timer': 'QiYi timer',
-  typed: 'Typed in',
-  csTimer: 'csTimer',
+  keyboard: 'timed by keyboard',
+  touch: 'timed by touch',
+  'four-key': 'timed with four keys',
+  'smart-cube': 'timed by smart cube',
+  'gan-timer': 'timed by GAN timer',
+  'qiyi-timer': 'timed by QiYi timer',
+  typed: 'typed in',
+  csTimer: 'from csTimer',
 };
 
-function SolveDetails({ app, solve }: { app: App; solve: Solve }) {
+/** The result with what it was, and the penalty to put right. */
+function SolveHeading({ app, solve }: { app: App; solve: Solve }) {
+  const { kind, name } = eventInfo(solve.event);
+  return (
+    <div className="solve-heading">
+      <h2>{formatSolve(solve)}</h2>
+      <p className="muted">
+        {name}, {SOURCES[solve.source]}
+        <br />
+        {new Date(solve.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+      </p>
+      <div className="segments" role="group" aria-label="Penalty">
+        {([[0, 'No penalty'], [2000, '+2'], ['dnf', 'DNF']] as const)
+          .filter(([penalty]) => kind === 'time' || penalty !== 2000)
+          .map(([penalty, label]) => (
+            <button key={label} aria-pressed={solve.penalty === penalty} onClick={() => app.edit(solve, { penalty })}>
+              {label}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+function SolveDetails({ app, solve, play }: { app: App; solve: Solve; play: boolean }) {
   const { kind } = eventInfo(solve.event);
   const initial = formatSolve({ ...solve, penalty: 0 });
   const [result, setResult] = useState(initial);
@@ -235,18 +260,22 @@ function SolveDetails({ app, solve }: { app: App; solve: Solve }) {
     if (comment.trim() !== (solve.comment ?? '')) app.edit(solve, { comment: comment.trim() || undefined });
   };
   return (
-    <div className="solve-details">
-      <p className="big">{formatSolve(solve)}</p>
-      <div className="segments" role="group" aria-label="Penalty">
-        {([[0, 'No penalty'], [2000, '+2'], ['dnf', 'DNF']] as const)
-          .filter(([penalty]) => kind === 'time' || penalty !== 2000)
-          .map(([penalty, label]) => (
-            <button key={label} aria-pressed={solve.penalty === penalty} onClick={() => app.edit(solve, { penalty })}>
-              {label}
-            </button>
-          ))}
-      </div>
-      <label>
+    <div className="solve-details" data-recorded={solve.turns !== undefined}>
+      {solve.turns !== undefined && <Replay app={app} solve={solve} autoPlay={play} />}
+      {solve.scramble && (
+        <div className="solve-scramble">
+          <p>
+            {kind !== 'multi' && <span className="muted">Scramble </span>}
+            {solve.scramble}
+          </p>
+          {kind !== 'multi' && solve.turns === undefined && <ScrambleImage event={solve.event} scramble={solve.scramble} />}
+        </div>
+      )}
+      <label className="note">
+        Note
+        <input value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} onBlur={saveComment} />
+      </label>
+      <label className="result">
         Result, without penalty
         <input
           value={result}
@@ -257,24 +286,12 @@ function SolveDetails({ app, solve }: { app: App; solve: Solve }) {
         />
         {!parsed && <span className="error">Try {typedHint(solve.event)}</span>}
       </label>
-      <label>
-        Note
-        <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} onBlur={saveComment} />
-      </label>
-      {solve.scramble && (
-        <div className="solve-scramble">
-          <p>{solve.scramble}</p>
-          {kind !== 'multi' && <ScrambleImage event={solve.event} scramble={solve.scramble} />}
-        </div>
-      )}
-      <p className="muted">
-        {new Date(solve.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })},{' '}
-        {SOURCES[solve.source].toLowerCase() === 'cstimer' ? 'from csTimer' : `timed by ${SOURCES[solve.source]}`}
-      </p>
       <div className="row">
-        <button onClick={() => copy(`${formatSolve(solve)}   ${solve.scramble}`)}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        {solve.turns === undefined && (
+          <button onClick={() => copy(`${formatSolve(solve)}   ${solve.scramble}`)}>
+            {copied ? 'Copied' : 'Copy with scramble'}
+          </button>
+        )}
         <button
           className="danger"
           onClick={() => {
@@ -299,7 +316,7 @@ function AverageDetails({ app, size, end }: { app: App; size: number; end: numbe
   const dropped = droppedSolves(used);
   return (
     <div className="solve-details">
-      <p className="big">{formatScore(result, eventInfo(event).kind, true)}</p>
+      <p className="average-result">{formatScore(result, eventInfo(event).kind, true)}</p>
       <ol className="average-solves" start={end - size + 2}>
         {used.map((solve, i) => (
           <li key={solve.id} data-dropped={dropped.has(solve)}>

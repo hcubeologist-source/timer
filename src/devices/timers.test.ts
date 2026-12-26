@@ -78,7 +78,7 @@ describe('TimerSession', () => {
       expect(engine.getSnapshot().inspectionAt).toBe(1000);
       send('running', 900);
       send('stopped', 7000, 7000);
-      expect(results).toEqual([{ ms: 7000, source: 'gan-timer', penalty: 2000 }]);
+      expect(results).toEqual([{ ms: 7000, source: 'gan-timer', penalty: 2000, inspection: 15_500 }]);
     });
     it('is not mixed up with hands that lift too early', () => {
       session.setDisplay(0);
@@ -234,7 +234,7 @@ describe('TimerSession', () => {
           waitForBeats(12);
           send('running', 500, 4);
           send('stopped', 9000, 9000);
-          expect(results).toEqual([{ ms: 9000, source: 'qiyi-timer', penalty: 0 }]);
+          expect(results).toEqual([{ ms: 9000, source: 'qiyi-timer', penalty: 0, inspection: expect.any(Number) }]);
         });
       });
     });

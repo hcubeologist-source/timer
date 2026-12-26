@@ -40,6 +40,10 @@ export interface Solve {
   comment?: string;
   /** Fewest Moves only. */
   moves?: number;
+  /** How long inspection took, in milliseconds. */
+  inspection?: number;
+  /** Every turn, as "R@0 U'@134", when a smart cube timed the solve and none of them was missed. */
+  turns?: string;
   /** Multi-Blind only. */
   multi?: { solved: number; attempted: number };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { App, View } from '../app';
 import { APP_NAME } from '../config';
 import { eventInfo, shortName } from '../core/events';
@@ -17,7 +17,8 @@ import { applyTheme, onSystemTheme } from './theme';
 import { TimerFace } from './TimerFace';
 import { Distribution, Trend } from './charts';
 import { useAppState, useDevices, useSession, useTimer } from './useApp';
-import { VirtualCube } from './VirtualCube';
+import { LiveCube } from './LiveCube';
+import { LatestSteps, SlowCases } from './Steps';
 
 const VIEWS: [View, IconName, string][] = [
   ['timer', 'timer', 'Timer'],
@@ -141,21 +142,19 @@ function TimerView({ app }: { app: App }) {
         <div className="fades">
           <Scramble app={app} />
         </div>
-        <TimerFace app={app} />
+        <div className="hero">
+          {cube && <LiveCube app={app} />}
+          <TimerFace app={app} />
+        </div>
         <div className="fades under">
           <SolveBar app={app} />
         </div>
         <div className="fades dock">
           <Metrics app={app} />
-          {kind !== 'multi' && <Progress app={app} />}
+          {kind !== 'multi' && <Dock app={app} withCube={cube !== null} />}
         </div>
       </section>
       <aside className="panel-side">
-        {cube && (
-          <section className="panel cube-panel">
-            <VirtualCube app={app} />
-          </section>
-        )}
         <div className="fades panels">
           {settings.showImage && kind !== 'multi' && !cube && (
             <section className="panel image-panel">
@@ -173,6 +172,7 @@ function TimerView({ app }: { app: App }) {
               <Distribution scores={summary.scores} kind={kind} />
             </section>
           )}
+          <SlowCases app={app} />
         </div>
       </aside>
     </div>
@@ -181,8 +181,29 @@ function TimerView({ app }: { app: App }) {
 
 const SPANS = [[50, '50'], [100, '100'], [500, '500'], [0, 'All']] as const;
 
-/** The latest solves as a graph, under the time. */
-function Progress({ app }: { app: App }) {
+const TABS = [['steps', 'Steps'], ['progress', 'Progress']] as const;
+
+/** Under the time: the last solve taken apart, or the session as a graph. */
+function Dock({ app, withCube }: { app: App; withCube: boolean }) {
+  const { solves } = useSession(app);
+  const [tab, setTab] = useState<'steps' | 'progress'>(() => (recall('dock') === 'progress' ? 'progress' : 'steps'));
+  if (!withCube && solves.at(-1)?.turns === undefined) return <Progress app={app} />;
+  const tabs = (
+    <Segments
+      label="Shown here"
+      options={TABS}
+      value={tab}
+      onChange={(next) => {
+        setTab(next);
+        remember('dock', next);
+      }}
+    />
+  );
+  return tab === 'steps' ? <LatestSteps app={app} controls={tabs} /> : <Progress app={app} tabs={tabs} />;
+}
+
+/** The latest solves as a graph. */
+function Progress({ app, tabs }: { app: App; tabs?: ReactNode }) {
   const { event } = useAppState(app);
   const { solves, summary } = useSession(app);
   const [span, setSpan] = useState<number>(() => {
@@ -192,6 +213,7 @@ function Progress({ app }: { app: App }) {
   if (summary.finished < 5) {
     return (
       <div className="progress waiting">
+        {tabs}
         <p className="muted">{solves.length === 0 ? 'Your progress is drawn here after five solves.' : `${5 - summary.finished} more to start your graph.`}</p>
       </div>
     );
@@ -212,15 +234,18 @@ function Progress({ app }: { app: App }) {
         before={from}
         onPick={(solve) => app.open({ type: 'solve', id: solve.id })}
         controls={
-          <Segments
-            label="Solves shown"
-            options={SPANS}
-            value={span}
-            onChange={(size) => {
-              setSpan(size);
-              remember('progress-span', size);
-            }}
-          />
+          <>
+            <Segments
+              label="Solves shown"
+              options={SPANS}
+              value={span}
+              onChange={(size) => {
+                setSpan(size);
+                remember('progress-span', size);
+              }}
+            />
+            {tabs}
+          </>
         }
       />
     </div>

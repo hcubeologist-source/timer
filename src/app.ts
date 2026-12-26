@@ -23,7 +23,8 @@ export type Dialog =
   | { type: 'shortcuts' }
   /** Asks before deleting a session's solves, and the session itself unless `keep` is set. */
   | { type: 'clear'; session: Session; keep: boolean }
-  | { type: 'solve'; id: string }
+  /** `play` starts the replay at once, for a solve that has one. */
+  | { type: 'solve'; id: string; play?: boolean }
   /** `end` is the place of the average's last solve, counting from the oldest. */
   | { type: 'average'; size: number; end: number }
   | { type: 'import'; sessions: ImportedSession[] };
@@ -334,7 +335,7 @@ export class App {
 
   // Solves
 
-  private record({ ms, source, penalty }: Finished) {
+  private record({ ms, source, penalty, inspection, turns }: Finished) {
     const { event } = this.state.get();
     const attempted = this.settings.multiCount;
     this.add({
@@ -342,6 +343,8 @@ export class App {
       penalty: this.settings.inspectionPenalty ? penalty : 0,
       source,
       where: this.whereIsTheUser(),
+      ...(inspection !== undefined && { inspection: Math.round(inspection) }),
+      ...(turns !== undefined && { turns }),
       // Everything counts as solved until the user says otherwise in the bar below the time.
       ...(event === '333mbf' ? { multi: { solved: attempted, attempted } } : {}),
     });
@@ -354,7 +357,7 @@ export class App {
     return result !== null;
   }
 
-  private add(result: TypedResult & Pick<Solve, 'source' | 'where'>) {
+  private add(result: TypedResult & Pick<Solve, 'source' | 'where' | 'inspection' | 'turns'>) {
     const { event, sessionId, scramble, solves } = this.state.get();
     const solve: Solve = {
       id: crypto.randomUUID(),

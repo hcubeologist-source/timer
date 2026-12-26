@@ -1,5 +1,6 @@
 import { isEvent, type EventId } from './events';
 import { DNF, formatShort, scoreOf } from './score';
+import { isRecordingOf } from './recording';
 import { formatMs, parseClock } from './time';
 import type { Penalty, Session, Solve } from './types';
 
@@ -107,7 +108,7 @@ const CSTIMER_TYPES: Record<string, EventId> = {
 /** Turns raw csTimer results into solves with stable ids and finish times that keep their order. */
 function solveMaker() {
   let previous = 0;
-  return (ms: number, penalty: Penalty, scramble: string, comment: string, startedAt: number) => {
+  return (ms: number, penalty: Penalty, scramble: string, comment: string, startedAt: number, turns?: string) => {
     // csTimer's date is the moment of saving minus the solve time, in whole seconds. For results typed
     // in quickly that runs backwards, so go back to the moment of saving, which keeps the real order.
     // The rounding can still put neighbours up to a second out, so those are nudged into line.
@@ -123,6 +124,7 @@ function solveMaker() {
       at,
       source: 'csTimer' as const,
       ...(comment ? { comment } : {}),
+      ...(turns ? { turns } : {}),
     };
   };
 }
@@ -158,11 +160,14 @@ function readCsTimerExport(data: Record<string, unknown>): ImportedSession[] {
       if (!Array.isArray(entries) || entries.length === 0) return [];
       const make = solveMaker();
       const solves = entries.flatMap((entry) => {
-        const [result, scramble, comment, startedAt] = Array.isArray(entry) ? entry : [];
+        const [result, scramble, comment, startedAt, extra] = Array.isArray(entry) ? entry : [];
         const [penalty, ms] = Array.isArray(result) ? result : [];
         if (typeof ms !== 'number' || ms <= 0 || ![0, 2000, -1].includes(penalty)) return [];
         const when = typeof startedAt === 'number' ? startedAt * 1000 : 0;
-        return [make(ms, penalty === -1 ? 'dnf' : penalty, String(scramble ?? ''), String(comment ?? ''), when)];
+        // With a smart cube, csTimer keeps the turns next to the time.
+        const [turns, puzzle] = Array.isArray(extra) ? extra : [];
+        const recorded = typeof turns === 'string' && puzzle === '333' && isRecordingOf(turns, String(scramble ?? ''), ms);
+        return [make(ms, penalty === -1 ? 'dnf' : penalty, String(scramble ?? ''), String(comment ?? ''), when, recorded ? turns : undefined)];
       });
       const detail = details[number];
       const type = detail?.opt?.scrType;

@@ -61,6 +61,16 @@ export function SettingsView({ app }: { app: App }) {
       </section>
 
       <section className="card">
+        <h2>Smart cube</h2>
+        <Row
+          label="Solving method"
+          help="How your solves are split into steps. Choose ZZ yourself if you solve the cross together with the edge orientation."
+        >
+          {choice('method', 'Solving method', [['auto', 'Recognise it'], ['cfop', 'CFOP'], ['roux', 'Roux'], ['zz', 'ZZ'], ['lbl', 'Layer by layer']])}
+        </Row>
+      </section>
+
+      <section className="card">
         <h2>Four-key start</h2>
         <FourKeyPanel app={app} />
       </section>

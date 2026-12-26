@@ -69,6 +69,14 @@ describe('csTimer full export', () => {
     expect(show(sessions[1].solves)).toEqual(['21.40', 'DNF (9.00)']);
     expect(sessions[1].solves[1].comment).toBe('pop');
   });
+  it('brings over the turns a smart cube recorded, if they fit the scramble', () => {
+    const session = (turns: string) =>
+      JSON.stringify({ session1: [[[0, 600], "R U2 F' L", '', at, [turns, '333']]], properties: {} });
+    const good = "L'@0 F@200 U2@400 R'@600";
+    expect(sessionsIn(session(good))[0].solves[0].turns).toBe(good);
+    expect(sessionsIn(session("L'@0 F@200 U@400 R'@600"))[0].solves[0].turns).toBeUndefined();
+    expect(sessionsIn(session(good))[0].solves[0].id).toBe(`cstimer:${at * 1000}:600`);
+  });
   it('gives a solve the same id as the CSV file does, so nothing is imported twice', () => {
     expect(sessionsIn(text)[1].solves[0].id).toBe(sessionsIn(csv)[0].solves[0].id);
   });

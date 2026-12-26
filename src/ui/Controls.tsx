@@ -55,7 +55,16 @@ export const IconButton = ({ icon, label, onClick, disabled, text, className = '
   </button>
 );
 
-export function DialogBox({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+interface DialogProps {
+  title: string;
+  /** Shown in place of the title, when it should say more. */
+  heading?: ReactNode;
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+export function DialogBox({ title, heading, wide, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (ref.current?.open) return;
@@ -68,13 +77,14 @@ export function DialogBox({ title, onClose, children }: { title: string; onClose
       ref={ref}
       tabIndex={-1}
       aria-label={title}
+      className={wide ? 'wide' : undefined}
       onClose={onClose}
       // The content fills the dialog, so a click on the dialog itself is a click on the backdrop.
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
       <div className="dialog">
         <header>
-          <h2>{title}</h2>
+          {heading ?? <h2>{title}</h2>}
           <IconButton icon="close" label="Close" onClick={onClose} />
         </header>
         {children}

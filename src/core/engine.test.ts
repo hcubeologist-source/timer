@@ -24,6 +24,17 @@ describe('holding to start', () => {
     engine.contact(13_740, 'keyboard');
     expect(results).toEqual([{ ms: 12_340, source: 'keyboard', penalty: 0 }]);
   });
+  it('passes on the inspection time and the recording of a smart cube', () => {
+    engine.startInspection(1000);
+    engine.start(10_500, 'smart-cube');
+    engine.deviceFinish(8000, 'smart-cube', 'R@0');
+    engine.start(30_000, 'smart-cube');
+    engine.deviceFinish(7000, 'smart-cube');
+    expect(results).toEqual([
+      { ms: 8000, source: 'smart-cube', penalty: 0, inspection: 9500, turns: 'R@0' },
+      { ms: 7000, source: 'smart-cube', penalty: 0 },
+    ]);
+  });
   it('does not start after a short tap', () => {
     engine.contact(1000, 'keyboard');
     engine.release(1200, 'keyboard');

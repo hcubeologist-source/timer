@@ -4,6 +4,9 @@ import { count } from '../core/count';
 import { eventInfo } from '../core/events';
 import { formatScore, formatShort } from '../core/score';
 import { averageName } from '../core/stats';
+import { splitsOf } from '../core/steps';
+import { chosenMethod } from './Replay';
+import { StepBar } from './StepBar';
 import { useAppState, useSession } from './useApp';
 
 const PAGE = 100;
@@ -11,7 +14,7 @@ const PAGE = 100;
 /** Every solve in the session, newest first, with the averages as they stood after each one. */
 export function SolveList({ app }: { app: App }) {
   const { solves, summary } = useSession(app);
-  const { sessionId, event } = useAppState(app);
+  const { sessionId, event, settings } = useAppState(app);
   const [shown, setShown] = useState({ sessionId, rows: PAGE });
   const rows = shown.sessionId === sessionId ? shown.rows : PAGE;
   const { kind, average } = eventInfo(event);
@@ -59,6 +62,7 @@ export function SolveList({ app }: { app: App }) {
               .slice(-rows)
               .map((solve, i, visible) => {
                 const index = solves.length - visible.length + i;
+                const splits = splitsOf(solve, chosenMethod(settings.method));
                 return (
                   <tr key={solve.id}>
                     <td>{index + 1}</td>
@@ -69,6 +73,7 @@ export function SolveList({ app }: { app: App }) {
                       >
                         {formatShort(solve)}
                         {solve.comment && <sup aria-label="has a note">•</sup>}
+                        {splits && <StepBar splits={splits} />}
                       </button>
                     </td>
                     {columns.map(({ size, series, bestEnd }) => (

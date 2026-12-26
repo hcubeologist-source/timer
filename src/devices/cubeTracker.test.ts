@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SmartCubeEvent } from 'smartcube-web-bluetooth';
 import { combine, CubieCube, faceletsAfter, fromFacelets, invert, scramblePaths, SOLVED_FACELET } from './cubeState';
-import { CubeTracker, solveDuration, type CubeChange, type CubeStatus } from './cubeTracker';
+import { CubeTracker, solveDuration, turnTimes, type CubeChange, type CubeStatus } from './cubeTracker';
 
 const move = (name: string, t: number, serial?: number): SmartCubeEvent => ({
   type: 'MOVE', timestamp: t, move: name, face: 'URFDLB'.indexOf(name[0]),
@@ -31,18 +31,19 @@ describe('cube positions', () => {
 });
 
 describe('CubeTracker', () => {
-  let started: number[], solved: number[], unseen: number, startedUnseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[];
+  let started: number[], solved: number[], recorded: (string | undefined)[], unseen: number, startedUnseen: number, scrambled: number, status: CubeStatus, changes: CubeChange[];
   let tracker: CubeTracker;
   const play = (names: string, from: number, step = 100) =>
     names.split(' ').forEach((n, i) => tracker.handle(move(n, from + i * step)));
   beforeEach(() => {
     started = [];
     solved = [];
+    recorded = [];
     unseen = startedUnseen = 0;
     changes = [];
     scrambled = 0;
     tracker = new CubeTracker({
-      onStart: (t) => started.push(t), onSolved: (ms) => solved.push(ms), onScrambled: () => scrambled++,
+      onStart: (t) => started.push(t), onSolved: (ms, turns) => (solved.push(ms), recorded.push(turns)), onScrambled: () => scrambled++,
       onSolvedUnseen: () => unseen++, onStartedUnseen: () => startedUnseen++,
       onStatus: (s) => (status = s), onCube: (c) => changes.push(c),
     });
@@ -63,6 +64,7 @@ describe('CubeTracker', () => {
       tracker.handle(report(faceletsAfter('R U')));
       play("U' R'", 9000, 500);
       expect([solved, unseen]).toEqual([[4500], 0]);
+      expect(recorded).toEqual([undefined]); // one turn is missing, so there is nothing to play back
     });
     it('does not trust a cube clock that started over', () => {
       play('F U', 5000, 1000);
@@ -94,6 +96,25 @@ describe('CubeTracker', () => {
       play('F', 7000);
       expect([started, startedUnseen]).toEqual([[7000], 0]);
     });
+  });
+
+  it('records every turn of the solve with its time, on the same clock as the result', () => {
+    tracker.setScramble("R U2 F'");
+    play("R U U F'", 0);
+    play('F', 5000);
+    play("D D' U U", 5600, 150);
+    play("R'", 6400);
+    expect(solved).toEqual([1400]);
+    expect(recorded).toEqual(["F@0 D@600 D'@750 U@900 U@1050 R'@1400"]);
+  });
+
+  it('records nothing for a cube that had to be told it was solved', () => {
+    tracker.setScramble("R U2 F'");
+    play("R U U F'", 0);
+    play('F U', 5000);
+    tracker.markSolved();
+    expect(solved).toEqual([100]);
+    expect(recorded).toEqual([undefined]);
   });
 
   it('goes from scramble to inspection to solve to solved without a button', () => {
@@ -204,7 +225,7 @@ describe('CubeTracker', () => {
   });
 });
 
-describe('solveDuration', () => {
+describe('turnTimes', () => {
   const at = (local: number | null, cube: number | null) =>
     ({ face: 0, direction: 0, move: 'U', localTimestamp: local, cubeTimestamp: cube });
   it('corrects a cube clock that runs 2% fast', () => {
@@ -215,6 +236,12 @@ describe('solveDuration', () => {
     const late = (i: number) => (i === 49 ? 120 : 0);
     const moves = Array.from({ length: 50 }, (_, i) => at(i * 200 + late(i), i * 200));
     expect(Math.abs(solveDuration(moves) - 9800)).toBeLessThan(30);
+  });
+  it('puts a turn that was fetched late between its neighbours', () => {
+    const times = turnTimes([at(0, 0), at(200, 200), at(null, null), at(600, 600), at(800, 800)]);
+    expect(times[2]).toBeGreaterThanOrEqual(times[1]);
+    expect(times[2]).toBeLessThanOrEqual(times[3]);
+    expect(turnTimes([at(100, null), at(null, null), at(1600, null)])).toEqual([0, 0, 1500]);
   });
   it('falls back to the computer when the cube has no usable clock', () => {
     expect(solveDuration([at(100, null), at(null, null), at(1600, null)])).toBe(1500);
