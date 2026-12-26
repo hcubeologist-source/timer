@@ -58,7 +58,7 @@ export function SettingsView({ app }: { app: App }) {
         <Row label="Time shown while solving">
           {choice('running', 'Time shown while solving', [['full', '0.00'], ['tenths', '0.0'], ['seconds', '0'], ['hidden', 'Hidden']])}
         </Row>
-        <Row label="Fade everything else while solving">{toggle('focus', 'Fade everything else while solving')}</Row>
+        <Row label="Hide everything else during inspection and solves">{toggle('focus', 'Hide everything else during inspection and solves')}</Row>
       </section>
 
       {mode !== 'typing' && (

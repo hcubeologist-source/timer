@@ -45,7 +45,7 @@ export async function openPopOut(app: App) {
 
 export function PopOut({ app }: { app: App }) {
   const { popOut, settings, event } = useAppState(app);
-  const { phase } = useTimer(app);
+  const { phase, inspectionAt } = useTimer(app);
   const cube = useCubePresence(app);
   useEffect(() => (popOut ? app.keys.attach(popOut) : undefined), [app, popOut]);
   useEffect(() => {
@@ -55,7 +55,7 @@ export function PopOut({ app }: { app: App }) {
   }, [popOut, settings.theme]);
   if (!popOut) return null;
   return createPortal(
-    <div className="small-timer" data-solving={settings.focus && phase === 'running'}>
+    <div className="small-timer" data-solving={settings.focus && (phase === 'running' || inspectionAt !== null)}>
       <div className="fades">
         <Scramble app={app} />
       </div>

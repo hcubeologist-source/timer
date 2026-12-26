@@ -31,7 +31,10 @@ const VIEWS: [View, IconName, string][] = [
 
 export function Page({ app }: { app: App }) {
   const { view, problem, settings } = useAppState(app);
-  const { phase } = useTimer(app);
+  const { phase, inspectionAt } = useTimer(app);
+  // A device can start inspection while another page is open, whose menu is still needed.
+  const isInspecting = inspectionAt !== null && view === 'timer';
+  const isFocused = settings.focus && (phase === 'running' || isInspecting);
   useEffect(() => app.keys.attach(window), [app]);
   useEffect(() => {
     applyTheme(settings.theme, document);
@@ -39,7 +42,7 @@ export function Page({ app }: { app: App }) {
   }, [settings.theme]);
 
   return (
-    <div className="app" data-solving={settings.focus && phase === 'running'}>
+    <div className="app" data-solving={isFocused}>
       <Nav app={app} />
       <TopBar app={app} />
       <main>
@@ -54,6 +57,11 @@ export function Page({ app }: { app: App }) {
         {view === 'stats' && <StatsView app={app} />}
         {view === 'settings' && <SettingsView app={app} />}
       </main>
+      {isFocused && isInspecting && (
+        <button className="quiet with-icon cancel" onClick={() => app.engine.cancel()}>
+          <Icon name="close" /> Cancel inspection
+        </button>
+      )}
       <Notice app={app} />
       <Dialogs app={app} />
       <AddressDialog app={app} />

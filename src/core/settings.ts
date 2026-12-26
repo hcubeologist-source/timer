@@ -21,7 +21,7 @@ export interface Settings {
   holdMs: number;
   /** What the clock shows during a solve. */
   running: 'full' | 'tenths' | 'seconds' | 'hidden';
-  /** Fade everything except the time during a solve. */
+  /** Hide everything except the time during inspection and a solve. */
   focus: boolean;
   theme: 'system' | 'light' | 'dark' | 'black' | 'contrast';
   scrambleSize: 'small' | 'medium' | 'large';

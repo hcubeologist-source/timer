@@ -524,9 +524,16 @@ nav,
   z-index: 3;
 }
 [data-solving='true'] .hero,
-[data-solving='true'] > .face {
+[data-solving='true'] > :is(.face, .cube-buttons) {
   position: relative;
   z-index: 4;
+}
+/* Esc does the same, but a phone has none. */
+.cancel {
+  position: fixed;
+  z-index: 4;
+  top: 9px;
+  right: 14px;
 }
 [data-solving='true'] .panel-side {
   border-color: transparent;
@@ -822,7 +829,7 @@ nav,
 .hero .face {
   height: 100%;
 }
-/* Everything else fades out during a solve, so the time takes the middle of the window. */
+/* Everything else fades out during inspection and a solve, so the time takes the middle of the window. */
 .timer-view .hero {
   transition: transform 0.35s cubic-bezier(0.2, 0, 0, 1);
 }
