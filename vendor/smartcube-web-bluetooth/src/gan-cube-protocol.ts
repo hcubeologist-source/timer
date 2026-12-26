@@ -818,7 +818,8 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
             // One BLE notification may contain multiple MOVE chunks (72 bits each). Only reading the first
             // chunk drops later face turns (common on slice moves) until MOVE_HISTORY catches up
             const msgBitLen = eventMessage.length * 8;
-            for (let off = 0; off + 72 <= msgBitLen && msg.getBitWord(off, 8) === 0x01; off += 72) {
+            let off = 0;
+            for (; off + 72 <= msgBitLen && msg.getBitWord(off, 8) === 0x01; off += 72) {
                 let cubeTimestamp = msg.getBitWord(off + 16, 32, true);
                 let serial = msg.getBitWord(off + 48, 16, true) & 0xFF;
 
@@ -841,6 +842,8 @@ class GanGen4ProtocolDriver implements GanProtocolDriver {
                     move: move.trim()
                 });
             }
+            // Newer cubes add this to the turn that solves them, with the time of that turn.
+            if (off + 16 <= msgBitLen && msg.getBitWord(off, 16) === 0x0204) this.lineOf(conn).solved();
 
         } else if (eventType == 0xD1) { // MOVE_HISTORY
 

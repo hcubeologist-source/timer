@@ -1,14 +1,9 @@
 import { CubieCube, SOLVED_FACELET } from '../../vendor/smartcube-web-bluetooth/src/smartcube/cubie-cube';
+import { keyOf as key, turned as turn, turnsBetween } from '../../vendor/smartcube-web-bluetooth/src/smartcube/turns-between';
 
-export { CubieCube, SOLVED_FACELET };
+export { CubieCube, SOLVED_FACELET, turn, turnsBetween };
 
 const FACES = 'URFDLB';
-
-export function turn(cube: CubieCube, face: number, quarterTurns: number): CubieCube {
-  const next = new CubieCube();
-  CubieCube.CubeMult(cube, CubieCube.moveCube[face * 3 + quarterTurns - 1], next);
-  return next;
-}
 
 export function combine(first: CubieCube, second: CubieCube): CubieCube {
   const result = new CubieCube();
@@ -116,27 +111,8 @@ export function addTurn(turns: readonly [number, number][], face: number, amount
   return list;
 }
 
-const key = (cube: CubieCube) => String.fromCharCode(...cube.ca, ...cube.ea);
 const SOLVED = key(new CubieCube());
 const EVERY_TURN = [0, 1, 2, 3, 4, 5].flatMap((face) => [1, 2, 3].map((amount): [number, number] => [face, amount]));
-
-/** At most three quarter turns that lead from one position to another, for turns lost on the way. */
-export function turnsBetween(from: CubieCube, to: CubieCube): [number, 1 | 3][] | null {
-  const goal = key(to);
-  let reached: { cube: CubieCube; turns: [number, 1 | 3][] }[] = [{ cube: from, turns: [] }];
-  for (let depth = 0; depth <= 3; depth++) {
-    const found = reached.find(({ cube }) => key(cube) === goal);
-    if (found) return found.turns;
-    if (depth < 3) {
-      reached = reached.flatMap(({ cube, turns }) =>
-        [0, 1, 2, 3, 4, 5].flatMap((face) =>
-          ([1, 3] as const).map((amount) => ({ cube: turn(cube, face, amount), turns: [...turns, [face, amount] as [number, 1 | 3]] })),
-        ),
-      );
-    }
-  }
-  return null;
-}
 
 export interface MissedTurn {
   /** The number of turns made before it. */

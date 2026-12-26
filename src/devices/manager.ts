@@ -270,7 +270,10 @@ export class Devices {
     this.note(kind, `connected to ${name} (${connection.protocol.id})`);
     if (again) this.tracker.resume();
     else {
-      this.cubeKey = `cube-solved:${connection.deviceMAC || connection.deviceName.trim()}`;
+      const id = connection.deviceMAC || connection.deviceName.trim();
+      this.cubeKey = `cube-solved-as:${id}`;
+      // What was remembered under this name could be wrong: some GAN cubes were misread at the time.
+      forget(`cube-solved:${id}`);
       const solvedAs = recall(this.cubeKey);
       this.tracker.connect(typeof solvedAs === 'string' ? solvedAs : null);
       if (connection.deviceMAC) remember(addressKey(name), connection.deviceMAC);

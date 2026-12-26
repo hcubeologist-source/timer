@@ -23,6 +23,8 @@ means cloning and compiling it on every install and every Cloudflare build.
 - `src/gan-turn-line.ts` is new and replaces the move buffers of generations 3
   and 4: lost turns are asked for until they arrive, also across number 255 and
   when the question or the answer was lost, and positions wait for their turns.
+  Some cubes number every position 0, so those are placed by comparing states
+  (`src/smartcube/turns-between.ts`).
 - `src/gan-gen234-packet-validate.ts`: a second-generation GAN cube that was just
   switched on may leave the places of older turns empty.
 - `src/gan-gen1.ts`: one read at a time, positions carry the number of the turn
